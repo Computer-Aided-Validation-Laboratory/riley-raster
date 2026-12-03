@@ -1,0 +1,41 @@
+cff-version: 1.2.0
+message: If you use this software, please cite the archived version used in your research.
+title: 'Riley: A high performance rasteriser for scientific camera simulation'
+type: software
+authors:
+- family-names: Fletcher
+  given-names: Lloyd
+  affiliation: United Kingdom Atomic Energy Authority
+- family-names: Hirst
+  given-names: Joel
+  affiliation: United Kingdom Atomic Energy Authority
+  orcid: https://orcid.org/0000-0001-6041-0106
+- family-names: Bielajewa
+  given-names: Wiera
+  affiliation: United Kingdom Atomic Energy Authority
+- family-names: Sampson
+  given-names: Megan
+  affiliation: United Kingdom Atomic Energy Authority
+- family-names: Panayis
+  given-names: James
+  affiliation: United Kingdom Atomic Energy Authority
+abstract: Riley is an open source software rasteriser for synthesising realistic images from finite element
+  simulations. Written in Zig with Python bindings, Riley supports higher order finite element geometry,
+  camera distortion, procedural speckle patterns, texture interpolation and realistic optical models.
+  Riley uses SIMD vectorisation and parallel processing to accelerate image synthesis. Its primary applications
+  are scientific camera simulation, digital image correlation uncertainty quantification, experimental
+  design and simulation validation.
+license: MIT
+repository-code: https://github.com/Computer-Aided-Validation-Laboratory/riley-raster
+keywords:
+- digital image correlation
+- scientific camera simulation
+- rasterisation
+- synthetic image generation
+- finite element method
+- uncertainty quantification
+- experimental mechanics
+- experimental design
+- computer aided validation
+- Zig
+- Python
