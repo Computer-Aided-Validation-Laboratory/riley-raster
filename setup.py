@@ -156,6 +156,8 @@ class MultiBuildExt(build_ext):
         if is_windows:
             target_triple = _zig_toolchain.get_windows_target_triple()
             zig_target_args = ["-target", target_triple]
+            if target_triple == "x86_64-windows-msvc":
+                zig_target_args.append("-mcpu=x86_64_v3")
         elif is_darwin:
             macos_arch = platform.machine().lower()
             if macos_arch in ("arm64", "aarch64"):
@@ -177,7 +179,7 @@ class MultiBuildExt(build_ext):
             if system == "linux":
                 linux_arch = platform.machine().lower()
                 if linux_arch == "x86_64":
-                    zig_target_args = ["-mcpu=x86_64_v4"]
+                    zig_target_args = ["-mcpu=x86_64_v3"]
                 elif linux_arch in ("aarch64", "arm64"):
                     zig_target_args = ["-mcpu=baseline"]
 

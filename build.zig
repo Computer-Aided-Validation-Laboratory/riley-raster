@@ -12,8 +12,8 @@ const speckleconfig = @import("src/riley/zig/speckleconfig.zig");
 
 const riley_version = std.SemanticVersion{
     .major = 2026,
-    .minor = 11,
-    .patch = 4,
+    .minor = 12,
+    .patch = 0,
 };
 
 const RunEntry = struct {
