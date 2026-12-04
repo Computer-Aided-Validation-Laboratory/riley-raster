@@ -217,12 +217,12 @@ fn buildCaseSpec(
         .back_mesh_type = back_mesh_type,
         .front_data_dir = try std.fmt.allocPrint(
             std.heap.page_allocator,
-            "data/bench/{s}_sphere200",
+            "data/min/{s}_sphere200",
             .{front_data_name},
         ),
         .back_data_dir = try std.fmt.allocPrint(
             std.heap.page_allocator,
-            "data/bench/{s}_sphere200",
+            "data/min/{s}_sphere200",
             .{back_data_name},
         ),
         .front_connect_name = "connect.csv",
