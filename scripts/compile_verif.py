@@ -19,7 +19,7 @@ def main() -> int:
     command = [
         "zig", "build", "install-paper-verif", "--prefix", str(prefix),
         "-Dprecision=f64", "-Dsimd=on", f"-Doptimize={optimize}",
-        f"-Dpaper-smoke={str(args.smoke).lower()}", "-j2",
+        f"-Dpaper-smoke={str(args.smoke).lower()}",
     ]
     print(shlex.join(command), flush=True)
     if not args.dry_run:

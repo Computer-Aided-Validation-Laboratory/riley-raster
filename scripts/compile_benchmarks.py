@@ -27,7 +27,7 @@ def compile_paper_bench(bin_dir: pathlib.Path, optimize: str, dry_run: bool) -> 
                        for name, mode in cases if mode == simd]
             command = [
                 "zig", "build", *targets, "--prefix", str(prefix),
-                "-Dprecision=f64", f"-Dsimd={simd}", f"-Doptimize={optimize}", "-j2",
+                "-Dprecision=f64", f"-Dsimd={simd}", f"-Doptimize={optimize}",
             ]
             print(shlex.join(command), flush=True)
             if not dry_run:
