@@ -6,11 +6,19 @@ import os
 import pathlib
 import re
 
-from bench_common import repo_root
+from bench_common import native_exe, repo_root
+from benchmark_catalog import PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS, binary_name
 
 
 ROOT = repo_root()
 VERSION_FILE = "riley-version.txt"
+VERIF_SMOKE_PREFIX = ROOT / "out" / "paper" / "build-verif-smoke"
+PAPER_BENCH_BINARIES = {
+    1: (("fullraster", "on"),),
+    2: (("geom", "on"),),
+    3: (("sphere2000", "on"), ("sphere2000", "off")),
+    4: (("dicuq", "on"),),
+}
 VERIF_ROOT = pathlib.Path(os.environ.get("RILEY_PAPER_VERIF_ROOT", ROOT / "verif"))
 
 
@@ -22,9 +30,9 @@ def riley_version() -> str:
     return version[1]
 
 
-def write_version(directory: pathlib.Path) -> None:
+def write_version(directory: pathlib.Path, version: str | None = None) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / VERSION_FILE).write_text(riley_version() + "\n")
+    (directory / VERSION_FILE).write_text((version if version is not None else riley_version()) + "\n")
 
 
 def new_run(path: pathlib.Path | None, kind: str, smoke: bool) -> pathlib.Path:
@@ -34,3 +42,57 @@ def new_run(path: pathlib.Path | None, kind: str, smoke: bool) -> pathlib.Path:
     run.mkdir(parents=True)
     print(f"Run directory: {run}", flush=True)
     return run
+
+
+def dicuq_dataset(path: pathlib.Path | None, smoke: bool) -> pathlib.Path:
+    name = "platehole3d_2mr_7f" if smoke else "platehole3d_6mr_63f"
+    bundled = ROOT / "data" / "FE" / name
+    sibling = ROOT.parent / "riley-raster-data-fe" / "data" / name
+    dataset = (path or (sibling if not bundled.is_dir() and sibling.is_dir() else bundled)).resolve()
+    for file_name in ("coords.csv", "connect.csv", "uvs.csv", *(f"field_disp_{axis}.csv" for axis in "xyz")):
+        if not (dataset / file_name).is_file():
+            raise FileNotFoundError(f"{dataset / file_name}. Supply the paper FE dataset with --dicuq-data.")
+    return dataset
+
+
+def paper_bin_dir() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("RILEY_PAPER_BIN_DIR", ROOT / "bin")).resolve()
+
+
+def require_binaries(paths: list[pathlib.Path], build_command: str) -> None:
+    missing = [str(path) for path in paths if not path.is_file() or not os.access(path, os.X_OK)]
+    if missing:
+        raise FileNotFoundError(
+            "Missing or non-executable paper binaries:\n  " + "\n  ".join(missing)
+            + f"\nBuild them with {build_command}"
+        )
+
+
+def require_verif_binaries(cases: range | tuple[int, ...], bin_dir: pathlib.Path | None = None,
+                           smoke: bool = False) -> list[pathlib.Path]:
+    directory = bin_dir or paper_bin_dir()
+    binaries = [native_exe(directory / f"paper-verif-{case}") for case in cases]
+    command = "python scripts/compile_verif.py" + (" --smoke" if smoke else "")
+    require_binaries(binaries, command)
+    return binaries
+
+
+def require_bench_binaries(cases: range | tuple[int, ...],
+                           bin_dir: pathlib.Path | None = None) -> dict[tuple[str, str], pathlib.Path]:
+    directory = bin_dir or paper_bin_dir()
+    binaries = {
+        (name, simd): native_exe(directory / binary_name(name, simd=simd))
+        for case in cases
+        for name, simd in PAPER_BENCH_BINARIES[case]
+    }
+    require_binaries(list(binaries.values()), "python scripts/compile_benchmarks.py paper_bench")
+    return binaries
+
+
+def require_paper_simd_binaries(bin_dir: pathlib.Path) -> dict[str, pathlib.Path]:
+    binaries = {
+        tag: native_exe(bin_dir / f"{PAPER_SIMD_BENCHMARK}_{tag}")
+        for tag in PAPER_SIMD_CPU_TARGETS
+    }
+    require_binaries(list(binaries.values()), f"python scripts/compile_benchmarks.py {PAPER_SIMD_BENCHMARK}")
+    return binaries

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import pathlib
 
+from paper_run_common import require_bench_binaries
+
 from paper_bench_common import combined_case_dir_name
 from paper_bench_common import fmt_triplet_any
 from paper_bench_common import legacy_hull_case_dir_name
@@ -209,6 +211,7 @@ def build_table_tex() -> str:
 
 
 def main() -> int:
+    require_bench_binaries((1,))
     bench_stats_dir = stats_path()
     print(f"Using benchmark stats from {bench_stats_dir}...")
     tabs_tex = build_table_tex()

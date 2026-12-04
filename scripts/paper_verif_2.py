@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
 from bench_common import repo_root
-from paper_run_common import VERIF_ROOT
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import (
     PAPER_DIR,
     SHEAR_REGULAR,
@@ -422,6 +422,7 @@ def write_tex_outputs(
 
 
 def main() -> int:
+    require_verif_binaries((2,))
     print("Loading verif_2 summary...")
     rows = ensure_summary_rows()
     print(f"Loaded {len(rows)} summary rows.")

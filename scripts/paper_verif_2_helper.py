@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-from paper_run_common import VERIF_ROOT
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 
 
 FRAME_RE = re.compile(r"cam\d+_frame(\d+)_field\d+_stats\.csv$")
@@ -587,6 +587,7 @@ def keep_case_info(mesh_name: str, distort_name: str, subset: str) -> bool:
 
 def main() -> int:
     args = parse_args()
+    require_verif_binaries((2,))
     print("Running verif_2 self-test...")
     run_self_test()
     print("Self-test passed.")

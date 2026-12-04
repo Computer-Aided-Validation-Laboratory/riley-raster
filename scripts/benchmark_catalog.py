@@ -14,6 +14,14 @@ BENCHMARKS = (
 )
 # This benchmark has its own fresh-process A/B runner, not the CSV harness.
 SPECKLE_BENCHMARK = "speckle_evaluators"
+PAPER_SIMD_BENCHMARK = "paper_bench5_simd"
+PAPER_SIMD_CPU_TARGETS = {
+    "baseline": "baseline",
+    "v2": "x86_64_v2",
+    "v3": "x86_64_v3",
+    "v4": "x86_64_v4",
+    "native": "native",
+}
 STUDIES = {
     "dicuq": "study_dicuq.py",
     "dist_psf": "study_dist_psf.py",

@@ -62,7 +62,7 @@ const bunny_dir_paths = [_][]const u8{
 const ssaa_levels_lowres = if (paper_smoke) [_]u8{ 4, 2, 1 } else [_]u8{ 32, 16, 8, 4, 2, 1 };
 const ssaa_levels_highres = if (paper_smoke) [_]u8{ 4, 2, 1 } else [_]u8{ 32, 16, 8, 4, 2, 1 };
 
-const shader_names = [_][]const u8{ "funcconst", "tex" };
+const shader_names: []const []const u8 = if (paper_smoke) &.{"funcconst"} else &.{ "funcconst", "tex" };
 
 const resolution_cases = [_]struct {
     tag: []const u8,

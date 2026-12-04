@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from paper_run_common import VERIF_ROOT
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 
 
 FRAME_RE = re.compile(r"cam\d+_frame(\d+)_field\d+_stats\.csv$")
@@ -67,6 +67,8 @@ def parse_stats_csv(stats_path: pathlib.Path) -> dict[str, float | str]:
             if len(row) != 3:
                 continue
             key, unit, value = row
+            if key == "distort_model":
+                key = "distortion_model"
             if unit == "name":
                 stats[key] = value
             else:
@@ -261,7 +263,7 @@ def distort_pixel_point(
     yy: float,
     stats: dict[str, float | str],
 ) -> tuple[float, float]:
-    model = stats.get("distort_model", stats.get("distortion_model"))
+    model = stats["distortion_model"]
     if model == "none":
         return xx, yy
 
@@ -604,6 +606,7 @@ def run_self_test() -> None:
 
 def main() -> int:
     args = parse_args()
+    require_verif_binaries((6,))
     run_self_test()
     print("Running verif_6 self-test...")
     print("Self-test passed.")

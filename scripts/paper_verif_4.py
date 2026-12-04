@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 from PIL import Image
 
 from bench_common import repo_root
-from paper_run_common import VERIF_ROOT
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import PAPER_DIR
 
 
@@ -157,6 +157,7 @@ def write_figs_tex(figs_tex: str) -> None:
 
 
 def main() -> int:
+    require_verif_binaries((4,))
     print("Writing verif_4 stats CSV...")
     write_stats_csv()
     print("Exporting tri6 rabbit BMPs to PNG...")

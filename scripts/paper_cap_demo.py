@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
-import mooseherder as mh
 import numpy as np
 import pyvista as pv
 from PIL import Image
@@ -22,7 +22,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import Delaunay
 
 from paper_const import PLOT_RESOLUTION_DPI
-from paper_run_common import ROOT, new_run, write_version
+from paper_run_common import ROOT, dicuq_dataset, new_run, write_version
 
 
 FIGS_TEX_NAME = "cap_demo_figs.tex"
@@ -34,9 +34,6 @@ PANEL_COLORBAR_TICK_SIZE = 24
 PANEL_IMAGE_FIGSIZE = (7.6, 6.0)
 PANEL_AX_RECT = [0.055, 0.08, 0.69, 0.84]
 PANEL_CBAR_RECT = [0.76, 0.14, 0.03, 0.72]
-
-EXODUS_PATH = ROOT / "data/FE/platehole3d_2mr_7f.e"
-FE_FINAL_FRAME_INDEX = -1
 
 CMAP = "coolwarm"
 PANEL_FACE_COLOR = "white"
@@ -83,8 +80,13 @@ def run_stereo_dic(render_dir: Path, results_dir: Path, smoke: bool) -> tuple[Pa
     from pyvale import calib, dic
 
     reference = [render_dir / f"cam{camera}_frame0_field0.bmp" for camera in range(2)]
-    deformed = [sorted(render_dir.glob(f"cam{camera}_frame*_field0.bmp"))[1:]
-                for camera in range(2)]
+    deformed = [
+        sorted(
+            render_dir.glob(f"cam{camera}_frame*_field0.bmp"),
+            key=lambda image: int(image.stem.split("_")[1].removeprefix("frame")),
+        )[1:]
+        for camera in range(2)
+    ]
     if not deformed[0] or len(deformed[0]) != len(deformed[1]):
         raise ValueError(f"Missing synchronized deformed stereo frames in {render_dir}")
 
@@ -107,7 +109,7 @@ def run_stereo_dic(render_dir: Path, results_dir: Path, smoke: bool) -> tuple[Pa
 
     with Image.open(reference[0]) as image:
         values = np.asarray(image.convert("L"))
-    subset_size = 21 if smoke else 31
+    subset_size = 21 if smoke else 51
     specimen = binary_closing(values != 128, iterations=3)
     clearance = distance_transform_edt(specimen)
     y, x = np.unravel_index(clearance.argmax(), clearance.shape)
@@ -219,52 +221,19 @@ def save_panel_image_with_colorbar(
     plt.close(fig)
 
 
-def load_fe_front_face() -> pv.PolyData:
-    exodus_reader = mh.ExodusReader(EXODUS_PATH)
-    sim_data = exodus_reader.read_all_sim_data()
-
-    coords_mm = sim_data.coords * 1000.0
-    disp_x_mm = sim_data.node_vars["disp_x"][:, FE_FINAL_FRAME_INDEX] * 1000.0
-    disp_y_mm = sim_data.node_vars["disp_y"][:, FE_FINAL_FRAME_INDEX] * 1000.0
-
-    # Rebuild the specimen front face directly from the HEX20 connectivity so
-    # the FE panel is a clean face-on surface without duplicated side strips.
-    connect = sim_data.connect["connect1"] - 1
-    face_map = np.array(
-        (
-            (0, 1, 2, 3),
-            (0, 3, 7, 4),
-            (4, 7, 6, 5),
-            (1, 5, 6, 2),
-            (0, 4, 5, 1),
-            (2, 6, 7, 3),
-        ),
-        dtype=np.int64,
-    )
-    z_max = float(coords_mm[:, 2].max())
-
-    unique_faces: list[tuple[int, int, int, int]] = []
-    seen_faces: set[tuple[int, int, int, int]] = set()
-    for elem_idx in range(connect.shape[1]):
-        for face_nodes_idx in face_map:
-            face_nodes = tuple(connect[face_nodes_idx, elem_idx].tolist())
-            if not np.allclose(coords_mm[list(face_nodes), 2], z_max):
-                continue
-            face_key = tuple(sorted(face_nodes))
-            if face_key in seen_faces:
-                continue
-            seen_faces.add(face_key)
-            unique_faces.append(face_nodes)
-
-    cells = np.array(
-        [entry for face_nodes in unique_faces for entry in (4, *face_nodes)],
-        dtype=np.int64,
-    )
-    cell_types = np.full(len(unique_faces), pv.CellType.QUAD, dtype=np.uint8)
-    front_face = pv.UnstructuredGrid(cells, cell_types, coords_mm)
-    front_face.point_data["disp_x_mm"] = disp_x_mm
-    front_face.point_data["disp_y_mm"] = disp_y_mm
-    return front_face.extract_cells(np.arange(len(unique_faces))).clean()
+def load_fe_front_face(dataset: Path) -> pv.PolyData:
+    coords_mm = np.loadtxt(dataset / "coords.csv", delimiter=",") * 1000.0
+    corners = np.loadtxt(dataset / "connect.csv", delimiter=",", dtype=np.int64)[:, :4]
+    foot = coords_mm[corners, 2]
+    front = corners[np.isclose(foot, coords_mm[:, 2].max()).all(axis=1)]
+    if not len(front):
+        raise ValueError(f"No front-face quads found in {dataset}")
+    faces = np.column_stack((np.full(len(front), 4, dtype=np.int64), front)).ravel()
+    mesh = pv.PolyData(coords_mm, faces)
+    for axis in "xy":
+        displacement = np.loadtxt(dataset / f"field_disp_{axis}.csv", delimiter=",", usecols=-1)
+        mesh.point_data[f"disp_{axis}_mm"] = displacement * 1000.0
+    return mesh.clean()
 
 
 def crop_to_content(image: np.ndarray) -> np.ndarray:
@@ -526,7 +495,12 @@ def main() -> int:
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--out-dir", type=Path, help="New directory for this run")
     parser.add_argument("--paper-dir", type=Path, help="Optional manuscript asset export")
+    parser.add_argument("--dicuq-data", type=Path, help="Riley surface CSV dataset for the specimen")
     args = parser.parse_args()
+    try:
+        dataset = dicuq_dataset(args.dicuq_data, args.smoke)
+    except FileNotFoundError as error:
+        parser.error(str(error))
 
     optimize = "Debug" if args.smoke else "ReleaseFast"
     run = new_run(args.out_dir, "capability", args.smoke)
@@ -540,7 +514,10 @@ def main() -> int:
         command.append("-Dpaper-smoke=true")
     with (run / "build.log").open("w") as log:
         try:
-            subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
+            subprocess.run(
+                command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True,
+                env=dict(os.environ, RILEY_PAPER_FE_DIR=str(dataset)),
+            )
         except subprocess.CalledProcessError:
             print(f"Capability renders failed. See {log.name}", file=sys.stderr)
             raise
@@ -563,7 +540,7 @@ def main() -> int:
     dic_mesh, dic_simplices = build_dic_sample_mesh(x_ref, y_ref, dic_ux, dic_uy)
 
     print("Loading FE final-frame front face...")
-    fe_front_face = load_fe_front_face()
+    fe_front_face = load_fe_front_face(dataset)
     fe_ux = np.asarray(fe_front_face["disp_x_mm"])
     fe_uy = np.asarray(fe_front_face["disp_y_mm"])
 

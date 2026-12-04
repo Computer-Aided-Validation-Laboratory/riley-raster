@@ -14,7 +14,7 @@ import numpy as np
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from bench_common import repo_root
-from paper_run_common import VERIF_ROOT
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import (
     PAPER_DIR,
     PLOT_AXIS_FONT_SIZE,
@@ -528,6 +528,7 @@ def write_tex_outputs(
 
 
 def main() -> int:
+    require_verif_binaries((1,))
     print("Loading pyvale-style plot options...")
     style = load_plot_style()
     print("Building verif_1 LaTeX table...")

@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from bench_common import repo_root
-from paper_run_common import VERIF_ROOT
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import (
     SHEAR_REGULAR,
     SHEAR_SHEAR,
@@ -261,6 +261,7 @@ def write_outputs(tabs_tex: str, figs_tex: str) -> None:
 
 
 def main() -> int:
+    require_verif_binaries((5,))
     case_rows = load_case_rows()
     print("Building verif_5 table...")
     tabs_tex = build_table_tex(case_rows)

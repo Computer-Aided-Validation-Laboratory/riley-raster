@@ -162,9 +162,6 @@ def parse_case_stats(case_dir: pathlib.Path) -> CaseStats | None:
     total_mpx = (pixels_x * pixels_y * frame_count) / 1.0e6
 
     run_paths = sorted(case_dir.glob("bench_run*_e2e.csv"))
-    # Discard run0
-    if len(run_paths) > 1:
-        run_paths = [p for p in run_paths if p.name != "bench_run0_e2e.csv"]
 
     if not run_paths:
         # Fallback to loading precomputed summary files if run files are missing

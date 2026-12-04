@@ -541,7 +541,7 @@ fn rasterNewtonImpl(
             );
 
             var hull_seed: ?newton.NewtonSeed = null;
-            if (comptime GeomKern.hull_nodes_num > 0) {
+            if (GeomKern.hull_nodes_num > 0 and hull_adaptive != null) {
                 ctx_report.recordTessChecks(1);
                 const seed_mode = ctx_rast.config.advanced.solver.oneroot.newton_seed_mode;
                 const edge_mode = ctx_rast.config.advanced.solver.oneroot.edge_fun_mode;
@@ -557,7 +557,7 @@ fn rasterNewtonImpl(
                 }
 
                 if (!is_in) continue;
-            } else {}
+            }
 
             ctx_report.recordSolverCalls(1);
             const result = blk: {

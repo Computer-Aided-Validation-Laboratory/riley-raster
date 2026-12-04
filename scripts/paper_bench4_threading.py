@@ -7,7 +7,7 @@ from pathlib import Path
 from legacy import bench4_analysis_threading as analysis
 
 from paper_bench_common import PAPER_DIR, write_tabs_tex
-from paper_run_common import VERIF_ROOT
+from paper_run_common import VERIF_ROOT, require_bench_binaries
 
 
 OUT_DIR = VERIF_ROOT
@@ -92,6 +92,7 @@ def copy_required_assets() -> None:
 
 
 def main() -> int:
+    require_bench_binaries((4,))
     analysis.main(include_disk_overlap=False)
     copy_required_assets()
     write_tabs_tex(FIGS_TEX_NAME, build_figs_tex())

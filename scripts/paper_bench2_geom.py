@@ -4,6 +4,8 @@ from __future__ import annotations
 import csv
 import os
 import pathlib
+
+from paper_run_common import require_bench_binaries
 from paper_bench_common import combined_case_dir_name
 from paper_bench_common import fmt_triplet
 from paper_bench_common import fmt_triplet_any
@@ -238,6 +240,7 @@ def build_table_tex() -> str:
         "\\end{table}\n"
     )
 def main() -> int:
+    require_bench_binaries((2,))
     bench_stats_dir = stats_path()
     print(f"Using benchmark stats from {bench_stats_dir}...")
     print(f"Using shader selection: {GEOM_SHADER_LABEL}")

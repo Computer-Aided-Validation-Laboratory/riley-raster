@@ -396,7 +396,6 @@ fn runDistortCase(
             @tagName(mesh_type),
         },
     );
-    defer allocator.free(out_dir_path);
     var out_dir = try orch.openDirEnsured(io, out_dir_path);
     defer out_dir.close(io);
 

@@ -40,7 +40,8 @@ const OVERLAP_X: F = 0.85;
 const OVERLAP_Y: F = 0.8;
 pub const BEHIND_FACT: F = 1.05;
 
-const pixel_num = [_]u32{ 1200, 600 };
+const paper_smoke = @import("root").build_options.paper_smoke;
+const pixel_num: [2]u32 = if (paper_smoke) .{ 240, 120 } else .{ 1200, 600 };
 const fov_scale: F = 1.01;
 const out_root = "verif/verif_4";
 

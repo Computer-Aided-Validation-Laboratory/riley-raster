@@ -197,10 +197,10 @@ fn writeDistortRows(
 }
 
 fn writeBrownRows(writer: *std.Io.Writer, params: anytype) !void {
-    inline for (std.meta.fields(@TypeOf(params))) |field| {
+    inline for (@typeInfo(@TypeOf(params)).@"struct".field_names) |field| {
         try writer.print("distortion_{s},unitless,{d:.17}\n", .{
-            field.name,
-            @field(params, field.name),
+            field,
+            @field(params, field),
         });
     }
 }

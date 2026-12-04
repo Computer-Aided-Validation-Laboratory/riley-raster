@@ -382,6 +382,7 @@ pub fn build(b: *std.Build) void {
     }
 
     const paper_verif = b.step("paper-verif", "Generate all paper verification datasets");
+    const install_paper_verif = b.step("install-paper-verif", "Install all paper verification executables");
     const paper_cases = [_]RunEntry{
         .{
             .step_name = "paper-verif-1",
@@ -419,6 +420,8 @@ pub fn build(b: *std.Build) void {
         if (paper_work_dir) |dir| run.setCwd(.{ .cwd_relative = dir });
         b.step(entry.step_name, entry.description).dependOn(&run.step);
         paper_verif.dependOn(&run.step);
+        const install = b.addInstallArtifact(run.producer.?, .{});
+        install_paper_verif.dependOn(&install.step);
     }
 
     const generators = [_]RunEntry{

@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 from PIL import Image
 
 from bench_common import repo_root
-from paper_run_common import VERIF_ROOT
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import SHEAR_SHEAR, bulge_in_frame
 
 
@@ -228,6 +228,7 @@ def write_outputs(tabs_tex: str, figs_tex: str) -> None:
 
 
 def main() -> int:
+    require_verif_binaries((6,))
     print("Loading verif_6 summary...")
     rows = ensure_summary_rows()
     print(f"Loaded {len(rows)} summary rows.")
