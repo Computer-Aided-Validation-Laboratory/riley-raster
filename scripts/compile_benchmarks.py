@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile selected benchmarks; defaults to all benchmarks, f64 and SIMD on."""
+"""Compile benchmarks; defaults to the standard catalog and all paper variants."""
 import argparse
 import json
 import pathlib
@@ -83,17 +83,19 @@ def compile_paper_simd(bin_dir: pathlib.Path, optimize: str, dry_run: bool) -> N
 
 def main():
     parser = argparse.ArgumentParser(__doc__)
-    parser.add_argument("benchmarks", nargs="*", help=f"Benchmark names, including {PAPER_BENCH} and {PAPER_SIMD_BENCHMARK}; omit to build the standard catalog")
+    parser.add_argument("benchmarks", nargs="*", help=f"Benchmark names, including {PAPER_BENCH} and {PAPER_SIMD_BENCHMARK}; omit to build the standard catalog and all paper variants")
     parser.add_argument("--precision", choices=("f64", "f32"), default="f64")
     parser.add_argument("--simd", choices=("on", "off"), default="on")
     parser.add_argument("--lanes", type=int)
     parser.add_argument("--jobs", type=int, default=2, help="Concurrent benchmark builds (default: 2)")
-    parser.add_argument("--bin-dir", type=pathlib.Path, default=ROOT / "bin", help="Output directory for paper benchmarks")
-    parser.add_argument("--optimize", choices=("Debug", "ReleaseFast"), default="ReleaseFast",
-                        help="Build mode for paper benchmarks")
+    parser.add_argument("--bin-dir", type=pathlib.Path, default=ROOT / "bin", help="Output directory for benchmark binaries")
+    parser.add_argument("--optimize", choices=("Debug", "ReleaseSafe", "ReleaseFast", "ReleaseSmall"),
+                        default="ReleaseFast", help="Zig build mode")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    names = args.benchmarks or COMPILE_BENCHMARKS
+    names = args.benchmarks or (*COMPILE_BENCHMARKS, PAPER_BENCH, PAPER_SIMD_BENCHMARK)
+    bin_dir = args.bin_dir.resolve()
+    default_variant = (args.precision, args.simd) == ("f64", "on") and args.lanes in (None, 8)
     if args.lanes is not None and args.lanes < 1:
         parser.error("--lanes must be positive")
     if args.jobs < 1:
@@ -103,22 +105,30 @@ def main():
             parser.error(f"Unknown benchmark: {name}")
 
     if PAPER_BENCH in names:
-        if (args.precision, args.simd) != ("f64", "on") or args.lanes not in (None, 8):
+        if args.benchmarks and not default_variant:
             parser.error("The paper benchmark suite uses f64 and the default SIMD width")
-        compile_paper_bench(args.bin_dir.resolve(), args.optimize, args.dry_run)
+        compile_paper_bench(bin_dir, args.optimize, args.dry_run)
 
     if PAPER_SIMD_BENCHMARK in names:
-        if (args.precision, args.simd) != ("f64", "on") or args.lanes not in (None, 8):
+        if args.benchmarks and not default_variant:
             parser.error("Benchmark 5 requires f64, SIMD on, and eight SIMD lanes")
-        compile_paper_simd(args.bin_dir.resolve(), args.optimize, args.dry_run)
+        compile_paper_simd(bin_dir, args.optimize, args.dry_run)
 
     def compile_one(name):
         command = build_command(name, args.precision, args.simd, args.lanes)
-        print(" ".join(command), flush=True)
+        command[command.index("-Doptimize=ReleaseFast")] = f"-Doptimize={args.optimize}"
+        if bin_dir != ROOT / "bin":
+            command.extend(("--prefix-exe-dir", str(bin_dir)))
+        print(shlex.join(command), flush=True)
         if not args.dry_run:
             subprocess.run(command, cwd=ROOT, check=True)
+    standard_names = dict.fromkeys(name for name in names if name in COMPILE_BENCHMARKS)
+    if PAPER_BENCH in names and default_variant:
+        for cases in PAPER_BENCH_BINARIES.values():
+            for name, _ in cases:
+                standard_names.pop(name, None)
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        list(pool.map(compile_one, (name for name in names if name in COMPILE_BENCHMARKS)))
+        list(pool.map(compile_one, standard_names))
     return 0
 
 if __name__ == "__main__":

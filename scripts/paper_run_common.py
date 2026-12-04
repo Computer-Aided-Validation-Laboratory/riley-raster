@@ -35,10 +35,12 @@ def write_version(directory: pathlib.Path, version: str | None = None) -> None:
     (directory / VERSION_FILE).write_text((version if version is not None else riley_version()) + "\n")
 
 
-def new_run(path: pathlib.Path | None, kind: str, smoke: bool) -> pathlib.Path:
+def new_run(path: pathlib.Path | None, kind: str, smoke: bool, *,
+            prefix: pathlib.Path | None = None) -> pathlib.Path:
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     profile = "smoke" if smoke else "paper"
-    run = (path or ROOT / "out" / "paper" / f"{kind}_{profile}_{stamp}").resolve()
+    prefix = prefix or ROOT / "out" / "paper" / f"{kind}_{profile}"
+    run = (path or prefix.with_name(f"{prefix.name}_{stamp}")).resolve()
     run.mkdir(parents=True)
     print(f"Run directory: {run}", flush=True)
     return run

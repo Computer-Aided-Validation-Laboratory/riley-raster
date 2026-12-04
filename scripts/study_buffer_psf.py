@@ -11,16 +11,14 @@ from __future__ import annotations
 from benchmark_runner import run_command
 
 from bench_common import native_exe, repo_root
-from benchmark_catalog import binary_name as catalog_binary_name, build_command
+from benchmark_catalog import binary_name as catalog_binary_name
 
 import argparse
 import csv
 import datetime as dt
 import itertools
 import pathlib
-import shlex
 import statistics
-import subprocess
 
 
 ROOT = repo_root()
@@ -62,13 +60,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--threads", type=int, default=4)
-    parser.add_argument("--optimize", default="ReleaseFast")
     parser.add_argument(
         "--quick",
         action="store_true",
         help="Single run with no warmup for quick verification",
     )
-    parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
     if args.typical:
         args.elements_per_type = 250
@@ -78,13 +74,6 @@ def parse_args() -> argparse.Namespace:
         args.runs = 1
         args.warmup = 0
     return args
-
-
-def build_binary(optimize: str) -> None:
-    cmd = build_command("buffer_psf")
-    cmd[cmd.index("-Doptimize=ReleaseFast")] = f"-Doptimize={optimize}"
-    print(f"Building: {shlex.join(cmd)}")
-    subprocess.run(cmd, cwd=ROOT, check=True)
 
 
 def run_case(
@@ -152,8 +141,6 @@ def aggregate_rows(rows: list[dict[str, str]]) -> dict[str, float | str | int]:
 
 def main() -> None:
     args = parse_args()
-    if not args.skip_build:
-        build_binary(args.optimize)
 
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
     args.out_dir = args.out_root / stamp

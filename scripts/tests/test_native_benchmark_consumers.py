@@ -132,7 +132,7 @@ class NativeBenchmarkConsumerTests(unittest.TestCase):
             patch.object(study_multiroot, "ROOT", self.root),
             patch.object(study_multiroot, "dt") as clock,
             patch.object(benchmark_runner.subprocess, "run", side_effect=run_native) as run,
-            patch.object(sys, "argv", ["study_multiroot.py", "--skip-build", "--out-root", str(out_root)]),
+            patch.object(sys, "argv", ["study_multiroot.py", "--out-root", str(out_root)]),
         ):
             clock.datetime.now.return_value = dt.datetime(2026, 11, 24, 12, 0, 0)
             study_multiroot.main()

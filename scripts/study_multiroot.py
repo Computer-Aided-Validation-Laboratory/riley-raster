@@ -13,7 +13,7 @@ from __future__ import annotations
 from benchmark_runner import run_command
 
 from bench_common import native_exe, repo_root
-from benchmark_catalog import binary_name as catalog_binary_name, build_command
+from benchmark_catalog import binary_name as catalog_binary_name
 
 import argparse
 import csv
@@ -22,7 +22,6 @@ import math
 import itertools
 import pathlib
 import statistics
-import subprocess
 
 
 ROOT = repo_root()
@@ -61,13 +60,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--threads", type=int, default=1)
-    parser.add_argument("--optimize", default="ReleaseFast")
     parser.add_argument(
         "--quick",
         action="store_true",
         help="One short run of each mode",
     )
-    parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--shading-study", action="store_true",
                         help="Compare checker/nodal/Catmull-Rom/pipe shading across scenes and buffers")
     parser.add_argument("--binary", type=pathlib.Path, help="Use a preserved benchmark binary")
@@ -213,15 +210,6 @@ def main() -> None:
     args.out_dir = args.out_root / timestamp
     args.out_dir.mkdir(parents=True, exist_ok=True)
     backends = ("simd",)
-    if not args.skip_build and args.binary is None:
-        for backend in backends:
-            subprocess.run(
-                [part if not part.startswith("-Doptimize=") else f"-Doptimize={args.optimize}"
-                 for part in build_command("multiroot", simd="off" if backend == "scalar" else "on")],
-                cwd=ROOT,
-                check=True,
-            )
-
     if args.shading_study:
         run_shading_study(args)
         return
