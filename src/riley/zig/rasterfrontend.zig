@@ -427,6 +427,18 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
         return calcBBoxFromBounds(camera, elem_idx, bounds, raster_halo_px);
     }
 
+    if (hull_mode == .off) {
+        const projected = distortIdealRasterCoords(N, camera, coords_ideal_raster);
+        var bounds = distortbounds.DistortBounds.initEmpty();
+        for (projected.x, projected.y) |x, y| bounds.include(x, y);
+        const pad = 0.15 * @max(bounds.x_max - bounds.x_min, bounds.y_max - bounds.y_min);
+        bounds.x_min -= pad;
+        bounds.x_max += pad;
+        bounds.y_min -= pad;
+        bounds.y_max += pad;
+        return calcBBoxFromBounds(camera, elem_idx, bounds, raster_halo_px);
+    }
+
     const hull_points_ideal = hulladaptive.HullAdaptive.buildPointsFromClip(
         N,
         camera,

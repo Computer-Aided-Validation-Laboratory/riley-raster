@@ -5,12 +5,14 @@ import csv
 import math
 import pathlib
 import subprocess
+import sys
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
 from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 from paper_const import (
     PAPER_DIR,
     SHEAR_REGULAR,
@@ -22,10 +24,10 @@ from paper_const import (
     bulge_regular_frame,
 )
 
-VERIF_DIR = pathlib.Path("verif/verif_2")
+VERIF_DIR = VERIF_ROOT / "verif_2"
 SUMMARY_PATH = VERIF_DIR / "verif_2_summary.csv"
-OUT_TABS_TEX_PATH = VERIF_DIR / "tabs_verif_2.tex"
-OUT_FIGS_TEX_PATH = VERIF_DIR / "figs_verif_2.tex"
+OUT_TABS_TEX_PATH = VERIF_DIR / "verif_b_tabs.tex"
+OUT_FIGS_TEX_PATH = VERIF_DIR / "verif_b_figs.tex"
 SCI_THRESHOLD = 1.0e-12
 
 SHEAR_TABLE_CAPTION = (
@@ -68,7 +70,7 @@ def ensure_summary_rows() -> list[dict[str, str]]:
             "scripts/paper_verif_2_helper.py..."
         )
         subprocess.run(
-            [".venv/bin/python", "scripts/paper_verif_2_helper.py"],
+            [sys.executable, "scripts/paper_verif_2_helper.py"],
             cwd=repo_root(),
             check=True,
         )
@@ -96,7 +98,7 @@ def ensure_summary_rows() -> list[dict[str, str]]:
         )
         subprocess.run(
             [
-                ".venv/bin/python",
+                sys.executable,
                 "scripts/paper_verif_2_helper.py",
                 "--subset",
                 "all",

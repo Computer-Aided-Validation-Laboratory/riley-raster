@@ -45,6 +45,9 @@ fn buildDistort(distort_case: DistortCase) riley.DistortParams {
 }
 
 pub fn main(init: std.process.Init) !void {
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const paper = args.len > 1 and std.mem.eql(u8, args[1], "--paper");
+    const smoke = paper and args.len > 2 and std.mem.eql(u8, args[2], "--smoke");
     const outer_alloc = init.gpa;
 
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
@@ -91,10 +94,10 @@ pub fn main(init: std.process.Init) !void {
     );
     const disp_source = sim_data.disp orelse return error.MissingDisplacement;
 
-    const frame_indices = try ops.selectFirstLastFrameIndices(
-        local_alloc,
-        disp_source.getTimeN(),
-    );
+    const frame_indices = if (paper and !smoke)
+        try ops.selectEvenlySpacedFrameIndices(local_alloc, disp_source.getTimeN(), disp_source.getTimeN())
+    else
+        try ops.selectFirstLastFrameIndices(local_alloc, disp_source.getTimeN());
 
     const selected_disp = try ops.selectFieldFrames(
         local_alloc,
@@ -139,16 +142,16 @@ pub fn main(init: std.process.Init) !void {
     // -------------------------------------------------------------------------
     // 3. Create stereo cameras
     // -------------------------------------------------------------------------
-    const pixels_num = [2]u32{ 2464, 2056 };
+    const pixels_num: [2]u32 = if (smoke) .{ 616, 514 } else .{ 2464, 2056 };
     const pixels_size = [2]maths.F{ 3.45e-6, 3.45e-6 };
     const focal_length: maths.F = 50.0e-3;
     const fov_scale_factor: maths.F = 0.65;
-    const sub_sample: u32 = 4;
+    const sub_sample: u32 = if (smoke) 1 else 4;
     const stereo_angle_deg: maths.F = 20.0;
 
     std.debug.print("Setting up camera...\n", .{});
     const roi_pos = ops.boundsCenter(&sim_data.coords);
-    const distort_case: DistortCase = .brown_con;
+    const distort_case: DistortCase = if (paper) .none else .brown_con;
     const distort = buildDistort(distort_case);
 
     // Camera 0: face on

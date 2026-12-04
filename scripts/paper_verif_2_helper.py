@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 
 
 FRAME_RE = re.compile(r"cam\d+_frame(\d+)_field\d+_stats\.csv$")
@@ -31,12 +31,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--verif-root",
         type=pathlib.Path,
-        default=repo_root() / "verif" / "verif_2",
+        default=VERIF_ROOT / "verif_2",
     )
     parser.add_argument(
         "--out-csv",
         type=pathlib.Path,
-        default=repo_root() / "verif" / "verif_2" / "verif_2_summary.csv",
+        default=VERIF_ROOT / "verif_2" / "verif_2_summary.csv",
     )
     parser.add_argument(
         "--subset",
@@ -515,8 +515,8 @@ def analyse_stats_file(
         "sensor_y_px": sensor_y,
         "edge_segments": edge_segments_num,
         "mask_diff_pct": mask_diff_pct,
-        "stats_path": str(stats_path.relative_to(repo_root())),
-        "image_path": str(image_path.relative_to(repo_root())),
+        "stats_path": str(stats_path.resolve()),
+        "image_path": str(image_path.resolve()),
     }
 
 

@@ -53,6 +53,7 @@ pub const TextureStorage = enum {
 };
 
 pub const ShaderSubset = enum {
+    paper,
     static_preparation,
     all,
     texture,

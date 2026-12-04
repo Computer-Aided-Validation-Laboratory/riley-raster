@@ -11,13 +11,14 @@ const cameratypes = @import("riley/zig/cameratypes.zig");
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
+const paper_smoke = @import("root").build_options.paper_smoke;
 const cam = @import("riley/zig/cameraprojops.zig");
 const orch = @import("dev_support/orchestration.zig");
 const verif = @import("dev_support/verif.zig");
 const vconst = @import("dev_support/verifconstants.zig");
 
-const sample_grid_rows_num: usize = 250;
-const sample_grid_cols_num: usize = 250;
+const sample_grid_rows_num: usize = if (paper_smoke) 24 else 250;
+const sample_grid_cols_num: usize = if (paper_smoke) 24 else 250;
 const verif_subdir_name = "verif_5";
 
 pub const DistortRoundTripRecord = struct {
@@ -559,6 +560,7 @@ pub fn main(init: std.process.Init) !void {
         "{s}/{s}",
         .{ vconst.output_dir_name, verif_subdir_name },
     );
+    defer allocator.free(root_dir_path);
     var root_dir = try orch.openDirEnsured(io, root_dir_path);
     defer root_dir.close(io);
 

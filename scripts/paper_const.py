@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import os
 import pathlib
 
 
@@ -35,7 +36,7 @@ PLOT_LINE_TITLE_FONT_SIZE = 14.0
 PLOT_LINE_LEGEND_FONT_SIZE = 10.0
 PLOT_LINE_SECONDARY_AXIS_FONT_SIZE = 10.0
 
-PAPER_DIR = pathlib.Path("~/paper-riley-raster").expanduser()
+PAPER_DIR = pathlib.Path(os.environ.get("RILEY_PAPER_DIR", "~/paper-riley-raster")).expanduser()
 
 
 def is_quad89(mesh_name: str) -> bool:

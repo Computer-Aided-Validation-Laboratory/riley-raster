@@ -1,53 +1,57 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
+import os
 import pathlib
 import subprocess
 import sys
 
-from bench_common import repo_root
-
-
-def python_path() -> pathlib.Path:
-    venv_python = repo_root() / ".venv" / "bin" / "python"
-    if venv_python.exists():
-        return venv_python
-    return pathlib.Path(sys.executable)
-
-
-def run_script(script_name: str) -> None:
-    script_path = repo_root() / "scripts" / script_name
-    print(f"Running {script_name}...")
-    subprocess.run(
-        [str(python_path()), str(script_path)],
-        cwd=repo_root(),
-        check=True,
-    )
+from paper_run_common import ROOT, new_run, write_version
 
 
 def main() -> int:
-    verif_scripts = [
-        "paper_verif_2_helper.py",
-        "paper_verif_6_helper.py",
+    parser = argparse.ArgumentParser(description="Generate verification data and paper assets.")
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--out-dir", type=pathlib.Path, help="New directory for this run")
+    parser.add_argument("--paper-dir", type=pathlib.Path, help="Optional manuscript asset export")
+    args = parser.parse_args()
+
+    optimize = "Debug" if args.smoke else "ReleaseFast"
+    run = new_run(args.out_dir, "verification", args.smoke)
+    for name in ("data", "texture"):
+        (run / name).symlink_to(ROOT / name, target_is_directory=True)
+    data_dir = run / "verif"
+    paper_dir = (args.paper_dir or run / "paper").resolve()
+    env = dict(os.environ, RILEY_PAPER_VERIF_ROOT=str(data_dir), RILEY_PAPER_DIR=str(paper_dir))
+    build = [
+        "zig", "build", "paper-verif", "-Dprecision=f64", "-Dsimd=on",
+        f"-Doptimize={optimize}", f"-Dpaper-work-dir={run}",
     ]
-    paper_scripts = [
-        "paper_verif_1.py",
-        "paper_verif_2.py",
-        "paper_verif_3.py",
-        "paper_verif_4.py",
-        "paper_verif_5.py",
-        "paper_verif_6.py",
-    ]
+    if args.smoke:
+        build.extend(["-Dpaper-smoke=true", "-j2"])
+    with (run / "build.log").open("w") as log:
+        try:
+            subprocess.run(build, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
+        except subprocess.CalledProcessError:
+            print(f"Verification generation failed. See {log.name}", file=sys.stderr)
+            raise
 
-    print("Running verification analysis scripts...")
-    for script_name in verif_scripts:
-        run_script(script_name)
+    for case in range(1, 7):
+        case_dir = data_dir / f"verif_{case}"
+        write_version(case_dir)
+        if case in (2, 6):
+            subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / f"paper_verif_{case}_helper.py")],
+                cwd=ROOT, env=env, check=True,
+            )
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / f"paper_verif_{case}.py")],
+            cwd=ROOT, env=env, check=True,
+        )
 
-    print("Running paper asset scripts...")
-    for script_name in paper_scripts:
-        run_script(script_name)
-
-    print("Completed all verification scripts.")
+    write_version(paper_dir)
+    print(f"Completed all verification scripts. Paper assets: {paper_dir}")
     return 0
 
 

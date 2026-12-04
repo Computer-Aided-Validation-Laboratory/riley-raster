@@ -14,6 +14,7 @@ import numpy as np
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 from paper_const import (
     PAPER_DIR,
     PLOT_AXIS_FONT_SIZE,
@@ -32,9 +33,9 @@ from paper_const import (
 )
 
 
-VERIF_DIR = pathlib.Path("verif/verif_1")
-OUT_TABS_TEX_PATH = VERIF_DIR / "tabs_verif_1.tex"
-OUT_FIGS_TEX_PATH = VERIF_DIR / "figs_verif_1.tex"
+VERIF_DIR = VERIF_ROOT / "verif_1"
+OUT_TABS_TEX_PATH = VERIF_DIR / "verif_a_tabs.tex"
+OUT_FIGS_TEX_PATH = VERIF_DIR / "verif_a_figs.tex"
 SCI_THRESHOLD = 1.0e-12
 VERIF_A_MAP_WIDTH = "0.19\\textwidth"
 
@@ -109,7 +110,7 @@ def mesh_label(mesh_name: str) -> str:
 
 
 def verif_1_dir(mesh_name: str, distort_name: str) -> pathlib.Path:
-    return repo_root() / VERIF_DIR / f"a_distort_{distort_name}_{mesh_name}"
+    return VERIF_DIR / f"a_distort_{distort_name}_{mesh_name}"
 
 
 def solver_stats_path(mesh_name: str, distort_name: str, frame_idx: int) -> pathlib.Path:

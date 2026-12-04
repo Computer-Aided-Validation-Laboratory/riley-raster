@@ -188,6 +188,8 @@ pub const ReportMode = enum {
 
 /// Controls whether single-root hull preparation can fall back to a convex hull.
 pub const HullMode = enum(u32) {
+    /// Padded projected nodal bounds for the single-root benchmark baseline.
+    off = 0,
     on_no_fallback = 1,
     on_convex_fallback = 2,
 };

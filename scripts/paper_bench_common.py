@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import csv
+import os
 import pathlib
 import statistics
 from collections import Counter
 
 from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 from paper_const import PAPER_DIR
 from paper_const import TABLE_MAD_DECIMAL_PLACES
 from paper_const import TABLE_MEDIAN_DECIMAL_PLACES
@@ -17,6 +19,9 @@ def bench_tag(bench_name: str) -> str:
 
 
 def benchmark_root_dir(bench_name: str) -> pathlib.Path:
+    explicit = os.environ.get("RILEY_PAPER_BENCH_ROOT")
+    if explicit:
+        return pathlib.Path(explicit) / bench_name
     repo = repo_root()
     preferred = repo / "out" / f"bench_stats_{bench_tag(bench_name)}"
     if preferred.exists():
@@ -43,6 +48,8 @@ def latest_run_dir_with_paths(
     run_dirs = sorted(
         path for path in root_dir.iterdir() if path.is_dir()
     )
+    if os.environ.get("RILEY_PAPER_BENCH_ROOT"):
+        run_dirs = [root_dir]
     for run_dir in reversed(run_dirs):
         if all((run_dir / rel_path).exists() for rel_path in required_rel_paths):
             return run_dir
@@ -94,6 +101,8 @@ def latest_stats_dir_with_candidates(
     required_file_names = required_file_names or ["bench_stats_median.csv"]
     root_dir = benchmark_root_dir(bench_name)
     run_dirs = sorted(path for path in root_dir.iterdir() if path.is_dir())
+    if os.environ.get("RILEY_PAPER_BENCH_ROOT"):
+        run_dirs = [root_dir]
     for run_dir in reversed(run_dirs):
         for experiment_dir, test_case_dir in candidates:
             required_rel_paths = [
@@ -360,7 +369,7 @@ def write_tabs_tex(
     file_name: str,
     tabs_tex: str,
 ) -> None:
-    verif_path = repo_root() / "verif" / file_name
+    verif_path = VERIF_ROOT / file_name
     paper_path = PAPER_DIR / file_name
     verif_path.parent.mkdir(parents=True, exist_ok=True)
     PAPER_DIR.mkdir(parents=True, exist_ok=True)

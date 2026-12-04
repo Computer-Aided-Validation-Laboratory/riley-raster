@@ -10,12 +10,13 @@ import matplotlib.pyplot as plt
 from PIL import Image
 
 from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 from paper_const import PAPER_DIR
 
 
-VERIF_DIR = pathlib.Path("verif/verif_4")
+VERIF_DIR = VERIF_ROOT / "verif_4"
 OUT_STATS_PATH = VERIF_DIR / "verif_4_stats.csv"
-OUT_FIGS_TEX_PATH = VERIF_DIR / "figs_verif_4.tex"
+OUT_FIGS_TEX_PATH = VERIF_DIR / "verif_d_figs.tex"
 RABBIT_MESH_NAMES = ["tri3", "quad4", "tri6", "quad8", "quad9"]
 COUNT_TOL = 1.0e-6
 
@@ -27,7 +28,7 @@ FIG_CAPTION = (
 
 
 def verif_case_dir(mesh_name: str) -> pathlib.Path:
-    return repo_root() / VERIF_DIR / f"d_{mesh_name}_rabbit"
+    return VERIF_DIR / f"d_{mesh_name}_rabbit"
 
 
 def load_csv_matrix(csv_path: pathlib.Path) -> list[list[float]]:

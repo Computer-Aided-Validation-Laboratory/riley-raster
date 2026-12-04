@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 
 
 FRAME_RE = re.compile(r"cam\d+_frame(\d+)_field\d+_stats\.csv$")
@@ -34,12 +34,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--verif-root",
         type=pathlib.Path,
-        default=repo_root() / "verif" / "verif_6",
+        default=VERIF_ROOT / "verif_6",
     )
     parser.add_argument(
         "--out-csv",
         type=pathlib.Path,
-        default=repo_root() / "verif" / "verif_6" / "verif_6_summary.csv",
+        default=VERIF_ROOT / "verif_6" / "verif_6_summary.csv",
     )
     parser.add_argument(
         "--edge-segments",
@@ -261,37 +261,50 @@ def distort_pixel_point(
     yy: float,
     stats: dict[str, float | str],
 ) -> tuple[float, float]:
-    model_name = str(stats["distortion_model"])
-    if model_name == "none":
+    model = stats.get("distort_model", stats.get("distortion_model"))
+    if model == "none":
         return xx, yy
 
-    focal_px_x = float(stats["focal_px_x"])
-    focal_px_y = float(stats["focal_px_y"])
-    offset_x = float(stats["offset_x"])
-    offset_y = float(stats["offset_y"])
+    fx, fy = float(stats["focal_px_x"]), float(stats["focal_px_y"])
+    cx, cy = float(stats["offset_x"]), float(stats["offset_y"])
+    x, y = (xx - cx) / fx, (yy - cy) / fy
+    if model in ("brown_con", "brown_con_ext", "brown_con_poly", "brown_con_ext_poly"):
+        k1, k2, k3 = (float(stats[f"distortion_k{i}"]) for i in range(1, 4))
+        p1, p2 = float(stats["distortion_p1"]), float(stats["distortion_p2"])
+        r2 = x * x + y * y
+        r4, r6 = r2 * r2, r2 * r2 * r2
+        radial = 1.0 + k1 * r2 + k2 * r4 + k3 * r6
+        if model in ("brown_con_ext", "brown_con_ext_poly"):
+            k4, k5, k6 = (float(stats[f"distortion_k{i}"]) for i in range(4, 7))
+            radial /= 1.0 + k4 * r2 + k5 * r4 + k6 * r6
+        x, y = (
+            x * radial + 2.0 * p1 * x * y + p2 * (r2 + 2.0 * x * x),
+            y * radial + p1 * (r2 + 2.0 * y * y) + 2.0 * p2 * x * y,
+        )
+        if model in ("brown_con_ext", "brown_con_ext_poly"):
+            s1, s2, s3, s4 = (float(stats[f"distortion_s{i}"]) for i in range(1, 5))
+            x, y = x + s1 * r2 + s2 * r4, y + s3 * r2 + s4 * r4
+            tau_x, tau_y = (float(stats[f"distortion_tau_{axis}"]) for axis in "xy")
+            if tau_x or tau_y:
+                sin_x, cos_x = math.sin(tau_x), math.cos(tau_x)
+                sin_y, cos_y = math.sin(tau_y), math.cos(tau_y)
+                depth = sin_y * x - cos_y * sin_x * y + cos_y * cos_x
+                x, y = cos_x * x / depth, (cos_y * y - sin_x * sin_y * x) / depth
+    elif model != "poly":
+        raise ValueError(f"Unknown distortion model {model!r}")
 
-    x_norm = (xx - offset_x) / focal_px_x
-    y_norm = (yy - offset_y) / focal_px_y
-    r2 = x_norm * x_norm + y_norm * y_norm
-    r4 = r2 * r2
-    r6 = r4 * r2
-    k1 = float(stats["distortion_k1"])
-    k2 = float(stats["distortion_k2"])
-    k3 = float(stats["distortion_k3"])
-    p1 = float(stats["distortion_p1"])
-    p2 = float(stats["distortion_p2"])
-    radial_scale = 1.0 + k1 * r2 + k2 * r4 + k3 * r6
-    x_dist = (
-        x_norm * radial_scale +
-        2.0 * p1 * x_norm * y_norm +
-        p2 * (r2 + 2.0 * x_norm * x_norm)
-    )
-    y_dist = (
-        y_norm * radial_scale +
-        p1 * (r2 + 2.0 * y_norm * y_norm) +
-        2.0 * p2 * x_norm * y_norm
-    )
-    return x_dist * focal_px_x + offset_x, y_dist * focal_px_y + offset_y
+    if model in ("poly", "brown_con_poly", "brown_con_ext_poly"):
+        out_x, out_y = (x, y) if stats["poly_mode"] == "displacement" else (0.0, 0.0)
+        term = 0
+        for total_degree in range(int(stats["poly_degree"]) + 1):
+            for y_degree in range(total_degree + 1):
+                basis = x ** (total_degree - y_degree) * y ** y_degree
+                out_x += float(stats[f"poly_x_{term}"]) * basis
+                out_y += float(stats[f"poly_y_{term}"]) * basis
+                term += 1
+        x, y = out_x, out_y
+
+    return x * fx + cx, y * fy + cy
 
 
 def build_distorted_boundary_polyline(

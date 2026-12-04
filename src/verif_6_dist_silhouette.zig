@@ -11,7 +11,9 @@ const cameratypes = @import("riley/zig/cameratypes.zig");
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
+const paper_smoke = @import("root").build_options.paper_smoke;
 const cam = @import("riley/zig/cameraprojops.zig");
+const cameramodels = @import("riley/zig/cameramodels.zig");
 const cameraops = @import("riley/zig/cameraframeops.zig");
 const iio = @import("riley/zig/imageio.zig");
 const matrix = @import("riley/zig/matstack.zig");
@@ -26,7 +28,7 @@ const riley = @import("riley/zig/riley.zig");
 const sceneops = @import("riley/zig/sceneops.zig");
 const ndarray = @import("riley/zig/ndarray.zig");
 
-const pixel_num = [_]u32{ 1024, 1024 };
+const pixel_num: [2]u32 = if (paper_smoke) .{ 128, 128 } else .{ 1024, 1024 };
 const fov_scale: F = 1.05;
 const verif_subdir_name = "verif_6";
 
@@ -176,90 +178,39 @@ fn writeDistortRows(
     try writer.print("offset_x,px,{d:.17}\n", .{offsets.x_off});
     try writer.print("offset_y,px,{d:.17}\n", .{offsets.y_off});
 
-    switch (camera_prepared.distort) {
-        .none => {
-            try writer.writeAll("distort_model,name,none\n");
-            try writer.writeAll("distortion_k1,unitless,0.0\n");
-            try writer.writeAll("distortion_k2,unitless,0.0\n");
-            try writer.writeAll("distortion_k3,unitless,0.0\n");
-            try writer.writeAll("distortion_p1,unitless,0.0\n");
-            try writer.writeAll("distortion_p2,unitless,0.0\n");
+    const distort = camera_prepared.distort;
+    try writer.print("distort_model,name,{s}\n", .{@tagName(distort)});
+    switch (distort) {
+        .none => {},
+        .brown_con => |params| try writeBrownRows(writer, params),
+        .brown_con_ext => |model| try writeBrownRows(writer, model.params),
+        .poly => |poly| try writePolyRows(writer, poly),
+        .brown_con_poly => |model| {
+            try writeBrownRows(writer, model.brown_con);
+            try writePolyRows(writer, model.poly);
         },
-        .brown_con => |distort| {
-            try writer.writeAll("distort_model,name,brown_con\n");
-            try writer.print("distortion_k1,unitless,{d:.17}\n", .{
-                distort.k1,
-            });
-            try writer.print("distortion_k2,unitless,{d:.17}\n", .{
-                distort.k2,
-            });
-            try writer.print("distortion_k3,unitless,{d:.17}\n", .{
-                distort.k3,
-            });
-            try writer.print("distortion_p1,unitless,{d:.17}\n", .{
-                distort.p1,
-            });
-            try writer.print("distortion_p2,unitless,{d:.17}\n", .{
-                distort.p2,
-            });
+        .brown_con_ext_poly => |model| {
+            try writeBrownRows(writer, model.brown_con_ext.params);
+            try writePolyRows(writer, model.poly);
         },
-        .brown_con_ext => |distort| {
-            try writer.writeAll("distort_model,name,brown_con_ext\n");
-            try writer.print("distortion_k1,unitless,{d:.17}\n", .{
-                distort.k1,
-            });
-            try writer.print("distortion_k2,unitless,{d:.17}\n", .{
-                distort.k2,
-            });
-            try writer.print("distortion_k3,unitless,{d:.17}\n", .{
-                distort.k3,
-            });
-            try writer.print("distortion_p1,unitless,{d:.17}\n", .{
-                distort.p1,
-            });
-            try writer.print("distortion_p2,unitless,{d:.17}\n", .{
-                distort.p2,
-            });
-        },
-        .poly => {
-            try writer.writeAll("distort_model,name,poly\n");
-        },
-        .brown_con_poly => |chain| {
-            try writer.writeAll("distort_model,name,brown_con_poly\n");
-            try writer.print("distortion_k1,unitless,{d:.17}\n", .{
-                chain.brown_con.k1,
-            });
-            try writer.print("distortion_k2,unitless,{d:.17}\n", .{
-                chain.brown_con.k2,
-            });
-            try writer.print("distortion_k3,unitless,{d:.17}\n", .{
-                chain.brown_con.k3,
-            });
-            try writer.print("distortion_p1,unitless,{d:.17}\n", .{
-                chain.brown_con.p1,
-            });
-            try writer.print("distortion_p2,unitless,{d:.17}\n", .{
-                chain.brown_con.p2,
-            });
-        },
-        .brown_con_ext_poly => |chain| {
-            try writer.writeAll("distort_model,name,brown_con_ext_poly\n");
-            try writer.print("distortion_k1,unitless,{d:.17}\n", .{
-                chain.brown_con_ext.k1,
-            });
-            try writer.print("distortion_k2,unitless,{d:.17}\n", .{
-                chain.brown_con_ext.k2,
-            });
-            try writer.print("distortion_k3,unitless,{d:.17}\n", .{
-                chain.brown_con_ext.k3,
-            });
-            try writer.print("distortion_p1,unitless,{d:.17}\n", .{
-                chain.brown_con_ext.p1,
-            });
-            try writer.print("distortion_p2,unitless,{d:.17}\n", .{
-                chain.brown_con_ext.p2,
-            });
-        },
+    }
+}
+
+fn writeBrownRows(writer: *std.Io.Writer, params: anytype) !void {
+    inline for (std.meta.fields(@TypeOf(params))) |field| {
+        try writer.print("distortion_{s},unitless,{d:.17}\n", .{
+            field.name,
+            @field(params, field.name),
+        });
+    }
+}
+
+fn writePolyRows(writer: *std.Io.Writer, poly: cameramodels.PolyMap) !void {
+    try writer.print("poly_degree,unitless,{d}\n", .{poly.degree});
+    try writer.print("poly_mode,name,{s}\n", .{@tagName(poly.mode)});
+    for (0..poly.coeffs.len / 2) |term| {
+        try writer.print("poly_x_{d},unitless,{d:.17}\n", .{ term, poly.coeffs[2 * term] });
+        try writer.print("poly_y_{d},unitless,{d:.17}\n", .{ term, poly.coeffs[2 * term + 1] });
     }
 }
 
@@ -400,7 +351,7 @@ fn renderScalarMap(
 fn buildCentroidCameraInput(ref_coords: *const meshtypes.Coords) cameratypes.CameraInput {
     const initial_rot = orch.defaultRotation();
     const roi_cent_world = sceneops.meanCenter(ref_coords);
-    const pos_world = cameraops.posFillFrameFromRotAndTarget(
+    const pos_world = cameraops.posFillFrameFromRotAndTarg(
         ref_coords,
         roi_cent_world,
         pixel_num,
@@ -453,7 +404,7 @@ fn buildCentroidCameraInputOverFrames(
         };
     }
 
-    const pos_world = cameraops.posFillFrameFromRotOverMeshesAndTarget(
+    const pos_world = cameraops.posFillFrameFromRotOverMeshesAndTarg(
         frame_meshes,
         roi_cent_world,
         pixel_num,
@@ -636,6 +587,7 @@ pub fn main(init: std.process.Init) !void {
         "{s}/{s}",
         .{ vconst.output_dir_name, verif_subdir_name },
     );
+    defer allocator.free(root_dir_path);
     var root_dir = try orch.openDirEnsured(io, root_dir_path);
     defer root_dir.close(io);
 

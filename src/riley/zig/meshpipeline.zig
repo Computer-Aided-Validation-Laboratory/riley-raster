@@ -1453,7 +1453,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             outer_alloc: std.mem.Allocator,
             elem_coords: *const ndarray.NDArray(F),
         ) !void {
-            if (MT == .tri3 or MT == .tri3opt) {
+            if (MT == .tri3 or MT == .tri3opt or self.hull_mode == .off) {
                 self.mesh_workspace.hull_adaptive = null;
                 return;
             }
