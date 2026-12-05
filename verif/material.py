@@ -7,7 +7,7 @@ import numpy as np
 from scipy.stats import qmc
 
 import verif_params as p
-from common import camera, stats
+from common import camera, csv_rows, stats
 from reference import (NODES, align, anchor, distance_to_parent_boundary, domain, evaluate,
                        from_native, lens_condition, pixels, polynomial, project, rotation,
                        scene_mesh, sensor, tensor)
@@ -227,7 +227,20 @@ def c2(case,i,element,family,level,matrix,centre,cam,mesh):
     case.configs[i].update(stats(errors[:,0],"material_px"),**stats(errors[:,1],"reprojection_px"))
 
 
+def midside_offset_fraction(element, deformed, undeformed):
+    corners = 3 if element.startswith("tri") else 4
+    start = deformed[:corners]
+    end = np.roll(start,-1,axis=0)
+    offset = deformed[corners:2*corners] - (start+end)/2
+    original = undeformed[:corners]
+    lengths = np.linalg.norm(np.roll(original,-1,axis=0)-original,axis=1)
+    return float(np.max(np.linalg.norm(offset,axis=1)/lengths))
+
+
 def jobs(case):
+    excluded = []
+    candidate_id = 0
+    peak_level = max(map(abs,p.C_LEVELS)) if case.case=="C1" else abs(p.C_BASE_LEVEL)
     for element,names in FAMILIES.items():
         for family in names:
             ref_checks(family,element)
@@ -237,19 +250,45 @@ def jobs(case):
         else:
             items=((lens,family,"deterministic",settings) for lens,family,settings in c2_settings(element,case.smoke))
         for lens,family,study,settings in items:
+            candidate = candidate_id
+            candidate_id += 1
             width,level,angle,ratio,centre=settings
             cam=camera(lens=lens)
             matrix=rotation(angle)@np.diag((width,width/ratio))
-            nodes=transform(family,level,element,NODES[element],matrix,centre,cam)
+            requested_level = level
+            maximum_offset = None
+            if element in p.HIGH_ORDER:
+                undeformed = transform(family,0,element,NODES[element],matrix,centre,cam)
+                if family in p.C_RESCALED_MIDSIDE_FAMILIES:
+                    # These manufactured nodal maps are affine in deformation,
+                    # so one scale applies to both signs and the entire local sweep.
+                    at_peak = transform(family,peak_level,element,NODES[element],matrix,centre,cam)
+                    peak_offset = midside_offset_fraction(element,at_peak,undeformed)
+                    target = p.C_MAX_MIDSIDE_OFFSET_FRACTION-p.C_MIDSIDE_ROUNDOFF_MARGIN
+                    if peak_offset > target:
+                        level *= target/peak_offset
+                        settings = (width,level,angle,ratio,centre)
+                nodes = transform(family,level,element,NODES[element],matrix,centre,cam)
+                maximum_offset = midside_offset_fraction(element,nodes,undeformed)
+                if maximum_offset > p.C_MAX_MIDSIDE_OFFSET_FRACTION:
+                    excluded.append(dict(candidate_id=candidate,element=element,family=family,
+                                         study=study,settings=settings,lens=lens,
+                                         max_midside_offset_fraction=maximum_offset,
+                                         limit=p.C_MAX_MIDSIDE_OFFSET_FRACTION))
+                    continue
+            else:
+                nodes = transform(family,level,element,NODES[element],matrix,centre,cam)
             mesh=scene_mesh(element,nodes)
             condition=lens_condition(cam,nodes[:,:2]/nodes[:,2,None])
-            i=case.config(element=element,family=family,study=study,settings=settings,
+            i=case.config(candidate_id=candidate,element=element,family=family,study=study,settings=settings,
                           camera=cam,lens=lens,mesh=mesh,tolerance_px=p.ACCURACY,
-                          sampled_lens_condition=condition)
+                          requested_deformation=requested_level,
+                          max_midside_offset_fraction=maximum_offset,sampled_lens_condition=condition)
             if condition<=0:
                 case.row(i,"UNRESOLVED",reason="lens failed sampled injectivity check")
                 continue
             yield case,i,element,family,level,matrix,centre,cam,mesh
+    csv_rows(case.path/"excluded_midside_offsets.csv",excluded)
 
 
 def run(case):
