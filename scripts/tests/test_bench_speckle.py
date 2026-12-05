@@ -662,8 +662,8 @@ class BenchmarkTests(unittest.TestCase):
                         with self.assertRaisesRegex(*error):
                             bench.run_logged(command, logs.parent, label, 1)
                     else:
-                        lines = bench.run_logged(command, logs.parent, label, 1)
-                        self.assertEqual(json.loads(lines[0][6:])['texture'], 'C:/café λ/texture.bmp')
+                        output, _ = bench.run_logged(command, logs.parent, label, 1)
+                        self.assertEqual(json.loads(output[6:])['texture'], 'C:/café λ/texture.bmp')
                     run.assert_called_once_with(command, capture_output=True, timeout=1, cwd=bench.ROOT)
                     self.assertEqual((stdout.getvalue(), stderr.getvalue()), ('', ''))
                     for stream in ('stdout', 'stderr'):
@@ -1118,16 +1118,16 @@ class NativeBenchmarkTests(unittest.TestCase):
 
     def test_real_public_controls_change_render_and_reject_metadata_mutations(self):
         binary, out = self.binary, self.out
-        catalogue_lines = bench.run_logged([str(binary), '--list-evaluators'], out, 'catalogue', 120)
-        catalogue = json.loads(next(line for line in catalogue_lines if line.startswith(b'{')))
+        streams = bench.run_logged([str(binary), '--list-evaluators'], out, 'catalogue', 120)
+        catalogue = json.loads(next(line for line in b'\n'.join(streams).splitlines() if line.startswith(b'{')))
         routes = bench.catalogue_sampling_routes(catalogue)
         spec = dict(catalogue=catalogue, build_identity=catalogue['build_identity'], workload_modes=catalogue['workload_modes'])
         # Keep the direct-binary controls test independent of runner collection,
         # but share its catalogue-derived generation and argv construction.
         def sample(config, label):
             command = bench.native_argv(binary, config)
-            lines = bench.run_logged(command, out, label, 120)
-            records = [json.loads(line[6:]) for line in lines if line.startswith(b'BENCH ')]
+            streams = bench.run_logged(command, out, label, 120)
+            records = [json.loads(line[6:]) for line in b'\n'.join(streams).splitlines() if line.startswith(b'BENCH ')]
             self.assertEqual(len(records), 1)
             native = records[0]
             generation = bench.generation_config(catalogue, config)
@@ -1201,8 +1201,8 @@ class NativeBenchmarkTests(unittest.TestCase):
                        '--pattern', 'hard', '--scene', 'plate', '--threads', '1',
                        '--width', '96', '--height', '64', '--frames', '16',
                        '--radius', '.3', '--coverage', '.4', '--seed', str(seed)]
-            lines = bench.run_logged(command, self.out, f'hash-{seed}-{len(hashes)}', 120)
-            native = json.loads(next(line[6:] for line in lines if line.startswith(b'BENCH ')))
+            streams = bench.run_logged(command, self.out, f'hash-{seed}-{len(hashes)}', 120)
+            native = json.loads(next(line[6:] for line in b'\n'.join(streams).splitlines() if line.startswith(b'BENCH ')))
             self.assertEqual(native['image_samples'], 96 * 64 * 16)
             self.assertRegex(native['image_hash'], '^[0-9a-f]{64}$')
             if seed in hashes:

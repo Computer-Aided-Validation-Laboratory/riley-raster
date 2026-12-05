@@ -3,7 +3,6 @@
 import argparse
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-import hashlib
 from itertools import combinations, product
 import json
 import math
@@ -19,10 +18,10 @@ import sys
 import time
 
 if __package__:
-    from .bench_common import native_exe, repo_root
+    from .bench_common import claim_output, native_exe, repo_root, require, sha256_file, write_json
     from .benchmark_catalog import SPECKLE_BENCHMARK, binary_name
 else:
-    from bench_common import native_exe, repo_root
+    from bench_common import claim_output, native_exe, repo_root, require, sha256_file, write_json
     from benchmark_catalog import SPECKLE_BENCHMARK, binary_name
 
 ROOT = repo_root()
@@ -45,11 +44,6 @@ PERLIN_CONTROLS = ('perlin_threshold', 'perlin_transition')
 RAW_RADIUS = .35
 RAW_SOFTNESS = .04
 RAW_CELLS = dict(plate=[320, 192], sphere=[256, 160])
-
-
-def require(ok, message):
-    if not ok:
-        raise ValueError(message)
 
 
 def available_cpus():
@@ -265,9 +259,7 @@ def validate_physical_case(case):
 
 def freeze(original, destination):
     shutil.copy2(original, destination)
-    with destination.open('rb') as stream:
-        sha = hashlib.file_digest(stream, 'sha256').hexdigest()
-    return dict(original_path=str(original.resolve()), file=str(destination), sha256=sha)
+    return dict(original_path=str(original.resolve()), file=str(destination), sha256=sha256_file(destination))
 
 
 def validate_echo(actual, expected, precision, path=''):
@@ -370,11 +362,6 @@ def validate_sampling_identity(identity, generation, routes):
     require(identity['sampling_evaluator'] == route['sampling']['evaluator'], 'wrong actual sampling evaluator')
 
 
-def fingerprint(native):
-    return tuple(native.get(k) for k in ('image_hash', 'checksum', 'shaded_samples',
-                                        'backface_rejections', 'image_samples'))
-
-
 def permutation(blocks, count=100000, seed=20261005):
     """Two-sided blocked sum contrast, ties included; exact up to 200k subsets/block."""
     require(len(blocks) == 2 and all(len(a) == len(b) and a for a, b in blocks), 'invalid blocks')
@@ -406,6 +393,13 @@ def holm(values):
     return result
 
 
+def timing_summary(blocks):
+    """Return A/B medians, their ratio, and the mean B-minus-A contrast."""
+    a, b = ([x for block in blocks for x in block[k]] for k in (0, 1))
+    am, bm = statistics.median(a), statistics.median(b)
+    return am, bm, bm / am if am else None, (sum(b) - sum(a)) / len(a)
+
+
 def report(out, metadata, groups, outputs):
     mode = metadata['mode']
     records = []
@@ -413,18 +407,18 @@ def report(out, metadata, groups, outputs):
     for i, case in enumerate(metadata['configurations']):
         for metric in MODE_METRICS[mode]:
             blocks = [tuple([r[metric] for r in groups[i, s, v]] for v in 'AB') for s in (0, 1)]
-            a, b = ([x for block in blocks for x in block[k]] for k in (0, 1))
-            am, bm = statistics.median(a), statistics.median(b)
+            am, bm, ratio, delta = timing_summary(blocks)
             record = dict(case_id=i, case=case, metric=metric, a_median_ns=am, b_median_ns=bm,
-                          ratio=bm / am if am else None, mean_delta_ns=(sum(b) - sum(a)) / len(a),
+                          ratio=ratio, mean_delta_ns=delta,
                           output_equal=outputs[i, 'A'] == outputs[i, 'B'])
             if metric in metadata['metrics']:
-                record.update(permutation(blocks, metadata['permutations'], metadata['permutation_seed'] + i * 3 + METRICS.index(metric)))
+                seed = metadata['permutation_seed'] + i * 3 + METRICS.index(metric)
+                record.update(permutation(blocks, metadata['permutations'], seed))
             records.append(record)
     primary = [r for r in records if 'p' in r]
     for record, p in zip(primary, holm([r['p'] for r in primary])):
         record.update(holm_p=p, detected=p <= metadata['alpha'])
-    (out / 'comparison.json').write_text(json.dumps(records, indent=2) + '\n', encoding='utf-8')
+    write_json(out / 'comparison.json', records)
     n = len(metadata['configurations'])
     lines = ['# Speckle A/B comparison', '',
              f"{metadata['profile']} / {metadata['mode']}: {n} configurations, {2*n} variant groups, "
@@ -520,11 +514,11 @@ def parser():
     return p
 
 
-def run_logged(command: list[str], out: Path, label: str, timeout: float | None = None) -> list[bytes]:
-    """Retain the exact streams and argv; return lines for protocol parsing."""
-    logs = out / 'logs'
-    logs.mkdir(exist_ok=True)
-    record = dict(command=command, cwd=str(ROOT), started_ns=time.time_ns(), label=label)
+def run_logged(command, out, label, timeout=None, **fields):
+    """Retain exact streams and invocation status before parsing native output."""
+    logs = out / 'logs' / label
+    logs.parent.mkdir(exist_ok=True)
+    record = dict(fields, command=command, cwd=str(ROOT), started_ns=time.time_ns(), label=label)
     stdout, stderr = b'', b''
     try:
         result = subprocess.run(command, capture_output=True, timeout=timeout, cwd=ROOT)
@@ -533,19 +527,22 @@ def run_logged(command: list[str], out: Path, label: str, timeout: float | None 
     except subprocess.TimeoutExpired as exc:
         stdout, stderr = exc.stdout or b'', exc.stderr or b''
         record['timeout_seconds'] = timeout
-        raise ValueError(f'command timed out after {timeout}s; full logs: {logs / label}') from exc
+        raise ValueError(f'command timed out after {timeout}s; full logs: {logs}') from exc
     except OSError as exc:
         record['error'] = str(exc)
-        raise OSError(f'{exc}; full logs: {logs / label}') from exc
+        raise OSError(f'{exc}; full logs: {logs}') from exc
     finally:
         record['finished_ns'] = time.time_ns()
-        (logs / (label + '.stdout')).write_bytes(stdout)
-        (logs / (label + '.stderr')).write_bytes(stderr)
-        (logs / (label + '.command.json')).write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+        Path(f'{logs}.stdout').write_bytes(stdout)
+        Path(f'{logs}.stderr').write_bytes(stderr)
+        write_json(Path(f'{logs}.command.json'), record)
         with (out / 'commands.jsonl').open('a', encoding='utf-8') as stream:
             stream.write(json.dumps(record) + '\n')
-    require(result.returncode == 0, f'command failed ({result.returncode}); full logs: {logs / label}')
-    return stdout.splitlines() + stderr.splitlines()
+
+    if result.returncode:
+        detail = stderr.decode('utf-8', errors='replace').strip()
+        raise ValueError(f'command failed ({result.returncode}); full logs: {logs}\n{detail}'.rstrip())
+    return stdout, stderr
 
 
 def shape_controls(config):
@@ -705,7 +702,9 @@ class SampleValidator:
         config, generation, expected = self.cases[i, variant]
         validate_native(native, expected)
         validate_identity(native, config, metadata['variants'][variant], self.routes[variant], generation)
-        key, value = (i, variant), fingerprint(native)
+        key = i, variant
+        value = tuple(native.get(k) for k in ('image_hash', 'checksum', 'shaded_samples',
+                                              'backface_rejections', 'image_samples'))
         if not metadata['skip_output_checks']:
             require(key not in self.outputs or self.outputs[key] == value, 'output differs across within-variant repeats')
         other = (i, 'B' if variant == 'A' else 'A')
@@ -738,9 +737,10 @@ def run_comparison(out, metadata):
                     config = validator.cases[i, variant][0]
                     command = native_argv(spec['file'], config)
                     label = f'sweep-{sweep}-case-{i}-position-{position}-{variant}'
-                    lines = run_logged(command, out, label, metadata['timeout_seconds'])
+                    streams = run_logged(command, out, label, metadata['timeout_seconds'])
                     try:
-                        records = [line[6:] for line in lines if line.startswith(b'BENCH ')]
+                        records = [line[6:] for stream in streams for line in stream.splitlines()
+                                   if line.startswith(b'BENCH ')]
                         require(len(records) == 1, 'expected exactly one BENCH JSON record')
                         row = dict(case_id=i, sweep=sweep, position=position, variant=variant, command=command,
                                    binary_sha256=spec['sha256'], native=json.loads(records[0].decode('utf-8')))
@@ -752,19 +752,6 @@ def run_comparison(out, metadata):
                         raise ValueError(f'{exc}; full logs: {out / "logs" / label}') from exc
                 print(f"Sweep {sweep + 1}, case {i + 1}/{len(metadata['configurations'])}", flush=True)
     return validator.finish()
-
-
-def claim_output(out):
-    """Claim a new or empty directory exclusively for this run, even if it fails."""
-    message = 'use a fresh output directory; no resume; results are never overwritten'
-    out.mkdir(parents=True, exist_ok=True)
-    require(not any(out.iterdir()), message)
-    try:
-        # Both runners can see an empty directory; only one can create the claim.
-        with (out / '.comparison-claim').open('x'):
-            pass
-    except FileExistsError as exc:
-        raise ValueError(message) from exc
 
 
 def prepare_binaries(out, args, metadata):
@@ -780,9 +767,9 @@ def prepare_binaries(out, args, metadata):
     catalogues = {}
     for variant, spec in metadata['variants'].items():
         if spec['file'] not in catalogues:
-            lines = run_logged([spec['file'], '--list-evaluators'], out,
-                               'catalogue-' + variant, args.timeout_seconds)
-            records = [json.loads(line.decode('utf-8')) for line in lines if line.startswith(b'{')]
+            streams = run_logged([spec['file'], '--list-evaluators'], out, 'catalogue-' + variant, args.timeout_seconds)
+            records = [json.loads(line.decode('utf-8')) for stream in streams for line in stream.splitlines()
+                       if line.startswith(b'{')]
             require(len(records) == 1, 'expected exactly one native evaluator catalogue')
             catalogues[spec['file']] = records[0]
         spec['catalogue'] = catalogues[spec['file']]
@@ -819,23 +806,22 @@ def main(argv=None):
         out = args.out.resolve()
         metadata = design(args)
         metadata.update(timeout_seconds=args.timeout_seconds, runner_argv=argv,
-                        runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                        runner_sha256=sha256_file(Path(__file__)),
                         resource_metric_semantics=dict(
                             resource_bytes='retained backing bytes, excluding allocator overhead; null if uncollected',
                             duplicated_disk_records='live bin records summed from counts; null if uncollected',
                             record_capacity='allocated record slots, including unused slots; null if uncollected'))
-        claim_output(out)
+        claim_output(out, allow_empty=True)
         try:
             prepare_binaries(out, args, metadata)
             if args.texture:
                 metadata['texture_asset'] = freeze(args.texture, out / ('texture' + args.texture.suffix))
                 metadata['config']['texture'] = metadata['texture_asset']['file']
         finally:
-            (out / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
+            write_json(out / 'metadata.json', metadata)
         print(f"{args.profile}: {len(metadata['configurations'])} configurations, "
               f"{len(metadata['configurations']) * metadata['repeats'] * 2} samples; two independent timing blocks", flush=True)
-        groups, outputs = run_comparison(out, metadata)
-        report(out, metadata, groups, outputs)
+        report(out, metadata, *run_comparison(out, metadata))
         return 0
     except (ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as exc:
         p.exit(1, f'error: {exc}\n')

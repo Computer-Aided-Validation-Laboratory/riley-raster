@@ -26,6 +26,7 @@ const texturetypes = @import("texturetypes.zig");
 const meshhit = @import("meshhit.zig");
 const simdops = @import("simdops.zig");
 const shaderfill_scalar = @import("shaderfill_scalar.zig");
+const speckle3d = @import("speckle3d.zig");
 
 // --------------------------------------------------------------------------------------
 // Nodal Interp Shader
@@ -821,11 +822,40 @@ pub inline fn evalSpeckleSIMD(
     return value * @as(VecSF, @splat(shader.scale_mul)) + @as(VecSF, @splat(shader.scale_add));
 }
 
+const speckle3d_packet_evaluator: ?speckle3d.PacketEvaluator = blk: {
+    const cpu = @import("builtin").cpu;
+    if (cpu.arch != .x86_64 or S * @bitSizeOf(F) != 512) break :blk null;
+    const hash_lanes = std.simd.suggestVectorLength(u64);
+    if (hash_lanes == 8 and cpu.hasAll(.x86, &.{ .avx512dq, .avx512vpopcntdq }))
+        break :blk .packet_popcount_lut;
+    if (hash_lanes == 4 and cpu.model == &std.Target.x86.cpu.x86_64_v3 and cpu.has(.x86, .avx2))
+        break :blk .packet_hits;
+    break :blk null;
+};
+
 pub fn evalSpeckle3DSIMD(
     coords_ref: [3]VecSF,
     active: VecSB,
     shader: *const shadertypes.Speckle3DPrepared,
 ) VecSF {
+    @setFloatMode(.strict);
+    if (comptime speckle3d_packet_evaluator) |evaluator| {
+        const count = @popCount(@as(@Int(.unsigned, S), @bitCast(@intFromBool(active))));
+        // On v3 the hash spans multiple 256-bit vectors, so sparse masks favor scalar.
+        const use_packet = if (comptime evaluator == .packet_hits)
+            count >= (if (F == f64) 5 else 8)
+        else
+            F == f64 or count != 1;
+        if (use_packet) {
+            const sample = shader.sampler.samplePacketWith(evaluator, S, coords_ref, active);
+            const value = sample * @as(VecSF, @splat(shader.output_gain)) +
+                @as(VecSF, @splat(shader.output_offset));
+            const result = value * @as(VecSF, @splat(shader.scale_mul)) +
+                @as(VecSF, @splat(shader.scale_add));
+            return @select(F, active, result, @as(VecSF, @splat(0)));
+        }
+    }
+
     const mask: [S]bool = active;
     const x: [S]F = coords_ref[0];
     const y: [S]F = coords_ref[1];
@@ -837,4 +867,53 @@ pub fn evalSpeckle3DSIMD(
         }
     }
     return values;
+}
+
+// --------------------------------------------------------------------------------------
+// Tests
+// --------------------------------------------------------------------------------------
+
+test "3D Perlin SIMD shader matches scalar output bits across masks" {
+    const Bits = @Int(.unsigned, @bitSizeOf(F));
+    const nan: F = std.math.nan(F);
+    for ([_]F{ 0, 0.51 }) |width| {
+        const params: speckle3d.Speckle3DParams = .{ .perlin = .{
+            .cell_size = 0.37,
+            .seed = 0xad21ecc3,
+            .threshold = -0.03,
+            .transition_width = width,
+            .foreground = 0.83,
+            .background = 0.17,
+        } };
+        const shader: shadertypes.Speckle3DPrepared = .{
+            .sampler = params.prepare(),
+            .output_gain = -0.821,
+            .output_offset = 0.314,
+            .scale_mul = 6.7,
+            .scale_add = -9.7,
+        };
+        var all_coords: [S][3]F = undefined;
+        var expected: [S]Bits = undefined;
+        for (&all_coords, &expected, 0..) |*coords, *bits, lane| {
+            const n: F = @floatFromInt(lane);
+            coords.* = .{ -0.37 * n, n * 0.61 - 3.2, 0.12 - n * 0.47 };
+            bits.* = @bitCast(shaderfill_scalar.evalSpeckle3D(coords.*, &shader));
+        }
+        const mask_count = if (S <= 16) @as(usize, 1) << S else S + 1;
+        for (0..mask_count) |mask_bits| {
+            var mask: [S]bool = undefined;
+            var coords: [3][S]F = undefined;
+            for (&mask, all_coords, 0..) |*enabled, xyz, lane| {
+                enabled.* = if (S <= 16)
+                    (mask_bits & (@as(usize, 1) << @intCast(lane))) != 0
+                else
+                    lane < mask_bits;
+                for (&coords, xyz) |*axis, coord| axis[lane] = if (enabled.*) coord else nan;
+            }
+            const result: [S]F = evalSpeckle3DSIMD(.{ coords[0], coords[1], coords[2] }, mask, &shader);
+            for (result, mask, expected) |value, enabled, bits| {
+                try std.testing.expectEqual(if (enabled) bits else 0, @as(Bits, @bitCast(value)));
+            }
+        }
+    }
 }
