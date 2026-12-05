@@ -235,10 +235,9 @@ pub fn worldToRasterSIMD(
     const px_y = @as(T, @floatFromInt(camera.pixels_num[1]));
     const px_x_half_vec: @Vector(N, T) = @splat(px_x / 2.0);
     const px_y_half_vec: @Vector(N, T) = @splat(px_y / 2.0);
-    const ones_vec: @Vector(N, T) = @splat(1.0);
-
-    coord_raster.x = px_x_half_vec * (coord_raster.x + ones_vec);
-    coord_raster.y = px_y_half_vec * (ones_vec - coord_raster.y);
+    const offsets = camera.calcRasterOffsets();
+    coord_raster.x = px_x_half_vec * coord_raster.x + @as(@Vector(N, T), @splat(offsets.x_off));
+    coord_raster.y = @as(@Vector(N, T), @splat(offsets.y_off)) - px_y_half_vec * coord_raster.y;
     coord_raster.z = -coord_raster.z;
 
     return coord_raster;
@@ -573,9 +572,10 @@ fn transformWorldNodeToRaster(
     coord_raster.vec[0] = 2.0 * coord_raster.vec[0] / camera.image_dims[0];
     coord_raster.vec[1] = 2.0 * coord_raster.vec[1] / camera.image_dims[1];
 
-    coord_raster.vec[0] = (coord_raster.vec[0] + 1.0) * 0.5 *
-        @as(F, @floatFromInt(camera.pixels_num[0]));
-    coord_raster.vec[1] = (1.0 - coord_raster.vec[1]) * 0.5 *
+    const offsets = camera.calcRasterOffsets();
+    coord_raster.vec[0] = coord_raster.vec[0] * 0.5 *
+        @as(F, @floatFromInt(camera.pixels_num[0])) + offsets.x_off;
+    coord_raster.vec[1] = offsets.y_off - coord_raster.vec[1] * 0.5 *
         @as(F, @floatFromInt(camera.pixels_num[1]));
     coord_raster.vec[2] = -coord_raster.vec[2];
 
@@ -975,6 +975,7 @@ fn initElemCoords(
 fn initTestCullCameraManual(distort: cameramodels.DistortModel) cameraprojops.CameraPrepared {
     return .{
         .pixels_num = .{ 10, 10 },
+        .principal_point_px = .{ 5, 5 },
         .pixels_size = .{ 0.01, 0.01 },
         .pos_world = vecstack.Vec3F.initZeros(),
         .rot_world = rotation.Rotation.init(0, 0, 0),
@@ -1006,6 +1007,7 @@ test "fixed scalar and SIMD bounds recover the distorted triangle interior" {
         .p2 = 0.0,
     } });
     camera.pixels_num = .{ 200, 200 };
+    camera.principal_point_px = .{ 100, 100 };
 
     var coords = try initElemCoords(
         3,
@@ -1084,6 +1086,7 @@ test "one-pixel fixed spacing resolves a smooth between-sample radial minimum" {
         .p2 = 0.0,
     } });
     camera.pixels_num = .{ 2000, 2000 };
+    camera.principal_point_px = .{ 1000, 1000 };
     camera.pixels_size = .{ 0.001, 0.001 };
     const rect = distortbounds.DistortBounds{
         .x_min = 1600.0,

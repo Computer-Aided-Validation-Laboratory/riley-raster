@@ -45,8 +45,7 @@ pub fn buildPointsFromClip(
     const controls = controlNet(N, coords);
     const K = controls.x.len;
 
-    const x_off = 0.5 * @as(F, @floatFromInt(camera.pixels_num[0]));
-    const y_off = 0.5 * @as(F, @floatFromInt(camera.pixels_num[1]));
+    const offsets = camera.calcRasterOffsets();
 
     var points: [K]vecstack.Vec2F = undefined;
     var all_positive = true;
@@ -59,8 +58,8 @@ pub fn buildPointsFromClip(
         }
         points[nn] = vecstack.initVec2(
             F,
-            controls.x[nn] / z + x_off,
-            controls.y[nn] / z + y_off,
+            controls.x[nn] / z + offsets.x_off,
+            controls.y[nn] / z + offsets.y_off,
         );
     }
 
@@ -84,7 +83,7 @@ pub fn buildPointsFromClip(
             const t = (near_z - zi) / (zj - zi);
             const x = controls.x[ii] + t * (controls.x[jj] - controls.x[ii]);
             const y = controls.y[ii] + t * (controls.y[jj] - controls.y[ii]);
-            bounds.include(x / near_z + x_off, y / near_z + y_off);
+            bounds.include(x / near_z + offsets.x_off, y / near_z + offsets.y_off);
             has_point = true;
         }
     }

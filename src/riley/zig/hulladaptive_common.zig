@@ -73,14 +73,13 @@ pub fn buildPointsFromClip(
     coords_elem: rasterfrontend.ElemCoords(N),
     hull_mode: rasterconfig.HullMode,
 ) Points(N) {
-    const x_off = 0.5 * @as(F, @floatFromInt(camera.pixels_num[0]));
-    const y_off = 0.5 * @as(F, @floatFromInt(camera.pixels_num[1]));
+    const offsets = camera.calcRasterOffsets();
 
     var lx: [N]F = undefined;
     var ly: [N]F = undefined;
     for (0..N) |nn| {
-        lx[nn] = coords_elem.x[nn] / coords_elem.z[nn] + x_off;
-        ly[nn] = coords_elem.y[nn] / coords_elem.z[nn] + y_off;
+        lx[nn] = coords_elem.x[nn] / coords_elem.z[nn] + offsets.x_off;
+        ly[nn] = coords_elem.y[nn] / coords_elem.z[nn] + offsets.y_off;
     }
 
     if (N == 4) {

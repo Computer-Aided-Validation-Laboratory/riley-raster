@@ -2247,3 +2247,72 @@ test "ideal sensor bounds are prepared once per camera with effective halo" {
         }
     }
 }
+
+test "principal point aligns a known material point after lens distortion" {
+    const allocator = std.testing.allocator;
+    const cols = 48;
+    const rows = 40;
+    var coords = [_]F{
+        -0.5, -0.5, 0,
+        0.5,  -0.5, 0,
+        0.5,  0.5,  0,
+        -0.5, 0.5,  0,
+        0,    -0.5, 0,
+        0.5,  0,    0,
+        0,    0.5,  0,
+        -0.5, 0,    0,
+    };
+    var nodes = [_]usize{ 0, 1, 2, 3, 4, 5, 6, 7 };
+    const mesh = meshtypes.MeshInput{
+        .mesh_type = .quad8,
+        .coords = meshtypes.Coords.init(&coords, 8),
+        .connect = meshtypes.Connect.init(&nodes, 1, 8),
+        .disp = null,
+        .shaders = .{ .mono_direct = .{ .func = .{
+            .uvs = null,
+            .coord_mode = .para,
+            .builtin = .linear,
+            .params = .{ .settings = .{ .linear = .{ .coeffs = .{ 0.5, 0.5, -0.25 } } } },
+        } } },
+    };
+    const config: rasterconfig.RasterConfig = .{ .save_strategy = .memory };
+    const tolerance: F = if (F == f64) 1e-8 else 1e-4;
+    for ([_]F{ 0, 4 }) |k1| {
+        // At (u,v) = (0.25,-0.25), the normalized raster coordinates are (1/16,1/16).
+        const offset = 2 * (1 + k1 * (2.0 / 256.0));
+        var cameras = [_]cameratypes.CameraInput{
+            .{
+                .pixels_num = .{ cols, rows },
+                .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
+                .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
+                .rot_world = rotation.Rotation.init(0, 0, 0),
+                .roi_cent_world = vecstack.Vec3F.initZeros(),
+                .focal_length = 1,
+                .sub_sample = 1,
+                .background_value = -1,
+                .distort = if (k1 == 0) .none else .{ .brown_con = .{ .k1 = k1 } },
+                .principal_point_px = .{ 20.5 - offset, 18.5 - offset },
+            },
+            undefined,
+        };
+        cameras[1] = cameras[0];
+        cameras[1].principal_point_px = .{ 27.5 - offset, 14.5 - offset };
+        cameras[1].subpixel_center_map = .full_in_mem;
+        const images = (try raster(allocator, std.testing.io, &cameras, &.{mesh}, config, null)).?;
+        defer images.deinit(allocator);
+        defer allocator.free(images.slice);
+
+        try std.testing.expectApproxEqAbs(@as(F, 0.6875), images.get(&.{ 0, 0, 0, 18, 20 }), tolerance);
+        try std.testing.expectApproxEqAbs(@as(F, 0.6875), images.get(&.{ 1, 0, 0, 14, 27 }), tolerance);
+        var covered: usize = 0;
+        for (4..rows) |row| {
+            for (0..cols - 7) |col| {
+                const base = images.get(&.{ 0, 0, 0, row, col });
+                const shifted = images.get(&.{ 1, 0, 0, row - 4, col + 7 });
+                try std.testing.expectApproxEqAbs(base, shifted, tolerance);
+                if (base != -1) covered += 1;
+            }
+        }
+        try std.testing.expect(covered > 100);
+    }
+}

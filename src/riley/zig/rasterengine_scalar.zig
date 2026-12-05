@@ -142,12 +142,13 @@ pub fn RasterEngine(
             const sub_samp_u: usize = @intCast(ctx_rast.camera.sub_sample);
             const sub_samp_f: F = @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
 
+            const offsets = ctx_rast.camera.calcRasterOffsets();
             const subpx_dom = rasterengine_common.SubpxDom{
                 .step = 1.0 / sub_samp_f,
                 .offset = 1.0 / (2.0 * sub_samp_f),
                 .tile_size = subpx_scratch.stride_subpx,
-                .x_off = 0.5 * @as(F, @floatFromInt(ctx_rast.camera.pixels_num[0])),
-                .y_off = 0.5 * @as(F, @floatFromInt(ctx_rast.camera.pixels_num[1])),
+                .x_off = offsets.x_off,
+                .y_off = offsets.y_off,
             };
 
             const overlap_start_x_px = overlap.x_min - tile.scratch_px.x_min;
