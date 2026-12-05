@@ -209,6 +209,7 @@ def b2(case, i, element, nodes, cam, mesh):
             pt = project(xyz,cam)
             details = dict(edge=edge_id,t=t,raster=pt)
             if not sensor(pt,cam["size"]):
+                # Alignment uses the containing pixel, which must be on the sensor.
                 case.row(i,"SKIP_NOT_APPLICABLE",reason="off sensor",**details)
                 continue
             jac = lens_jacobian(xyz[:2]/xyz[2],cam["lens"])
@@ -232,6 +233,7 @@ def b2(case, i, element, nodes, cam, mesh):
                 continue
             for axis in range(2):
                 if abs(normal[axis])<p.B2_MIN_NORMAL:
+                    # This axis gives too little normal separation for a reliable edge bracket.
                     case.row(i,"SKIP_NOT_APPLICABLE",reason="near tangent interrogation",axis=axis,**details)
                     continue
                 for sign in (-1,1):

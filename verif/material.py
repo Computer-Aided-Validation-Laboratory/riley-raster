@@ -9,7 +9,7 @@ from scipy.stats import qmc
 import verif_params as p
 from common import camera, csv_rows, stats
 from reference import (NODES, align, anchor, distance_to_parent_boundary, domain, evaluate,
-                       from_native, lens_condition, pixels, polynomial, project, rotation,
+                       from_native, lens_condition, midside_offset_fraction, pixels, polynomial, project, rotation,
                        scene_mesh, sensor, tensor)
 
 FAMILIES = dict(tri3=("T3-A","T3-B"),tri6=("T6-A","T6-B","T6-C"),quad4=("Q4-A","Q4-B"),
@@ -193,6 +193,7 @@ def c2(case,i,element,family,level,matrix,centre,cam,mesh):
     cameras,probes=[],[]
     for uv,node,observed in zip(points,xyz,projected,strict=True):
         if not sensor(observed,cam["size"]):
+            # An off-sensor projection has no recorded pixel for material recovery.
             case.row(i,"SKIP_NOT_APPLICABLE",reason="off sensor",parent=uv,projected=observed)
             continue
         aligned,pixel,err=align(cam,node,observed)
@@ -225,16 +226,6 @@ def c2(case,i,element,family,level,matrix,centre,cam,mesh):
             case.artifact(f"{i}_{len(case.rows)}",**arrays)
     errors=np.asarray(errors)
     case.configs[i].update(stats(errors[:,0],"material_px"),**stats(errors[:,1],"reprojection_px"))
-
-
-def midside_offset_fraction(element, deformed, undeformed):
-    corners = 3 if element.startswith("tri") else 4
-    start = deformed[:corners]
-    end = np.roll(start,-1,axis=0)
-    offset = deformed[corners:2*corners] - (start+end)/2
-    original = undeformed[:corners]
-    lengths = np.linalg.norm(np.roll(original,-1,axis=0)-original,axis=1)
-    return float(np.max(np.linalg.norm(offset,axis=1)/lengths))
 
 
 def jobs(case):

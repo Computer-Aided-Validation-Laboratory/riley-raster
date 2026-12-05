@@ -8,7 +8,8 @@ from scipy.optimize import brentq
 from scipy.stats import qmc
 
 import verif_params as p
-from reference import NODES, anchor, derivatives, domain, evaluate, polynomial, rotation, tensor
+from reference import (NODES, anchor, derivatives, domain, evaluate, midside_offset_fraction,
+                       polynomial, rotation, tensor)
 
 FOCAL_PX = p.FOCAL/p.PITCH
 
@@ -24,7 +25,8 @@ def matrix(element, width, aspect, depth_ratio, roll=0):
     return transverse,rotation(roll)@np.diag((transverse,transverse/aspect)),depth
 
 
-def manufactured(element,family,width=500,aspect=1,depth_ratio=5,angle=0,fold=.25,roll=0):
+def manufactured(element,family,width=500,aspect=1,depth_ratio=5,angle=0,fold=.25,roll=0,
+                 depth_stretch=1):
     uv=NODES[element]
     scale,transform,z0=matrix(element,width,aspect,depth_ratio,roll)
     info=dict(family=family,width_px=width,aspect=aspect,depth_ratio=depth_ratio,
@@ -46,7 +48,10 @@ def manufactured(element,family,width=500,aspect=1,depth_ratio=5,angle=0,fold=.2
         xy=np.column_stack((u-v*v,u*v-lam*v-mu))@transform.T
         info.update(analytic_roots=roots,analytic_parent_scale=parent_scale,
                     analytic_v_anchor=v_anchor,analytic_u_scale=u_scale,analytic_u_shift=u_shift)
-        return np.column_stack((xy,z)),info
+        # Stretch the linear depth coordinate so the edge chords are longer.
+        # The projection is uniformly scaled and the analytic cusp ray stays at zero.
+        info["depth_stretch"] = depth_stretch
+        return np.column_stack((xy,z*depth_stretch)),info
     # Affine coordinates before the quadratic bend preserve each polynomial space.
     along,across=((uv-(.5,.5))@rotation(angle).T).T
     if family=="B":
@@ -79,9 +84,9 @@ def interior_fold(element,family,constant):
         higher=x*x*y*y
         degree=4
     z=constant-quadratic-higher/(degree-1)
-    xy=np.column_stack((x,y))
-    xy-=z[:,None]*(xy/z[:,None]).mean(axis=0)
-    xy*=500/(FOCAL_PX*np.ptp(xy[:,0]/z))
+    # Keep transverse coordinates affine to retain the graph's straight edges
+    # in XY. Doubling XY scales the projection without changing the fold topology.
+    xy=2*np.column_stack((x,y))
     return np.column_stack((xy,z)),dict(family=family,interior_constant=constant,
                                       graph_degree=degree,base_interval=(lower,upper))
 
@@ -121,6 +126,19 @@ def random_geometry(element, vector, severe):
               inclination_deg=inclination,azimuth_deg=azimuth,roll_deg=roll,scale=scale,
               quality="stress" if severe else "ordinary",candidate_vector=vector)
     return nodes, info, transform
+
+
+def geometry_midside_offset_fraction(element, nodes, parameters):
+    if element not in p.HIGH_ORDER:
+        return 0.0
+    # Manufactured folds have no separate undeformed mesh. Use their straight
+    # corner-to-corner chords as the reference edges for the midside offset.
+    baseline = nodes
+    if "candidate_vector" in parameters:
+        vector = np.array(parameters["candidate_vector"], copy=True)
+        vector[7:] = .5  # Preserve the pose and shape, and zero all nodal perturbations.
+        baseline, _, _ = random_geometry(element, vector, severe=False)
+    return midside_offset_fraction(element, nodes, baseline)
 
 
 def planar_certificate(element, nodes):
@@ -212,7 +230,12 @@ def deterministic(element,smoke):
         return
     for family in ("control","A","B","C","D"):
         angle={"B":45,"C":30}.get(family,0)
-        yield manufactured(element,family,angle=angle)
+        if family == "D":
+            yield manufactured(element,family,angle=angle,depth_stretch=32)
+        elif smoke and family in ("A","C"):
+            yield manufactured(element,family,angle=angle,aspect=5 if family=="A" else 2)
+        else:
+            yield manufactured(element,family,angle=angle)
         if family=="control" or smoke:
             continue
         sweeps={"width":p.D_PIXEL_WIDTHS,"aspect":p.D_ASPECTS,

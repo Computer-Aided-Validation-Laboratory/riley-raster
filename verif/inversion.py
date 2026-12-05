@@ -86,6 +86,8 @@ def legacy_a1(case, grid_size):
                           mesh=rendered,points_per_axis=grid_size,tolerance=p.ACCURACY,
                           excluded_from_acceptance=frame in excluded)
             if frame in excluded:
+                # The legacy bulge limits are element-specific. Tangential
+                # frames are restricted to the ±20% displacement sweep.
                 case.row(i,"SKIP_NOT_APPLICABLE", reason="outside legacy stable deformation range")
                 continue
             a1_evaluate(case,i,element,cam,rendered,geometry,source_grid,project(geometry(source_grid),cam),

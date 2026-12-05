@@ -18,8 +18,8 @@ import numpy as np
 import scipy
 
 import verif_params as p
-from common import ROOT, SCHEMA, camera, digest, encode, stats
-from multiroot_geometry import FOCAL_PX, population, targets
+from common import ROOT, SCHEMA, camera, csv_rows, digest, encode, stats
+from multiroot_geometry import FOCAL_PX, geometry_midside_offset_fraction, population, targets
 from multiroot_oracle import rays_oracle
 from reference import domain, evaluate, from_native, polynomial, reverse_native, scene_mesh, world
 
@@ -42,6 +42,12 @@ def gold_settings(smoke):
 
 def entries(element, smoke, rejected):
     for index,(nodes,params) in enumerate(population(element,smoke,rejected)):
+        offset = geometry_midside_offset_fraction(element, nodes, params)
+        if not offset <= p.D_MAX_MIDSIDE_OFFSET_FRACTION:
+            reason = "midside displacement exceeds limit"
+            rejected[reason] = rejected.get(reason, 0) + 1
+            continue
+        params["max_midside_offset_fraction"] = offset
         yield (element,index,nodes,params,smoke)
 
 
@@ -263,16 +269,30 @@ def results(case, geo, values, base):
 def run(case):
     paths=saved_gold(case.smoke)
     base=camera()
+    excluded = []
+
     def prepare(path):
         geo=open_gold(path)
-        data=production(case,geo["element"],np.asarray(geo["nodes"]),geo,base)
-        return geo,data
+        element = geo["element"]
+        nodes = np.asarray(geo["nodes"])
+        offset = geometry_midside_offset_fraction(element, nodes, geo["parameters"])
+        geo["parameters"]["max_midside_offset_fraction"] = offset
+        if not offset <= p.D_MAX_MIDSIDE_OFFSET_FRACTION:
+            return geo, None
+        return geo, production(case, element, nodes, geo, base)
 
     # Each independent renderer receives one Riley worker. Limit queued work so
     # neither native images nor Python result arrays accumulate across the run.
     with ThreadPoolExecutor(max_workers=p.RENDER_THREADS) as pool:
         for start in range(0,len(paths),p.RENDER_THREADS*2):
             for geo,data in pool.map(prepare,paths[start:start+p.RENDER_THREADS*2]):
+                if data is None:
+                    excluded.append(dict(geometry_id=geo["geometry_id"], element=geo["element"],
+                                         family=geo["parameters"]["family"],
+                                         max_midside_offset_fraction=geo["parameters"]["max_midside_offset_fraction"],
+                                         limit=p.D_MAX_MIDSIDE_OFFSET_FRACTION))
+                    continue
                 results(case,geo,data,base)
             if start%240==0:
                 print(f"D comparison: {min(start+p.RENDER_THREADS*2,len(paths))}/{len(paths)} geometries",flush=True)
+    csv_rows(case.path / "excluded_midside_offsets.csv", excluded)

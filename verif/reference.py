@@ -19,6 +19,16 @@ def world(camera_xyz):
     return np.asarray(camera_xyz) * (1, -1, -1)
 
 
+def midside_offset_fraction(element, deformed, undeformed):
+    corners = 3 if element.startswith("tri") else 4
+    start = deformed[:corners]
+    end = np.roll(start, -1, axis=0)
+    offset = deformed[corners:2*corners] - (start+end)/2
+    original = undeformed[:corners]
+    lengths = np.linalg.norm(np.roll(original, -1, axis=0)-original, axis=1)
+    return float(np.max(np.linalg.norm(offset, axis=1)/lengths))
+
+
 def scene_mesh(element, nodes):
     # A positive canonical raster Jacobian gives a front-facing native element
     # after transposing its parent axes. The shader reports the native axes.
