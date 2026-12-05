@@ -424,6 +424,35 @@ pub fn build(b: *std.Build) void {
         install_paper_verif.dependOn(&install.step);
     }
 
+    const standalone_verif = b.step("verif", "Install standalone verification drivers into bin/");
+    const verif_installer = b.addExecutable(.{
+        .name = "install-verif-driver",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/verif/install.zig"),
+            .target = b.graph.host,
+            .optimize = .ReleaseFast,
+        }),
+    });
+    const verif_driver = addRunStep(b, target, optimize, strip, build_options_module, .{
+        .step_name = "verif-driver",
+        .description = "Standalone verification driver",
+        .source_path = "src/verif_entry.zig",
+    }).producer.?;
+    for ([_][]const u8{
+        "a1_element_reprojection", "a2_distortion_reprojection", "b1_silhouette",
+        "b2_edge_detection",       "c1_material_recovery",       "c2_distorted_material_recovery",
+        "d_multiroot",             "e_pixel_integration",        "f_visibility",
+    }) |name| {
+        const binary_name = b.fmt("verif_{s}", .{name});
+        const install = b.addRunArtifact(verif_installer);
+        install.setCwd(b.path("."));
+        install.addFileArg(verif_driver.getEmittedBin());
+        install.addArg(b.pathJoin(&.{ "bin", binary_name }));
+        install.has_side_effects = true;
+        b.step(binary_name, "Install standalone verification driver").dependOn(&install.step);
+        standalone_verif.dependOn(&install.step);
+    }
+
     const generators = [_]RunEntry{
         .{
             .step_name = "gen-gold-basic",
