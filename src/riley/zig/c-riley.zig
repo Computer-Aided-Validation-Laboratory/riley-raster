@@ -585,10 +585,10 @@ fn subpxCenterMapFromC(subpx_map: u32) !riley.SubPixelCenterMap {
     };
 }
 
-fn hullModeFromC(hull_mode: u32) !riley.HullMode {
+fn hullConfigFromC(hull_mode: u32) !riley.SingleRootHullConfig {
     return switch (hull_mode) {
-        @backingInt(riley.HullMode.on_no_fallback) => .on_no_fallback,
-        @backingInt(riley.HullMode.on_convex_fallback) => .on_convex_fallback,
+        1 => .{},
+        2 => .{ .fallback = .convex },
         else => error.InvalidHullMode,
     };
 }
@@ -1916,7 +1916,7 @@ fn buildRasterConfig(
         else => return error.InvalidParallelMode,
     };
     config.save_strategy = try saveStrategyFromC(in_config.save_strategy);
-    config.advanced.solver.oneroot.hull_mode = try hullModeFromC(
+    config.advanced.solver.oneroot.hull = try hullConfigFromC(
         in_config.oneroot_hull_mode,
     );
     config.advanced.solver.oneroot.newton_seed_mode = try newtonSeedModeFromC(
@@ -2820,7 +2820,7 @@ test "C dimension query reports invalid pixels without writing output dimensions
     var config = std.mem.zeroes(CRasterConfig);
     config.validate_input = @backingInt(riley.ValidateInput.off);
     config.save_strategy = @backingInt(riley.SaveStrategy.memory);
-    config.oneroot_hull_mode = @backingInt(riley.HullMode.on_no_fallback);
+    config.oneroot_hull_mode = 1;
     var dims: CDims5Usize = undefined;
     try std.testing.expectEqual(0, rileyCalcOutputDimsScene(&mesh, 1, &cameras, cameras.len, &config, &dims));
     const expected_dims = dimsFromArray(.{ 2, 1, 1, 12, 8 });

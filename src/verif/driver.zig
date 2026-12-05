@@ -8,6 +8,7 @@ const shader = @import("../riley/zig/shadertypes.zig");
 const shaderops = @import("../riley/zig/shaderops.zig");
 const rotation = @import("../riley/zig/rotation.zig");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
+const rasterconfig = @import("../riley/zig/rasterconfig.zig");
 const F = buildconfig.F;
 const frontend = @import("../riley/zig/rasterfrontend.zig");
 const fieldtypes = @import("../riley/zig/fieldtypes.zig");
@@ -81,6 +82,7 @@ const Request = struct {
     diagnose: bool = false,
     threads: u16 = 1,
     robust: bool = false,
+    hull: rasterconfig.SingleRootHullConfig = .{},
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -172,7 +174,10 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
     const images = (try riley.raster(alloc, io, cameras, meshes, .{
         .parallel = .{ .threads = request.threads },
         .save_strategy = .memory,
-        .advanced = .{ .solver = .{ .multiroot = .{ .mode = if (request.robust) .robust else .fast } } },
+        .advanced = .{ .solver = .{
+            .oneroot = .{ .hull = request.hull },
+            .multiroot = .{ .mode = if (request.robust) .robust else .fast },
+        } },
     }, null)).?;
     defer images.deinit(alloc);
     defer alloc.free(images.slice);

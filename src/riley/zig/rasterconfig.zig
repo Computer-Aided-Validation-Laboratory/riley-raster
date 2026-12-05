@@ -89,7 +89,7 @@ pub const SolverTuning = struct {
 
 /// Hull, edge-function, and Newton-seed policies for the single-root path.
 pub const SolverTuningOneRoot = struct {
-    hull_mode: HullMode = .on_no_fallback,
+    hull: SingleRootHullConfig = .{},
     edge_fun_mode: EdgeFunMode = .on_the_fly,
     newton_seed_mode: NewtonSeedMode = .centroid,
     newton_seed_reuse: NewtonSeedReuse = .off,
@@ -186,12 +186,21 @@ pub const ReportMode = enum {
     bench,
 };
 
-/// Controls whether single-root hull preparation can fall back to a convex hull.
-pub const HullMode = enum(u32) {
-    /// Padded projected nodal bounds for the single-root benchmark baseline.
-    off = 0,
-    on_no_fallback = 1,
-    on_convex_fallback = 2,
+pub const SingleRootHullMode = enum {
+    off,
+    on_binning_only,
+    on_binning_and_pre_newton,
+};
+
+pub const AdaptiveHullFallback = enum {
+    none,
+    convex,
+};
+
+pub const SingleRootHullConfig = struct {
+    mode: SingleRootHullMode = .on_binning_and_pre_newton,
+    fallback: AdaptiveHullFallback = .none,
+    nodal_bbox_padding_fraction: F = 0.15,
 };
 
 /// Selects the centroid or hull-based initial seed for single-root Newton iteration.

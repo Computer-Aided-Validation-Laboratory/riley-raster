@@ -24,6 +24,15 @@ CORNER = (900, 900)
 A1_GRID = 101
 A1_SHEARS = (0, .25, .5)
 A1_BULGES = (-.15, 0, .15)
+# Zero-based legacy deformation frames outside the observed stable sweeps.
+# Bulge limits follow the manuscript and differ by element and direction.
+A1_LEGACY_BULGE_EXCLUDED_FRAMES = {
+    "tri6": (0, 9, 10, 11, 12),
+    "quad8": (0, 1, 10, 11, 12),
+    "quad9": (0, 1, 10, 11, 12),
+}
+# Displacement is sampled in 0.05L increments. Frames 2–10 include ±0.20L.
+A1_LEGACY_TANGENTIAL_EXCLUDED_FRAMES = (0, 1, 11, 12)
 A2_GRID = 101
 
 B_WIDTHS = (5, 50, 500, 1000)

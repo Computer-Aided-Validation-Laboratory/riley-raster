@@ -66,7 +66,16 @@ def legacy_a1(case, grid_size):
         element=entry["element"]
         xyz,connect,displacements=legacy_elements(root,entry)
         source_grid=tensor(element,grid_size)
-        for frame in range(1 if case.smoke else displacements.shape[1]):
+        excluded = {
+            "bulge": p.A1_LEGACY_BULGE_EXCLUDED_FRAMES.get(element, ()),
+            "tan": p.A1_LEGACY_TANGENTIAL_EXCLUDED_FRAMES,
+        }.get(entry["kind"], ())
+        if any(frame < 0 or frame >= displacements.shape[1] for frame in excluded):
+            raise ValueError(f"invalid excluded A1 frame for {element} {entry['kind']}")
+        frames = range(displacements.shape[1])
+        if case.smoke:
+            frames = {0, next(frame for frame in frames if frame not in excluded)}
+        for frame in sorted(frames):
             nodes=xyz+displacements[:,frame]-np.asarray(entry["camera_position"])
             rendered=mesh_data(element,nodes,connect)
             independent=polynomial(element,nodes[connect]*np.asarray((1,-1,-1)))
@@ -74,7 +83,11 @@ def legacy_a1(case, grid_size):
                 return evaluate(independent,uv)
             i=case.config(element=element,legacy_family=entry["kind"],frame=frame,
                           original_camera_position=entry["camera_position"],camera=cam,
-                          mesh=rendered,points_per_axis=grid_size,tolerance=p.ACCURACY)
+                          mesh=rendered,points_per_axis=grid_size,tolerance=p.ACCURACY,
+                          excluded_from_acceptance=frame in excluded)
+            if frame in excluded:
+                case.row(i,"SKIP_NOT_APPLICABLE", reason="outside legacy stable deformation range")
+                continue
             a1_evaluate(case,i,element,cam,rendered,geometry,source_grid,project(geometry(source_grid),cam),
                         (lambda q:q) if element.startswith("tri") else (lambda q:(q+1)/2))
 

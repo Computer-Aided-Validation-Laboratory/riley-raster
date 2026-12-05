@@ -137,7 +137,7 @@ fn runOneElemHullCase(
 
     var run_config = config;
     run_config.save_strategy = .disk;
-    run_config.advanced.solver.oneroot.hull_mode = hull_case.mode;
+    run_config.advanced.solver.oneroot.hull.mode = hull_case.mode;
     run_config.advanced.solver.oneroot.newton_seed_mode = seed_case.seed_mode;
     run_config.advanced.solver.oneroot.newton_seed_reuse = seed_case.seed_reuse;
 
@@ -192,7 +192,7 @@ fn runScene2HullCase(
 
     var run_config = config;
     run_config.save_strategy = .disk;
-    run_config.advanced.solver.oneroot.hull_mode = hull_case.mode;
+    run_config.advanced.solver.oneroot.hull.mode = hull_case.mode;
     run_config.advanced.solver.oneroot.newton_seed_mode = seed_case.seed_mode;
     run_config.advanced.solver.oneroot.newton_seed_reuse = seed_case.seed_reuse;
 
