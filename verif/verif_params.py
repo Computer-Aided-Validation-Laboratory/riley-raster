@@ -48,6 +48,13 @@ B1_EDGE_SAMPLES = 4096
 B1_DOUBLINGS = 4
 B1_STABLE = 2
 B1_BOUNDARY_TOL = 1e-9
+# Interior points close to the tilted hypotenuse (triangles) or top edge
+# (quadrilaterals). Use the same targets for the corresponding linear controls.
+B1_TARGET_PARENT_TRI = (.9957795, .00417724)
+B1_TARGET_PARENT_QUAD = (.98893687, .99998605)
+B1_STRESS_OUTWARD_BULGE = .20
+# Synthetic Brown–Conrady radial stress presets, exclusive to B1.
+B1_STRESS_RADIAL_K1 = {"stress_barrel": -1.0, "stress_pincushion": 1.0}
 B2_TOL = 1e-6
 B2_POINTS = 5
 B2_MARGIN = .01

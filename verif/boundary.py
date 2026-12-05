@@ -6,7 +6,8 @@ from scipy.optimize import brentq
 
 import verif_params as p
 from common import camera, csv_rows
-from reference import NODES, anchor, align, lens_condition, lens_jacobian, project, rotation, scene_mesh, sensor
+from reference import (NODES, align, anchor, evaluate, lens_condition, lens_jacobian,
+                       polynomial, project, rotation, scene_mesh, sensor)
 
 
 def configurations(element, smoke):
@@ -127,25 +128,69 @@ def converged_mask(element,nodes,cam):
     return mask,ties,changes,count,False
 
 
-def b1(case, i, element, nodes, cam, mesh):
+def b1(case, i, element, nodes, cam, mesh, target_pixel=None):
     expected,ties,changes,samples,stable = converged_mask(element,nodes,cam)
     image = case.image([mesh],cam)[0]
     actual = image == 1
     fp,fn = actual&~expected,expected&~actual
     bad = (fp|fn)&~ties
     invalid = (image != 0)&(image != 1)
-    status = ("UNRESOLVED" if not stable or not expected.any() else
+    target = {}
+    if target_pixel is not None:
+        x, y = target_pixel
+        target = dict(target_reference_covered=expected[y,x], target_tied=ties[y,x],
+                      target_rendered_covered=actual[y,x])
+    valid_target = not target or (target["target_reference_covered"] and not target["target_tied"])
+    status = ("UNRESOLVED" if not stable or not expected.any() or not valid_target else
               "FAIL" if bad.any() or invalid.any() else "PASS")
     case.row(i,status,reference_samples=samples,reference_changes=changes,
              expected_coverage=expected.sum(),actual_coverage=actual.sum(),
              false_coverage=(fp&~ties).sum(),missed_coverage=(fn&~ties).sum(),
              tied_pixels=ties.sum(),tied_mismatches=((fp|fn)&ties).sum(),invalid_intensities=invalid.sum(),
-             failure_pixels=np.argwhere(bad|invalid), reference_stable=stable)
+             failure_pixels=np.argwhere(bad|invalid), reference_stable=stable, **target)
     if status != "PASS":
         case.artifact(str(i),actual=image,expected=expected,ties=ties)
     normalized_actual=np.where(ties,expected,actual)
     return dict(status=status, reference=hashlib.sha256(np.packbits(expected)).hexdigest(),
                 actual=hashlib.sha256(np.packbits(normalized_actual)).hexdigest(), config_id=i)
+
+
+def targeted_b1(case, equivalence):
+    """Place a pixel centre on a known interior point near the tilted edge."""
+    for element in p.ELEMENTS:
+        parent = np.asarray(p.B1_TARGET_PARENT_TRI if element.startswith("tri")
+                            else p.B1_TARGET_PARENT_QUAD)
+        lenses = {"none": None}
+        if element in p.HIGH_ORDER:
+            lenses.update(p.B1_STRESS_RADIAL_K1)
+        for lens, k1 in lenses.items():
+            cam = camera()
+            bulge = p.B_BULGES[-1] if k1 is None else p.B1_STRESS_OUTWARD_BULGE
+            if k1 is not None:
+                cam["lens"] = dict(kind="brown", brown=dict(k1=k1))
+            settings = (p.B_DEFAULT_WIDTH,p.B_DEFAULT_ANGLE,p.CENTRE,p.B_SHEARS[0],bulge)
+            nodes = nodes_for(element,"E",settings,cam)
+            xyz = evaluate(polynomial(element,nodes),parent)
+            observed = project(xyz,cam)
+            if not sensor(observed,cam["size"]):
+                raise ValueError(f"targeted silhouette point is off sensor for {element} {lens}")
+            aligned,centre,error = align(cam,xyz,observed)
+            pixel = aligned["pixel"]
+            aligned["pixel"] = None
+            mesh = scene_mesh(element,nodes)
+            condition = lens_condition(aligned,nodes[:,:2]/nodes[:,2,None])
+            i = case.config(element=element,family="E",study="targeted_pixel_centre",lens=lens,
+                            settings=settings,camera=aligned,mesh=mesh,
+                            target_parent=parent,target_pixel=pixel,target_centre=centre,
+                            alignment_error_px=error,tolerance_px=p.B1_BOUNDARY_TOL,
+                            sampled_lens_condition=condition)
+            if error > p.ALIGNMENT or condition <= 0:
+                case.row(i,"UNRESOLVED",reason="target alignment or lens condition")
+                continue
+            result = b1(case,i,element,nodes,aligned,mesh,pixel)
+            if element in ("quad8","quad9"):
+                key = (lens,"targeted_E",settings)
+                equivalence.setdefault(key,{})[element] = (nodes[:8],result)
 
 
 def b2(case, i, element, nodes, cam, mesh):
@@ -267,6 +312,7 @@ def run(case):
             else:
                 b2(case,i,element,nodes,cam,mesh)
     if case.case=="B1":
+        targeted_b1(case,equivalence)
         check_equivalence(case,equivalence)
 
 

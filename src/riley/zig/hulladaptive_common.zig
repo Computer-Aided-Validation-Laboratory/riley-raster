@@ -14,6 +14,7 @@ const geometrykernels = @import("geometrykernels.zig");
 const rasterconfig = @import("rasterconfig.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const hulledge = @import("hulledge.zig");
+const hullmultiroot = @import("hullmultiroot_common.zig");
 const tol = buildconfig.config.tol;
 
 pub fn Points(comptime N: usize) type {
@@ -99,7 +100,8 @@ pub fn buildPointsFromClip(
     ));
 
     if (N == 6) {
-        var hull = buildTri6(&lx, &ly);
+        var hull = buildCurved(6, coords_elem, &lx, &ly, offsets.x_off, offsets.y_off) orelse
+            return nearPlaneHull(6, camera, coords_elem);
 
         if (fallback == .convex) {
             const corner_midsides = [3][2]usize{
@@ -130,7 +132,8 @@ pub fn buildPointsFromClip(
     }
 
     if (N == 8 or N == 9) {
-        var hull = buildQuad(N, &lx, &ly);
+        var hull = buildCurved(N, coords_elem, &lx, &ly, offsets.x_off, offsets.y_off) orelse
+            return nearPlaneHull(N, camera, coords_elem);
 
         if (fallback == .convex) {
             const corner_midsides = [4][2]usize{
@@ -163,93 +166,67 @@ pub fn buildPointsFromClip(
     unreachable;
 }
 
-fn buildTri6(
-    lx: *const [6]F,
-    ly: *const [6]F,
-) Points(6) {
-    const edges = [3][3]usize{
-        .{ 0, 1, 3 },
-        .{ 1, 2, 4 },
-        .{ 2, 0, 5 },
-    };
+fn buildCurved(
+    comptime N: usize,
+    coords: rasterfrontend.ElemCoords(N),
+    lx: *const [N]F,
+    ly: *const [N]F,
+    x_off: F,
+    y_off: F,
+) ?Points(N) {
+    const corners = if (N == 6) 3 else 4;
+    var hull: Points(N) = undefined;
+    inline for (0..corners) |start| {
+        const end = (start + 1) % corners;
+        const mid = corners + start;
+        const control_z = bezierControl(coords.z[start], coords.z[mid], coords.z[end]);
+        if (control_z <= tol.culling.projective_z_min) return null;
 
-    var hull: Points(6) = undefined;
-    inline for (edges, 0..) |edge, ii| {
-        const p0 = edge[0];
-        const p1 = edge[1];
-        const pm = edge[2];
-        const edge_val = hulledge.edgeFun3(
-            lx[p0],
-            ly[p0],
-            lx[p1],
-            ly[p1],
-            lx[pm],
-            ly[pm],
-        );
-
-        hull.x[ii * 2] = lx[p0];
-        hull.y[ii * 2] = ly[p0];
-        if (edge_val < 0) {
-            const ctrl = calcBezierCtrlPoint(
-                lx[p0],
-                ly[p0],
-                lx[p1],
-                ly[p1],
-                lx[pm],
-                ly[pm],
-            );
-            hull.x[ii * 2 + 1] = ctrl[0];
-            hull.y[ii * 2 + 1] = ctrl[1];
+        hull.x[2 * start] = lx[start];
+        hull.y[2 * start] = ly[start];
+        const outward = hulledge.edgeFun3(
+            lx[start],
+            ly[start],
+            lx[end],
+            ly[end],
+            lx[mid],
+            ly[mid],
+        ) < 0;
+        if (outward) {
+            // Perspective turns the edge into a rational quadratic. Its
+            // projected control polygon encloses it at positive control depths.
+            hull.x[2 * start + 1] = bezierControl(coords.x[start], coords.x[mid], coords.x[end]) / control_z + x_off;
+            hull.y[2 * start + 1] = bezierControl(coords.y[start], coords.y[mid], coords.y[end]) / control_z + y_off;
         } else {
-            hull.x[ii * 2 + 1] = lx[pm];
-            hull.y[ii * 2 + 1] = ly[pm];
+            hull.x[2 * start + 1] = lx[mid];
+            hull.y[2 * start + 1] = ly[mid];
         }
     }
     return hull;
 }
 
-fn buildQuad(
+fn nearPlaneHull(
     comptime N: usize,
-    lx: *const [N]F,
-    ly: *const [N]F,
+    camera: *const cameraprojops.CameraPrepared,
+    coords: rasterfrontend.ElemCoords(N),
 ) Points(N) {
-    const edges = [4][3]usize{
-        .{ 0, 1, 4 },
-        .{ 1, 2, 5 },
-        .{ 2, 3, 6 },
-        .{ 3, 0, 7 },
-    };
-
-    var hull: Points(N) = undefined;
-    inline for (edges, 0..) |edge, ii| {
-        const p0 = edge[0];
-        const p1 = edge[1];
-        const pm = edge[2];
-        const edge_val = hulledge.edgeFun3(
-            lx[p0],
-            ly[p0],
-            lx[p1],
-            ly[p1],
-            lx[pm],
-            ly[pm],
-        );
-
-        hull.x[ii * 2] = lx[p0];
-        hull.y[ii * 2] = ly[p0];
-        if (edge_val < 0) {
-            const ctrl = calcBezierCtrlPoint(
-                lx[p0],
-                ly[p0],
-                lx[p1],
-                ly[p1],
-                lx[pm],
-                ly[pm],
-            );
-            hull.x[ii * 2 + 1] = ctrl[0];
-            hull.y[ii * 2 + 1] = ctrl[1];
-        } else {
-            hull.x[ii * 2 + 1] = lx[pm];
-            hull.y[ii * 2 + 1] = ly[pm];
+    // Reuse the clipped control-net bounds when an edge control cannot be
+    // projected safely. The adaptive tessellation needs a fixed vertex count.
+    const clipped = hullmultiroot.buildPointsFromClip(N, camera, coords);
+    std.debug.assert(clipped.count == 0 or clipped.count == 4);
+    var hull: Points(N) = .{ .x = @splat(0), .y = @splat(0) };
+    if (clipped.count == 0) return hull;
+    const n = hull.x.len;
+    var vertex: usize = 0;
+    for (0..4) |edge| {
+        const next = (edge + 1) % 4;
+        hull.x[vertex] = clipped.x[edge];
+        hull.y[vertex] = clipped.y[edge];
+        vertex += 1;
+        if (n == 8 or edge % 2 == 0) {
+            hull.x[vertex] = 0.5 * (clipped.x[edge] + clipped.x[next]);
+            hull.y[vertex] = 0.5 * (clipped.y[edge] + clipped.y[next]);
+            vertex += 1;
         }
     }
     return hull;
@@ -279,16 +256,27 @@ fn calcCornerMidsideCosTheta(
     return (ax * inv_a_mag) * (bx * inv_b_mag) + (ay * inv_a_mag) * (by * inv_b_mag);
 }
 
-fn calcBezierCtrlPoint(
-    c0x: F,
-    c0y: F,
-    c1x: F,
-    c1y: F,
-    mx: F,
-    my: F,
-) [2]F {
-    return .{
-        2.0 * mx - 0.5 * (c0x + c1x),
-        2.0 * my - 0.5 * (c0y + c1y),
+fn bezierControl(start: F, mid: F, end: F) F {
+    return 2.0 * mid - 0.5 * (start + end);
+}
+
+test "outward adaptive support projects its pre-divide Bezier control" {
+    const nodes = rasterfrontend.ElemCoords(6){
+        .x = .{ 0, 0, 6, -2, 3, 3 },
+        .y = .{ 0, 4, 0, 2, 2, 0 },
+        .z = .{ 2, 4, 3, 2, 3.5, 2.5 },
     };
+    var x: [6]F = undefined;
+    var y: [6]F = undefined;
+    for (0..6) |i| {
+        x[i] = nodes.x[i] / nodes.z[i] + 10;
+        y[i] = nodes.y[i] / nodes.z[i] + 20;
+    }
+    const hull = buildCurved(6, nodes, &x, &y, 10, 20).?;
+    try std.testing.expectEqual(@as(F, 6), hull.x[1]);
+    try std.testing.expectEqual(@as(F, 22), hull.y[1]);
+
+    var unsafe = nodes;
+    unsafe.z[3] = 1;
+    try std.testing.expect(buildCurved(6, unsafe, &x, &y, 10, 20) == null);
 }
