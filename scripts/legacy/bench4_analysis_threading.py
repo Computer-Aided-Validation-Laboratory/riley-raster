@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from paper_bench_common import latest_run_dir_with_paths, row_float
-from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 from paper_const import (
     PLOT_LINE_AXIS_FONT_SIZE,
     PLOT_LINE_FIG_SIZE_IN,
@@ -29,7 +29,7 @@ from paper_const import (
 
 BENCH_NAME = "bench_dicuq"
 EXPERIMENT_DIR = "experiment_5_offline_sweet_spot"
-OUT_DIR = repo_root() / "verif"
+OUT_DIR = VERIF_ROOT
 
 BENCH4_AMDAHL_CSV = OUT_DIR / "bench4_amdahl.csv"
 
@@ -162,8 +162,6 @@ def parse_case_stats(case_dir: pathlib.Path) -> CaseStats | None:
     total_mpx = (pixels_x * pixels_y * frame_count) / 1.0e6
 
     run_paths = sorted(case_dir.glob("bench_run*_e2e.csv"))
-    # Discard run0
-    run_paths = [p for p in run_paths if p.name != "bench_run0_e2e.csv"]
 
     if not run_paths:
         # Fallback to loading precomputed summary files if run files are missing

@@ -81,7 +81,7 @@ pub fn calcVisibleDistortBBox(
     coords_nodes: *const meshtypes.Coords,
     connect: *const meshtypes.Connect,
     elem_idx: usize,
-    hull_mode: rasterconfig.HullMode,
+    hull: rasterconfig.SingleRootHullConfig,
     raster_halo_px: u16,
     ideal_sensor: distortbounds.DistortBounds,
     edge_spacing_px: F,
@@ -115,15 +115,7 @@ pub fn calcVisibleDistortBBox(
                 ideal_bounds.include(points.x[nn], points.y[nn]);
             }
         } else {
-            const NH = comptime MT.getNumHullPoints();
-
-            const points = hulladaptive.HullAdaptive.buildPointsFromClip(
-                N,
-                camera,
-                coords,
-                hull_mode,
-            );
-            ideal_bounds = distortbounds.DistortBounds.fromCoords2D(NH, points);
+            ideal_bounds = singleRootIdealBounds(N, camera, coords, nodes, hull);
         }
     }
 
@@ -235,10 +227,9 @@ pub fn worldToRasterSIMD(
     const px_y = @as(T, @floatFromInt(camera.pixels_num[1]));
     const px_x_half_vec: @Vector(N, T) = @splat(px_x / 2.0);
     const px_y_half_vec: @Vector(N, T) = @splat(px_y / 2.0);
-    const ones_vec: @Vector(N, T) = @splat(1.0);
-
-    coord_raster.x = px_x_half_vec * (coord_raster.x + ones_vec);
-    coord_raster.y = px_y_half_vec * (ones_vec - coord_raster.y);
+    const offsets = camera.calcRasterOffsets();
+    coord_raster.x = px_x_half_vec * coord_raster.x + @as(@Vector(N, T), @splat(offsets.x_off));
+    coord_raster.y = @as(@Vector(N, T), @splat(offsets.y_off)) - px_y_half_vec * coord_raster.y;
     coord_raster.z = -coord_raster.z;
 
     return coord_raster;
@@ -371,15 +362,32 @@ pub fn calcVisibleNodeBBoxHighOrd(
     coords_nodes: *const meshtypes.Coords,
     connect: *const meshtypes.Connect,
     elem_idx: usize,
-    hull_mode: rasterconfig.HullMode,
+    hull: rasterconfig.SingleRootHullConfig,
 ) ?ElemBBox {
+    if (!cameraprojops.isNoDistort(camera.distort)) {
+        const ideal_sensor = camera.ideal_sensor_bounds orelse
+            distortbounds.idealSensorBounds(camera, 0) catch return null;
+        const bounds = calcVisibleDistortBBox(
+            MT,
+            camera,
+            coords_nodes,
+            connect,
+            elem_idx,
+            hull,
+            0,
+            ideal_sensor,
+            (rasterconfig.DistortionTuning{}).edge_spacing_px,
+            null,
+        ) orelse return null;
+        return bounds.box_ints;
+    }
     return calcVisibleNodeBBoxHighOrdWithHalo(
         MT,
         camera,
         coords_nodes,
         connect,
         elem_idx,
-        hull_mode,
+        hull,
         0,
         null,
     );
@@ -391,7 +399,7 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
     coords_nodes: *const meshtypes.Coords,
     connect: *const meshtypes.Connect,
     elem_idx: usize,
-    hull_mode: rasterconfig.HullMode,
+    hull: rasterconfig.SingleRootHullConfig,
     raster_halo_px: u16,
     root_class_out: ?*?ElemRootClass,
 ) ?ElemBBox {
@@ -402,7 +410,6 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
     }
 
     const N = comptime MT.getNodesNum();
-    const NH = comptime MT.getNumHullPoints();
     const coords_clip = gatherElemNodeCoords(N, coords_nodes, connect, elem_idx);
 
     if (isElemBehindCamera(N, coords_clip)) {
@@ -427,26 +434,33 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
         return calcBBoxFromBounds(camera, elem_idx, bounds, raster_halo_px);
     }
 
-    const hull_points_ideal = hulladaptive.HullAdaptive.buildPointsFromClip(
-        N,
-        camera,
-        coords_clip,
-        hull_mode,
-    );
-    const hull_ideal_raster = packHullPointsAsRasterCoords(NH, hull_points_ideal);
-    const hull_distorted = distortIdealRasterCoords(
-        NH,
-        camera,
-        hull_ideal_raster,
-    );
-
-    return calcBBoxFromRasterCoords(
-        NH,
+    return calcBBoxFromBounds(
         camera,
         elem_idx,
-        hull_distorted,
+        singleRootIdealBounds(N, camera, coords_clip, coords_ideal_raster, hull),
         raster_halo_px,
     );
+}
+
+fn singleRootIdealBounds(
+    comptime N: usize,
+    camera: *const cameraprojops.CameraPrepared,
+    coords: ElemCoords(N),
+    projected: RasterCoords2D(N),
+    hull: rasterconfig.SingleRootHullConfig,
+) distortbounds.DistortBounds {
+    if (hull.mode != .off) {
+        const points = hulladaptive.HullAdaptive.buildPointsFromClip(N, camera, coords, hull.fallback);
+        return distortbounds.DistortBounds.fromCoords2D(points.x.len, points);
+    }
+    var bounds = distortbounds.DistortBounds.fromCoords2D(N, projected);
+    const pad = hull.nodal_bbox_padding_fraction *
+        @max(bounds.x_max - bounds.x_min, bounds.y_max - bounds.y_min);
+    bounds.x_min -= pad;
+    bounds.x_max += pad;
+    bounds.y_min -= pad;
+    bounds.y_max += pad;
+    return bounds;
 }
 
 //------------------------------------------------------------------------------------------
@@ -513,7 +527,7 @@ pub fn prepareVisibleAdaptiveHullsRange(
     elem_coords: *const ndarray.NDArray(F),
     hull_adaptive: *ndarray.NDArray(F),
     root_classes: []const ElemRootClass,
-    hull_mode: rasterconfig.HullMode,
+    hull: rasterconfig.SingleRootHullConfig,
     visible_start: usize,
     visible_end: usize,
 ) void {
@@ -538,7 +552,7 @@ pub fn prepareVisibleAdaptiveHullsRange(
             N,
             camera,
             coords_elem,
-            hull_mode,
+            hull.fallback,
         );
         for (0..NH) |nn| {
             hull_adaptive.set(&[_]usize{ pp, 0, nn }, hull_points.x[nn]);
@@ -561,9 +575,10 @@ fn transformWorldNodeToRaster(
     coord_raster.vec[0] = 2.0 * coord_raster.vec[0] / camera.image_dims[0];
     coord_raster.vec[1] = 2.0 * coord_raster.vec[1] / camera.image_dims[1];
 
-    coord_raster.vec[0] = (coord_raster.vec[0] + 1.0) * 0.5 *
-        @as(F, @floatFromInt(camera.pixels_num[0]));
-    coord_raster.vec[1] = (1.0 - coord_raster.vec[1]) * 0.5 *
+    const offsets = camera.calcRasterOffsets();
+    coord_raster.vec[0] = coord_raster.vec[0] * 0.5 *
+        @as(F, @floatFromInt(camera.pixels_num[0])) + offsets.x_off;
+    coord_raster.vec[1] = offsets.y_off - coord_raster.vec[1] * 0.5 *
         @as(F, @floatFromInt(camera.pixels_num[1]));
     coord_raster.vec[2] = -coord_raster.vec[2];
 
@@ -963,6 +978,7 @@ fn initElemCoords(
 fn initTestCullCameraManual(distort: cameramodels.DistortModel) cameraprojops.CameraPrepared {
     return .{
         .pixels_num = .{ 10, 10 },
+        .principal_point_px = .{ 5, 5 },
         .pixels_size = .{ 0.01, 0.01 },
         .pos_world = vecstack.Vec3F.initZeros(),
         .rot_world = rotation.Rotation.init(0, 0, 0),
@@ -980,7 +996,7 @@ fn initTestCullCameraManual(distort: cameramodels.DistortModel) cameraprojops.Ca
         .prep_psf = .{},
         .coord_sys = .opengl,
         .ideal_pixel_centers = undefined,
-        .subpixel_center_map = .full_in_mem,
+        .subpixel_center_map = .per_tile,
     };
 }
 
@@ -994,6 +1010,7 @@ test "fixed scalar and SIMD bounds recover the distorted triangle interior" {
         .p2 = 0.0,
     } });
     camera.pixels_num = .{ 200, 200 };
+    camera.principal_point_px = .{ 100, 100 };
 
     var coords = try initElemCoords(
         3,
@@ -1018,7 +1035,7 @@ test "fixed scalar and SIMD bounds recover the distorted triangle interior" {
         &coords,
         &connect,
         0,
-        .on_no_fallback,
+        .{},
         0,
         sensor,
         1.0,
@@ -1072,6 +1089,7 @@ test "one-pixel fixed spacing resolves a smooth between-sample radial minimum" {
         .p2 = 0.0,
     } });
     camera.pixels_num = .{ 2000, 2000 };
+    camera.principal_point_px = .{ 1000, 1000 };
     camera.pixels_size = .{ 0.001, 0.001 };
     const rect = distortbounds.DistortBounds{
         .x_min = 1600.0,
@@ -1330,7 +1348,7 @@ test "calcVisibleNodeBBoxHighOrd on_screen" {
         &coords,
         &connect,
         0,
-        .on_no_fallback,
+        .{},
     );
     try std.testing.expect(bbox != null);
 }
@@ -1380,7 +1398,7 @@ test "calcVisibleNodeBBoxHighOrd behind_camera" {
         &coords,
         &connect,
         0,
-        .on_no_fallback,
+        .{},
     );
     try std.testing.expect(bbox == null);
 }
@@ -1408,7 +1426,7 @@ test "calcVisibleNodeBBoxHighOrd noninvertible_z" {
         &coords,
         &connect,
         0,
-        .on_no_fallback,
+        .{},
     );
     try std.testing.expect(bbox == null);
 }
@@ -1521,7 +1539,7 @@ test "high_order_distorted_hull_shift" {
         6,
         &camera,
         coords_clip,
-        .on_no_fallback,
+        .none,
     );
     const hull_ideal_raster = packHullPointsAsRasterCoords(6, hull_points_ideal);
     camera.distort = distort;
@@ -1571,7 +1589,7 @@ test "calcVisibleNodeBBoxHighOrd distorted_off_screen_shift" {
         &coords,
         &connect,
         0,
-        .on_no_fallback,
+        .{},
     );
     try std.testing.expect(bbox == null);
 }
@@ -1610,7 +1628,72 @@ test "calcVisibleNodeBBoxHighOrd backface_uses_ideal_pinhole" {
         &coords,
         &connect,
         0,
-        .on_no_fallback,
+        .{},
     );
     try std.testing.expect(bbox != null);
+}
+
+test "single-root hull modes select ideal binning bounds before distortion" {
+    const allocator = std.testing.allocator;
+    var coords = try initElemCoords(
+        4,
+        allocator,
+        .{ -1.0, -1.0, 1.0, 1.0 },
+        .{ -1.0, 1.0, 1.0, -1.0 },
+        .{ 1.0, 1.0, 1.0, 1.0 },
+    );
+    defer allocator.free(coords.mem);
+    var connect = try initSingleElemConnect(4, allocator);
+    defer connect.deinit(allocator);
+    const padded: rasterconfig.SingleRootHullConfig = .{
+        .mode = .off,
+        .nodal_bbox_padding_fraction = 0.25,
+    };
+    const pinhole = initTestCullCameraManual(.none);
+    const bbox = calcVisibleNodeBBoxHighOrd(.quad4, &pinhole, &coords, &connect, 0, padded).?;
+    try std.testing.expectEqual(@as(i32, 3), bbox.x_min);
+    try std.testing.expectEqual(@as(i32, 7), bbox.x_max);
+    try std.testing.expectEqual(@as(i32, 3), bbox.y_min);
+    try std.testing.expectEqual(@as(i32, 7), bbox.y_max);
+
+    const distorted = initTestCullCameraManual(.{ .brown_con = .{ .k1 = 2 } });
+    const sensor: distortbounds.DistortBounds = .{
+        .x_min = 0,
+        .x_max = 10,
+        .y_min = 0,
+        .y_max = 10,
+    };
+    const adaptive = calcVisibleDistortBBox(.quad4, &distorted, &coords, &connect, 0, .{}, 0, sensor, 1, null).?;
+    const binning_only = calcVisibleDistortBBox(
+        .quad4,
+        &distorted,
+        &coords,
+        &connect,
+        0,
+        .{ .mode = .on_binning_only },
+        0,
+        sensor,
+        1,
+        null,
+    ).?;
+    try std.testing.expectEqualDeep(adaptive, binning_only);
+    const distorted_padded = calcVisibleDistortBBox(
+        .quad4,
+        &distorted,
+        &coords,
+        &connect,
+        0,
+        padded,
+        0,
+        sensor,
+        1,
+        null,
+    ).?;
+    const expected = distortbounds.sampleRectEdges(&distorted, .{
+        .x_min = 3.5,
+        .x_max = 6.5,
+        .y_min = 3.5,
+        .y_max = 6.5,
+    }, 1);
+    try std.testing.expectEqualDeep(expected, distorted_padded.box_floats);
 }

@@ -1,4 +1,4 @@
-"""Shared build, execution, metadata and smoke profiles for native benchmarks."""
+"""Shared execution, metadata and smoke profiles for native benchmarks."""
 import argparse
 import datetime
 import os
@@ -7,7 +7,7 @@ import subprocess
 import sys
 from bench_common import native_exe, repo_root
 from benchmark_catalog import (
-    BENCHMARKS, STUDIES, EXPERIMENTS, binary_name, build_command,
+    BENCHMARKS, STUDIES, EXPERIMENTS, binary_name,
 )
 from benchmark_runner import run_command
 
@@ -31,7 +31,6 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
     parser.add_argument("--lanes", type=int)
     parser.add_argument("--out-root", type=str, default="out/benchmarks")
     parser.add_argument("--binary", type=str)
-    parser.add_argument("--build", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
         "--experiment", help="Named matrix: hulls, solver, buffers or distortion (benchmark dependent)",
@@ -43,19 +42,15 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
     args = parser.parse_args(options)
     if args.runs is not None and args.runs < 1:
         parser.error("--runs must be positive")
-    if args.build and args.binary:
-        parser.error(
-            "--build and --binary cannot be combined; compile separately before selecting a binary"
-        )
     if args.lanes is not None and args.lanes < 1:
         parser.error("--lanes must be positive")
     name = name or args.benchmark
     if args.study:
         if (
             args.precision != "f64" or args.simd != "on" or args.lanes or args.binary
-            or args.build or args.experiment or args.profile != "default"
+            or args.experiment or args.profile != "default"
         ):
-            parser.error("Study configuration belongs after --; use the study CLI for build and experiment options")
+            parser.error("Study configuration belongs after --; use the study CLI for experiment options")
         if name not in STUDIES:
             parser.error("No specialised study for this benchmark; use binary arguments after --")
         study_args = (["--runs", str(args.runs)] if args.runs is not None else [])
@@ -121,19 +116,13 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
             "--pixels-y", "1000", "--sub-sample", "1",
         ]
     command += extra
-    build = build_command(name, args.precision, args.simd, args.lanes)
-    if args.build:
-        print(shlex.join(build), flush=True)
     print(shlex.join(command), flush=True)
     if args.dry_run:
         return 0
-    if args.build:
-        subprocess.run(build, cwd=ROOT, check=True)
     try:
         run_command(command, output, {
             "benchmark": name, "profile": args.profile, "runs": runs,
             "precision": args.precision, "simd": args.simd, "lanes": args.lanes,
-            "build_command": build,
         })
     except subprocess.CalledProcessError:
         print(f"Benchmark failed; see {output / 'stderr.txt'}", file=sys.stderr)

@@ -116,11 +116,11 @@ pub fn saveCamera(
     });
     try writer.print("{s},{d:.12}\n", .{ "fx_px", metrics.focal_px[0] });
     try writer.print("{s},{d:.12}\n", .{ "fy_px", metrics.focal_px[1] });
-    try writer.print("{s},{d:.12}\n", .{
+    try writer.print("{s},{e}\n", .{
         "cx_px",
         metrics.principal_point_px[0],
     });
-    try writer.print("{s},{d:.12}\n", .{
+    try writer.print("{s},{e}\n", .{
         "cy_px",
         metrics.principal_point_px[1],
     });
@@ -176,6 +176,14 @@ pub const LoadedCamera = struct {
             break :blk cameratypes.CameraCoordSys.opengl;
         };
 
+        const principal_point_px: ?[2]F = if (kv.contains("cx_px") or kv.contains("cy_px"))
+            .{
+                try std.fmt.parseFloat(F, try requireValue(&kv, "cx_px")),
+                try std.fmt.parseFloat(F, try requireValue(&kv, "cy_px")),
+            }
+        else
+            null;
+
         var camera_input = cameratypes.CameraInput{
             .pixels_num = .{
                 try std.fmt.parseInt(u32, try requireValue(&kv, "pixels_x"), 10),
@@ -217,6 +225,7 @@ pub const LoadedCamera = struct {
                 try requireValue(&kv, "sub_sample"),
                 10,
             ),
+            .principal_point_px = principal_point_px,
             .background_value = try parseOptionalFloatValue(&kv, "background_value", 0.0),
             .distort = try loadDistort(&kv, poly),
             .coord_sys = coord_sys,
@@ -924,4 +933,19 @@ test "polynomial camera CSV round trips each order and chained model" {
             }
         }
     }
+}
+
+test "camera CSV preserves an explicit principal point" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var camera = initTestCamera(.{ 0.0, 0.0, 1.0 }, 0, 0, 0, .opengl);
+    try std.testing.expectEqual([2]F{ 320, 240 }, camera.calcPrincipalPoint());
+    camera.principal_point_px = .{ 319.125, 240.0000001234567 };
+    try saveCamera(io, tmp.dir, "camera.csv", 0, camera);
+    const loaded = try LoadedCamera.init(allocator, io, tmp.dir, "camera.csv");
+    defer loaded.deinit(allocator);
+    try std.testing.expectEqual(camera.principal_point_px, loaded.camera_input.principal_point_px);
 }

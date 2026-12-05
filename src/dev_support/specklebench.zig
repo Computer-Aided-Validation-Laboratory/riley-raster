@@ -225,7 +225,7 @@ pub const Geometry = struct {
             // Backfaces stay in the one-root bin for timed rejection.
             root_classes[ee] = facing orelse .one_root;
             has_multiroot = has_multiroot or facing == .multi_root;
-            const points = HullAdaptive.buildPointsFromClip(N, cam, nodes, raster_config.advanced.solver.oneroot.hull_mode);
+            const points = HullAdaptive.buildPointsFromClip(N, cam, nodes, raster_config.advanced.solver.oneroot.hull.fallback);
             for (points.x, points.y, 0..) |x, y, nn| {
                 raster_hulls.set(&.{ ee, 0, nn }, x);
                 raster_hulls.set(&.{ ee, 1, nn }, y);

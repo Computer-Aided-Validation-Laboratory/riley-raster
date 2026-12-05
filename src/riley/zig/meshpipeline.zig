@@ -714,7 +714,7 @@ pub fn prepMeshFrame(
                 camera,
                 mesh_static,
                 frame_idx,
-                config.advanced.solver.oneroot.hull_mode,
+                config.advanced.solver.oneroot.hull,
                 config.advanced.solver.multiroot.mode,
                 config.advanced.solver.multiroot.edge_fun_mode,
                 config.advanced.distortion.edge_spacing_px,
@@ -882,7 +882,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
         camera: *const cameraprojops.CameraPrepared,
         mesh_static: *const meshtypes.MeshStatic,
         frame_idx: usize,
-        hull_mode: rasterconfig.HullMode,
+        hull: rasterconfig.SingleRootHullConfig,
         multiroot_mode: rasterconfig.MultirootSolverMode,
         multiroot_edge_fun_mode: rasterconfig.EdgeFunMode,
         edge_spacing_px: F,
@@ -902,7 +902,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             camera: *const cameraprojops.CameraPrepared,
             mesh_static: *const meshtypes.MeshStatic,
             frame_idx: usize,
-            hull_mode: rasterconfig.HullMode,
+            hull: rasterconfig.SingleRootHullConfig,
             multiroot_mode: rasterconfig.MultirootSolverMode,
             multiroot_edge_fun_mode: rasterconfig.EdgeFunMode,
             edge_spacing_px: F,
@@ -924,7 +924,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .camera = camera,
                 .mesh_static = mesh_static,
                 .frame_idx = frame_idx,
-                .hull_mode = hull_mode,
+                .hull = hull,
                 .multiroot_mode = multiroot_mode,
                 .multiroot_edge_fun_mode = multiroot_edge_fun_mode,
                 .edge_spacing_px = edge_spacing_px,
@@ -1112,7 +1112,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             cached_distort_bboxes: ?[]?rasterfrontend.DistortElemBBox,
             cached_bboxes: ?[]?rasterfrontend.ElemBBox,
             cached_root_classes: []?rasterfrontend.ElemRootClass,
-            hull_mode: rasterconfig.HullMode,
+            hull: rasterconfig.SingleRootHullConfig,
         };
 
         fn runCullVisibleCount(
@@ -1133,7 +1133,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                             stage.coords_nodes,
                             stage.connect,
                             ee,
-                            stage.hull_mode,
+                            stage.hull,
                             stage.camera.prep_psf.halo_px,
                             ideal_sensor,
                             stage.edge_spacing_px,
@@ -1160,7 +1160,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                             stage.coords_nodes,
                             stage.connect,
                             ee,
-                            stage.hull_mode,
+                            stage.hull,
                             stage.camera.prep_psf.halo_px,
                             &stage.cached_root_classes[ee],
                         );
@@ -1220,7 +1220,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .cached_distort_bboxes = cached_distort_bboxes,
                 .cached_bboxes = cached_bboxes,
                 .cached_root_classes = cached_root_classes,
-                .hull_mode = self.hull_mode,
+                .hull = self.hull,
             };
 
             parachunkexec.runStaticRange(
@@ -1258,7 +1258,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .camera = self.camera,
                 .connect = &self.mesh_static.connect,
                 .coords_nodes = &self.mesh_workspace.coords_nodes,
-                .hull_mode = self.hull_mode,
+                .hull = self.hull,
                 .cached_distort_bboxes = cached_distort_bboxes,
                 .cached_bboxes = cached_bboxes,
                 .cached_root_classes = cached_root_classes,
@@ -1286,7 +1286,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             camera: *const cameraprojops.CameraPrepared,
             connect: *const meshtypes.Connect,
             coords_nodes: *const meshtypes.Coords,
-            hull_mode: rasterconfig.HullMode,
+            hull: rasterconfig.SingleRootHullConfig,
             cached_distort_bboxes: ?[]const ?rasterfrontend.DistortElemBBox,
             cached_bboxes: ?[]const ?rasterfrontend.ElemBBox,
             cached_root_classes: []const ?rasterfrontend.ElemRootClass,
@@ -1425,7 +1425,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             elem_coords: *const ndarray.NDArray(F),
             hull_adaptive: *ndarray.NDArray(F),
             root_classes: []const rasterfrontend.ElemRootClass,
-            hull_mode: rasterconfig.HullMode,
+            hull: rasterconfig.SingleRootHullConfig,
         };
 
         fn runPrepareAdaptiveHulls(
@@ -1442,7 +1442,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 stage.elem_coords,
                 stage.hull_adaptive,
                 stage.root_classes,
-                stage.hull_mode,
+                stage.hull,
                 range_start,
                 range_end,
             );
@@ -1453,7 +1453,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             outer_alloc: std.mem.Allocator,
             elem_coords: *const ndarray.NDArray(F),
         ) !void {
-            if (MT == .tri3 or MT == .tri3opt) {
+            if (MT == .tri3 or MT == .tri3opt or self.hull.mode != .on_binning_and_pre_newton) {
                 self.mesh_workspace.hull_adaptive = null;
                 return;
             }
@@ -1469,7 +1469,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .elem_coords = elem_coords,
                 .hull_adaptive = &self.mesh_workspace.hull_adaptive.?,
                 .root_classes = self.mesh_workspace.root_classes,
-                .hull_mode = self.hull_mode,
+                .hull = self.hull,
             };
             parachunkexec.runStaticRange(
                 self.chunk_exec,

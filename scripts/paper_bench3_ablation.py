@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import pathlib
 
+from paper_run_common import require_bench_binaries
+
 from paper_bench_common import combined_case_dir_name
 from paper_bench_common import fmt_triplet_any
 from paper_bench_common import load_case_map_from_dir
@@ -49,7 +51,7 @@ SPEEDUP_ROWS = [
     ("adaptive hull + SIMD", "simd", "on_no_fallback"),
 ]
 
-OUT_TABS_NAME = "tabs_bench3.tex"
+OUT_TABS_NAME = "bench3_tabs.tex"
 
 
 
@@ -223,6 +225,7 @@ def build_speedup_table_tex() -> str:
 
 
 def main() -> int:
+    require_bench_binaries((3,))
     baseline_stats_dir = stats_path("scalar", "off")
     print(f"Using ablation benchmark stats from {baseline_stats_dir.parent}...")
     print(f"Using representative shader: {REPRESENTATIVE_SHADER_LABEL}")

@@ -12,14 +12,15 @@ import matplotlib.pyplot as plt
 from PIL import Image
 
 from bench_common import repo_root
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import SHEAR_SHEAR, bulge_in_frame
 
 
-VERIF_DIR = pathlib.Path("verif/verif_6")
+VERIF_DIR = VERIF_ROOT / "verif_6"
 SUMMARY_PATH = VERIF_DIR / "verif_6_summary.csv"
 OUT_TABS_TEX_PATH = VERIF_DIR / "tabs_verif_6.tex"
 OUT_FIGS_TEX_PATH = VERIF_DIR / "figs_verif_6.tex"
-OUT_DIR = repo_root() / VERIF_DIR
+OUT_DIR = VERIF_DIR
 CAMERA_CASE_ORDER = [
     "none",
     "mild_barrel",
@@ -36,13 +37,6 @@ CAMERA_CASE_LABELS = {
 }
 
 
-def python_path() -> pathlib.Path:
-    venv_python = repo_root() / ".venv" / "bin" / "python"
-    if venv_python.exists():
-        return venv_python
-    return pathlib.Path(sys.executable)
-
-
 def load_summary(summary_path: pathlib.Path) -> list[dict[str, str]]:
     with summary_path.open(newline="") as summary_file:
         return list(csv.DictReader(summary_file))
@@ -57,7 +51,7 @@ def ensure_summary_rows() -> list[dict[str, str]]:
         )
         subprocess.run(
             [
-                str(python_path()),
+                sys.executable,
                 "scripts/paper_verif_6_helper.py",
             ],
             cwd=repo_root(),
@@ -234,6 +228,7 @@ def write_outputs(tabs_tex: str, figs_tex: str) -> None:
 
 
 def main() -> int:
+    require_verif_binaries((6,))
     print("Loading verif_6 summary...")
     rows = ensure_summary_rows()
     print(f"Loaded {len(rows)} summary rows.")

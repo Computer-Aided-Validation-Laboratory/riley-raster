@@ -57,12 +57,10 @@ pub fn calcPlaneMetrics(camera_input: cameratypes.CameraInput) cameratypes.Camer
     );
     const focal_px_x = opengl_input.focal_length / opengl_input.pixels_size[0];
     const focal_px_y = opengl_input.focal_length / opengl_input.pixels_size[1];
-    const principal_x = 0.5 * @as(F, @floatFromInt(opengl_input.pixels_num[0]));
-    const principal_y = 0.5 * @as(F, @floatFromInt(opengl_input.pixels_num[1]));
     return .{
         .sensor_size = sensor_size,
         .focal_px = .{ focal_px_x, focal_px_y },
-        .principal_point_px = .{ principal_x, principal_y },
+        .principal_point_px = opengl_input.calcPrincipalPoint(),
         .roi_plane_dist = scaling.plane_dist,
         .roi_plane_size = scaling.plane_size,
         .avg_leng_per_pixel = 0.5 * (scaling.leng_per_pixel[0] + scaling.leng_per_pixel[1]),

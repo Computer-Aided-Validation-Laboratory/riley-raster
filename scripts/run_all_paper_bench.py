@@ -1,37 +1,121 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
+from bench_common import command_path
+from benchmark_runner import run_command
+from paper_bench_common import combined_case_dir_name
+from paper_run_common import ROOT, dicuq_dataset, new_run, paper_bin_dir, require_bench_binaries, require_paper_simd_binaries, write_version
+from study_dicuq import experiment_5_cases
 
-SCRIPT_ORDER = [
+
+SCRIPT_ORDER = (
     "paper_bench1_raster.py",
     "paper_bench2_geom.py",
     "paper_bench3_ablation.py",
     "paper_bench4_threading.py",
-]
+)
 
 
 def main() -> int:
-    script_dir = pathlib.Path(__file__).resolve().parent
-    repo_dir = script_dir.parent
+    parser = argparse.ArgumentParser(description="Generate benchmark data and paper assets.")
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--bin-dir", type=pathlib.Path, default=paper_bin_dir())
+    parser.add_argument("--runs", type=int, help="Repetitions per case (paper default 25)")
+    parser.add_argument("--out-dir", type=pathlib.Path, help="New directory for this run")
+    parser.add_argument("--paper-dir", type=pathlib.Path, help="Optional manuscript asset export")
+    parser.add_argument("--dicuq-data", type=pathlib.Path, help="Riley CSV dataset for benchmark 4")
+    args = parser.parse_args()
+    runs = args.runs if args.runs is not None else (1 if args.smoke else 25)
+    if runs < 1:
+        parser.error("--runs must be positive")
+    bin_dir = args.bin_dir.resolve()
+    binaries = require_bench_binaries(range(1, 5), bin_dir)
+    require_paper_simd_binaries(bin_dir)
+    version_file = bin_dir / "paper-bench-version.txt"
+    version = version_file.read_text().strip() if version_file.is_file() else "unknown"
+    try:
+        dicuq_data = dicuq_dataset(args.dicuq_data, args.smoke)
+    except FileNotFoundError as error:
+        parser.error(str(error))
 
+    run = new_run(args.out_dir, "benchmark", args.smoke)
+    paper_dir = (args.paper_dir or run / "paper").resolve()
+    geom_suffix = "geom_1e2" if args.smoke else "geom_1e5"
+    env = dict(
+        os.environ, RILEY_PAPER_BENCH_ROOT=str(run),
+        RILEY_PAPER_VERIF_ROOT=str(run / "analysis"), RILEY_PAPER_DIR=str(paper_dir),
+        RILEY_PAPER_GEOM_SUFFIX=geom_suffix, RILEY_PAPER_BIN_DIR=str(bin_dir),
+    )
+    pixels = ["--pixels-x", "64", "--pixels-y", "40"] if args.smoke else []
+    for name in ("fullraster", "geom", "sphere2000"):
+        tag = f"bench_{name}"
+        variants = [("on", "on_no_fallback")]
+        if name == "sphere2000":
+            variants += [("on", "off"), ("off", "off"), ("off", "on_no_fallback")]
+        for simd, hull in variants:
+            label = "simd" if simd == "on" else "scalar"
+            case = run / tag / "experiment_1" / combined_case_dir_name(tag, label, hull, "memory")
+            options = ["--total-threads", "1", "--save-strategy", "memory",
+                       "--hull-mode", hull, "--sub-sample", "1", "--shader-subset", "paper", *pixels]
+            if name == "geom":
+                options += ["--data-suffix", geom_suffix]
+            execute_case(run, case, binaries[name, simd], runs, options, version)
+
+    seen = set()
+    image_dir = run / "bench_dicuq" / "images"
+    for case in experiment_5_cases():
+        options = list(case["args"])
+        options[options.index("--sample-mode") + 1] = "lut_lerp"
+        if args.smoke:
+            threads = options[options.index("--total-threads") + 1]
+            save = options[options.index("--save-strategy") + 1]
+            key = (threads, save)
+            if int(threads) > 2 or key in seen:
+                continue
+            seen.add(key)
+        case_dir = run / "bench_dicuq" / case["experiment"] / case["case_name"]
+        execute_case(run, case_dir, binaries["dicuq", "on"], runs, [
+            *options, "--data-dir", command_path(dicuq_data), *pixels,
+            "--image-out-dir", command_path(image_dir),
+        ], version)
+
+    write_version(image_dir, version)
     for script_name in SCRIPT_ORDER:
-        script_path = script_dir / script_name
-        if not script_path.is_file():
-            raise FileNotFoundError(f"Missing benchmark paper script: {script_path}")
-
-        print(f"[run_all_paper_bench] Running {script_name}...")
-        subprocess.run(
-            [sys.executable, str(script_path)],
-            check=True,
-            cwd=repo_dir,
-        )
-
-    print("[run_all_paper_bench] All benchmark paper scripts completed.")
+        subprocess.run([sys.executable, str(ROOT / "scripts" / script_name)],
+                       cwd=ROOT, env=env, check=True)
+    simd_run = run / "bench5_simd"
+    simd_command = [
+        sys.executable, str(ROOT / "scripts" / "paper_bench5_simd.py"),
+        "--bin-dir", str(bin_dir), "--out-dir", str(simd_run), "--runs", str(runs),
+    ]
+    if args.smoke:
+        simd_command.append("--smoke")
+    subprocess.run(simd_command, cwd=ROOT, env=env, check=True)
+    for filename in ("bench5_tabs.tex", "bench5_summary.csv"):
+        shutil.copy2(simd_run / filename, paper_dir)
+    write_version(paper_dir, version)
+    print(f"Completed all benchmark scripts. Paper assets: {paper_dir}")
     return 0
+
+
+def execute_case(
+    run: pathlib.Path, case: pathlib.Path, binary: pathlib.Path, runs: int, options: list[str], version: str
+) -> None:
+    command = [str(binary), "--out-dir", command_path(case), "--runs", str(runs), *options]
+    print(f"Running {case.relative_to(run)}", flush=True)
+    try:
+        run_command(command, case, {"binary": binary.name, "runs": runs})
+    except subprocess.CalledProcessError:
+        print(f"Benchmark failed. See {case / 'stderr.txt'}", file=sys.stderr)
+        raise
+    write_version(case, version)
 
 
 if __name__ == "__main__":

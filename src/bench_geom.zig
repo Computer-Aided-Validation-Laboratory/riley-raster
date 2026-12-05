@@ -46,6 +46,7 @@ pub fn main(init: std.process.Init) !void {
         DEFAULT_OUT_DIR,
         base_raster_config,
     );
+    default_bench_args.data_suffix = DEFAULT_DATA_DIR_SUFFIX;
     default_bench_args.image_out_dir = DEFAULT_IMAGE_OUT_DIR;
     default_bench_args.pixels_num = DEFAULT_PIXELS_NUM;
     default_bench_args.sub_sample = DEFAULT_SUB_SAMPLE;
@@ -161,17 +162,20 @@ pub fn main(init: std.process.Init) !void {
         actual_tile_size,
     );
 
+    const paper = bench_args.shader_subset == .paper;
     for (mesh_types) |mt| {
+        if (paper and mt == .tri3opt) continue;
         if (bench_args.smoke and mt != .tri3) continue;
         for (shader_types) |st| {
             if (bench_args.smoke and st != .nodal_grey) continue;
             for (samp_cfgs) |sc| {
+                if (paper and (st != .nodal_grey or sc.sample != .linear)) continue;
                 if (bench_args.smoke and sc.sample != .linear) continue;
                 var data_dir_buf: [256]u8 = undefined;
                 const data_dir = try std.fmt.bufPrint(
                     &data_dir_buf,
                     "data/bench/{s}_{s}",
-                    .{ @tagName(if (mt == .tri3opt) gk.MeshType.tri3 else mt), DEFAULT_DATA_DIR_SUFFIX },
+                    .{ @tagName(if (mt == .tri3opt) gk.MeshType.tri3 else mt), bench_args.data_suffix },
                 );
 
                 if (common.shouldRun(config, mt, st, sc, data_dir)) {
@@ -257,13 +261,13 @@ pub fn main(init: std.process.Init) !void {
         }
 
         for (tex_func_shader_types) |st| {
-            if (bench_args.smoke) continue;
+            if (bench_args.smoke or paper) continue;
             for (tex_func_cases) |tex_func_case| {
                 var data_dir_buf: [256]u8 = undefined;
                 const data_dir = try std.fmt.bufPrint(
                     &data_dir_buf,
                     "data/bench/{s}_{s}",
-                    .{ @tagName(if (mt == .tri3opt) gk.MeshType.tri3 else mt), DEFAULT_DATA_DIR_SUFFIX },
+                    .{ @tagName(if (mt == .tri3opt) gk.MeshType.tri3 else mt), bench_args.data_suffix },
                 );
 
                 const case_name = try common.calcCaseName(

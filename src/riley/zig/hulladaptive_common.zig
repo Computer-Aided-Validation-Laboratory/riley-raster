@@ -71,16 +71,15 @@ pub fn buildPointsFromClip(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords_elem: rasterfrontend.ElemCoords(N),
-    hull_mode: rasterconfig.HullMode,
+    fallback: rasterconfig.AdaptiveHullFallback,
 ) Points(N) {
-    const x_off = 0.5 * @as(F, @floatFromInt(camera.pixels_num[0]));
-    const y_off = 0.5 * @as(F, @floatFromInt(camera.pixels_num[1]));
+    const offsets = camera.calcRasterOffsets();
 
     var lx: [N]F = undefined;
     var ly: [N]F = undefined;
     for (0..N) |nn| {
-        lx[nn] = coords_elem.x[nn] / coords_elem.z[nn] + x_off;
-        ly[nn] = coords_elem.y[nn] / coords_elem.z[nn] + y_off;
+        lx[nn] = coords_elem.x[nn] / coords_elem.z[nn] + offsets.x_off;
+        ly[nn] = coords_elem.y[nn] / coords_elem.z[nn] + offsets.y_off;
     }
 
     if (N == 4) {
@@ -102,7 +101,7 @@ pub fn buildPointsFromClip(
     if (N == 6) {
         var hull = buildTri6(&lx, &ly);
 
-        if (hull_mode == .on_convex_fallback) {
+        if (fallback == .convex) {
             const corner_midsides = [3][2]usize{
                 .{ 5, 3 },
                 .{ 3, 4 },
@@ -133,7 +132,7 @@ pub fn buildPointsFromClip(
     if (N == 8 or N == 9) {
         var hull = buildQuad(N, &lx, &ly);
 
-        if (hull_mode == .on_convex_fallback) {
+        if (fallback == .convex) {
             const corner_midsides = [4][2]usize{
                 .{ 7, 4 },
                 .{ 4, 5 },

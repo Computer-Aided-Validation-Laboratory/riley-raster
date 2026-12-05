@@ -1,0 +1,21 @@
+"""Compile the checkout's standalone native verification driver."""
+import shlex
+import subprocess
+
+from common import ROOT, TAGS, binary, digest, encode, git, preflight
+import verif_params as p
+
+if __name__ == "__main__":
+    cmd = ["zig", "build", "verif", "-Dprecision=f64", "-Dsimd=on",
+           f"-Doptimize={p.BUILD_MODE}", f"-j{p.RENDER_THREADS}"]
+    if p.BUILD_TARGET != "native":
+        cmd.append(f"-Dtarget={p.BUILD_TARGET}")
+    print(shlex.join(cmd), flush=True)
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    preflight(TAGS)
+    record = dict(command=cmd, zig_version=subprocess.check_output(["zig","version"],text=True).strip(),
+                  commit=git("rev-parse","HEAD"), artifact_sha256=digest(binary(next(iter(TAGS)))))
+    build = ROOT/"bin"/"verif_build.json"
+    temporary=build.with_suffix(".tmp")
+    temporary.write_text(encode(record)+"\n")
+    temporary.replace(build)

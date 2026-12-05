@@ -265,7 +265,9 @@ fn runBenchmarksForTextureType(
     );
     defer texture_rgb.deinit(outer_alloc);
 
+    const paper = bench_args.shader_subset == .paper;
     for (mesh_types) |mt| {
+        if (paper and mt == .tri3opt) continue;
         if (bench_args.smoke and mt != .tri3) continue;
         const selected_shader_types = if (bench_args.shader_subset == .texture)
             texture_shader_types[0..]
@@ -274,6 +276,8 @@ fn runBenchmarksForTextureType(
         for (selected_shader_types) |st| {
             if (bench_args.smoke and st != .nodal_grey) continue;
             for (samp_cfgs) |sc| {
+                if (paper and !((st == .nodal_grey and sc.sample == .linear) or
+                    (st == .tex8_grey and sc.sample == .cubic_catmull_rom))) continue;
                 if (bench_args.smoke and sc.sample != .linear) continue;
                 var data_dir_buf: [256]u8 = undefined;
                 const data_dir = try std.fmt.bufPrint(
@@ -371,7 +375,7 @@ fn runBenchmarksForTextureType(
         }
 
         for (tex_func_shader_types) |st| {
-            if (bench_args.smoke) continue;
+            if (bench_args.smoke or paper) continue;
             for (tex_func_cases) |tex_func_case| {
                 var data_dir_buf: [256]u8 = undefined;
                 const data_dir = try std.fmt.bufPrint(

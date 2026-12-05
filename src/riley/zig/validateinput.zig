@@ -85,6 +85,7 @@ pub const InputValidationError = speckleparams.ValidationError || error{
     InvalidTileSizeRange,
     InvalidTileSizeOverride,
     InvalidDistortEdgeSpacing,
+    InvalidNodalBBoxPadding,
     InvalidGlobalSubpxTileSizeMin,
     InvalidGlobalSubpxTileSizeMax,
     InvalidGlobalSubpxTileSizeRange,
@@ -265,6 +266,8 @@ fn checkTopLevelAndRenderGroups(
 }
 
 fn checkRasterConfig(config: rasterconfig.RasterConfig) InputValidationError!void {
+    const padding = config.advanced.solver.oneroot.hull.nodal_bbox_padding_fraction;
+    if (!std.math.isFinite(padding) or padding < 0) return error.InvalidNodalBBoxPadding;
     if (!std.math.isFinite(config.advanced.distortion.edge_spacing_px) or
         config.advanced.distortion.edge_spacing_px <= 0.0)
     {

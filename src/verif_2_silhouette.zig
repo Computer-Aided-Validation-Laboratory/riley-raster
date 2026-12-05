@@ -11,6 +11,7 @@ const cameratypes = @import("riley/zig/cameratypes.zig");
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
+const paper_smoke = @import("root").build_options.paper_smoke;
 const cam = @import("riley/zig/cameraprojops.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
 const cameraops = @import("riley/zig/cameraframeops.zig");
@@ -29,7 +30,7 @@ const sceneops = @import("riley/zig/sceneops.zig");
 const csvio = @import("riley/zig/csvio.zig");
 const ndarray = @import("riley/zig/ndarray.zig");
 
-const pixel_num = [_]u32{ 1024, 1024 };
+const pixel_num: [2]u32 = if (paper_smoke) .{ 128, 128 } else .{ 1024, 1024 };
 const fov_scale: F = 1.05;
 const verif_subdir_name = "verif_2";
 
@@ -377,7 +378,7 @@ fn buildCentroidCameraInputOverFrames(
         };
     }
 
-    const pos_world = cameraops.posFillFrameFromRotOverMeshesAndTarget(
+    const pos_world = cameraops.posFillFrameFromRotOverMeshesAndTarg(
         frame_meshes,
         roi_cent_world,
         pixel_num,
@@ -659,6 +660,7 @@ pub fn main(init: std.process.Init) !void {
         "{s}/{s}",
         .{ vconst.output_dir_name, verif_subdir_name },
     );
+    defer allocator.free(root_dir_path);
     var root_dir = try orch.openDirEnsured(io, root_dir_path);
     defer root_dir.close(io);
 

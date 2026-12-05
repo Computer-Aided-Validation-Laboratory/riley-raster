@@ -5,7 +5,6 @@ import csv
 import math
 import pathlib
 import re
-import subprocess
 
 import matplotlib
 matplotlib.use("Agg")
@@ -14,11 +13,12 @@ import numpy as np
 from PIL import Image
 
 from bench_common import repo_root
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import PAPER_DIR
 
 
-VERIF_DIR = pathlib.Path("verif/verif_3")
-OUT_FIGS_TEX_PATH = VERIF_DIR / "figs_verif_3.tex"
+VERIF_DIR = VERIF_ROOT / "verif_3"
+OUT_FIGS_TEX_PATH = VERIF_DIR / "verif_c_figs.tex"
 LOWRES_TAG = "lowres"
 HIGHRES_TAG = "highres"
 LOWRES_MESH = "tri6"
@@ -50,18 +50,7 @@ RMSE_FIG_CAPTION = (
 
 
 def verif_root() -> pathlib.Path:
-    return repo_root() / VERIF_DIR
-
-
-def run_verif_c_if_needed() -> None:
-    if list(verif_root().glob("c_*_*res")):
-        return
-    print("Missing verif_3 tagged outputs, running ./bin/verif_3_aa_convergence...")
-    subprocess.run(
-        ["./bin/verif_3_aa_convergence"],
-        cwd=repo_root(),
-        check=True,
-    )
+    return VERIF_DIR
 
 
 def constant_shader_dir(mesh_name: str, res_tag: str) -> pathlib.Path:
@@ -380,8 +369,8 @@ def write_figs_tex(figs_tex: str) -> None:
 
 
 def main() -> int:
+    require_verif_binaries((3,))
     print("Checking verif_3 outputs...")
-    run_verif_c_if_needed()
 
     print("Exporting lowres BMP figures to PNG...")
     ssaa_levels = save_lowres_figures()

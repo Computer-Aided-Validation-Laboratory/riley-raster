@@ -1688,7 +1688,7 @@ pub fn runEdgeTexFuncConstantSuiteDriver(
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
-    hull_mode: ?rastcfg.HullMode,
+    hull_mode: ?rastcfg.SingleRootHullMode,
     config: rastcfg.RasterConfig,
 ) !void {
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
@@ -1708,7 +1708,7 @@ pub fn runEdgeTexFuncConstantSuiteDriver(
         try std.fmt.allocPrint(
             aa,
             "{s}_{s}_texfunc_constant_{s}",
-            .{ test_type, @tagName(mesh_type), @tagName(hm) },
+            .{ test_type, @tagName(mesh_type), if (hm == .on_binning_and_pre_newton) "on_no_fallback" else @tagName(hm) },
         )
     else
         try std.fmt.allocPrint(
@@ -1739,7 +1739,7 @@ pub fn runEdgeTexFuncConstantSuiteDriver(
 
     var run_config = config;
     if (hull_mode) |hm| {
-        run_config.advanced.solver.oneroot.hull_mode = hm;
+        run_config.advanced.solver.oneroot.hull.mode = hm;
     }
     if (mode == .test_gold) {
         run_config.save_strategy = .memory;
@@ -1881,7 +1881,7 @@ pub fn runDistortEdgeTexFuncTestForHullMode(
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
-    hull_mode: rastcfg.HullMode,
+    hull_mode: rastcfg.SingleRootHullMode,
 ) !void {
     try runDistortEdgeTexFuncTestForHullModeExt(
         allocator,
@@ -1901,7 +1901,7 @@ fn runDistortEdgeTexFuncTestForHullModeExt(
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
-    hull_mode: ?rastcfg.HullMode,
+    hull_mode: ?rastcfg.SingleRootHullMode,
 ) !void {
     const distort_cases = [_]struct {
         name: []const u8,
@@ -1937,7 +1937,7 @@ pub fn runEdgeTexFuncConstantCaseForHullMode(
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
-    hull_mode: rastcfg.HullMode,
+    hull_mode: rastcfg.SingleRootHullMode,
 ) !void {
     try runEdgeTexFuncConstantCaseForHullModeExt(
         allocator,
@@ -1959,7 +1959,7 @@ fn runEdgeTexFuncConstantCaseForHullModeExt(
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
-    hull_mode: ?rastcfg.HullMode,
+    hull_mode: ?rastcfg.SingleRootHullMode,
 ) !void {
     try runEdgeTexFuncConstantSuiteDriver(
         .test_gold,

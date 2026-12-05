@@ -66,7 +66,8 @@ pub fn build(b: *std.Build) void {
             @panic("Supported -Dspeckle-mask-samples-per-cell values are 8, 12, and 16."),
     };
 
-    const build_options_module = createBuildOptionsModule(b, options);
+    const paper_smoke = b.option(bool, "paper-smoke", "Reduce paper verification workloads") orelse false;
+    const build_options_module = createBuildOptionsModule(b, options, paper_smoke);
     const riley_module = b.addModule("riley", .{
         .root_source_file = b.path("src/riley/zig/api.zig"),
         .target = target,
@@ -187,7 +188,7 @@ pub fn build(b: *std.Build) void {
                     target,
                     optimize,
                     strip,
-                    createBuildOptionsModule(b, config_options),
+                    createBuildOptionsModule(b, config_options, false),
                     riley_module,
                     .{
                         .step_name = b.fmt("test-configs-{s}-{s}-{s}-mask-{d}", .{
@@ -357,6 +358,100 @@ pub fn build(b: *std.Build) void {
         },
     );
     run_all_demos_step.dependOn(&run_all_demos_artifact.step);
+
+    const paper_work_dir = b.option([]const u8, "paper-work-dir", "Working directory for paper verification");
+    const paper_capability = b.step("paper-capability-renders", "Render the two paper capability scenes");
+    const paper_capability_scenes = [_]RunEntry{
+        .{
+            .step_name = "paper-capability-dicuq",
+            .description = "Render the capability plate-hole images",
+            .source_path = "src/demo03_dicuq.zig",
+        },
+        .{
+            .step_name = "paper-capability-stereocal",
+            .description = "Render the capability calibration images",
+            .source_path = "src/demo04_stereocal.zig",
+        },
+    };
+    for (paper_capability_scenes) |entry| {
+        const run = addRunStep(b, target, optimize, strip, build_options_module, entry);
+        run.addArg("--paper");
+        if (paper_smoke) run.addArg("--smoke");
+        if (paper_work_dir) |dir| run.setCwd(.{ .cwd_relative = dir });
+        paper_capability.dependOn(&run.step);
+    }
+
+    const paper_verif = b.step("paper-verif", "Generate all paper verification datasets");
+    const install_paper_verif = b.step("install-paper-verif", "Install all paper verification executables");
+    const paper_cases = [_]RunEntry{
+        .{
+            .step_name = "paper-verif-1",
+            .description = "Generate paper verification case 1",
+            .source_path = "src/verif_1_solver.zig",
+        },
+        .{
+            .step_name = "paper-verif-2",
+            .description = "Generate paper verification case 2",
+            .source_path = "src/verif_2_silhouette.zig",
+        },
+        .{
+            .step_name = "paper-verif-3",
+            .description = "Generate paper verification case 3",
+            .source_path = "src/verif_3_aa_convergence.zig",
+        },
+        .{
+            .step_name = "paper-verif-4",
+            .description = "Generate paper verification case 4",
+            .source_path = "src/verif_4_depth.zig",
+        },
+        .{
+            .step_name = "paper-verif-5",
+            .description = "Generate paper verification case 5",
+            .source_path = "src/verif_5_dist_roundtrip.zig",
+        },
+        .{
+            .step_name = "paper-verif-6",
+            .description = "Generate paper verification case 6",
+            .source_path = "src/verif_6_dist_silhouette.zig",
+        },
+    };
+    for (paper_cases) |entry| {
+        const run = addRunStep(b, target, optimize, strip, build_options_module, entry);
+        if (paper_work_dir) |dir| run.setCwd(.{ .cwd_relative = dir });
+        b.step(entry.step_name, entry.description).dependOn(&run.step);
+        paper_verif.dependOn(&run.step);
+        const install = b.addInstallArtifact(run.producer.?, .{});
+        install_paper_verif.dependOn(&install.step);
+    }
+
+    const standalone_verif = b.step("verif", "Install standalone verification drivers into bin/");
+    const verif_installer = b.addExecutable(.{
+        .name = "install-verif-driver",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/verif/install.zig"),
+            .target = b.graph.host,
+            .optimize = .ReleaseFast,
+        }),
+    });
+    const verif_driver = addRunStep(b, target, optimize, strip, build_options_module, .{
+        .step_name = "verif-driver",
+        .description = "Standalone verification driver",
+        .source_path = "src/verif_entry.zig",
+    }).producer.?;
+    for ([_][]const u8{
+        "a1_element_reprojection", "a2_distortion_reprojection", "b1_silhouette",
+        "b2_edge_detection",       "c1_material_recovery",       "c2_distorted_material_recovery",
+        "d_multiroot",             "e_pixel_integration",        "f_visibility",
+    }) |name| {
+        const binary_name = b.fmt("verif_{s}", .{name});
+        const install = b.addRunArtifact(verif_installer);
+        install.setCwd(b.path("."));
+        install.addFileArg(verif_driver.getEmittedBin());
+        install.addArg(b.pathJoin(&.{ "bin", binary_name }));
+        install.has_side_effects = true;
+        b.step(binary_name, "Install standalone verification driver").dependOn(&install.step);
+        standalone_verif.dependOn(&install.step);
+    }
 
     const generators = [_]RunEntry{
         .{
@@ -677,8 +772,10 @@ fn addBenchInstallStep(
 fn createBuildOptionsModule(
     b: *std.Build,
     values: buildoptions.Options,
+    paper_smoke: bool,
 ) *std.Build.Module {
     const options = b.addOptions();
+    options.addOption(bool, "paper_smoke", paper_smoke);
     options.addOption(buildoptions.Options, "values", values);
     return options.createModule();
 }

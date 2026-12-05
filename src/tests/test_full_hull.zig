@@ -131,7 +131,7 @@ fn runOneElemHullCaseTest(
 
     var run_config = config;
     run_config.save_strategy = .memory;
-    run_config.advanced.solver.oneroot.hull_mode = hull_case.mode;
+    run_config.advanced.solver.oneroot.hull.mode = hull_case.mode;
     run_config.advanced.solver.oneroot.newton_seed_mode = seed_case.seed_mode;
     run_config.advanced.solver.oneroot.newton_seed_reuse = seed_case.seed_reuse;
 
@@ -282,7 +282,7 @@ fn runScene2HullCaseTest(
 
     var run_config = config;
     run_config.save_strategy = .memory;
-    run_config.advanced.solver.oneroot.hull_mode = hull_case.mode;
+    run_config.advanced.solver.oneroot.hull.mode = hull_case.mode;
     run_config.advanced.solver.oneroot.newton_seed_mode = seed_case.seed_mode;
     run_config.advanced.solver.oneroot.newton_seed_reuse = seed_case.seed_reuse;
 

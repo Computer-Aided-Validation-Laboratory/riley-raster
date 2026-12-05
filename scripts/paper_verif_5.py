@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from bench_common import repo_root
+from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import (
     SHEAR_REGULAR,
     SHEAR_SHEAR,
@@ -20,10 +21,10 @@ from paper_const import (
 )
 
 
-VERIF_DIR = pathlib.Path("verif/verif_5")
+VERIF_DIR = VERIF_ROOT / "verif_5"
 OUT_TABS_TEX_PATH = VERIF_DIR / "tabs_verif_5.tex"
 OUT_FIGS_TEX_PATH = VERIF_DIR / "figs_verif_5.tex"
-OUT_DIR = repo_root() / VERIF_DIR
+OUT_DIR = VERIF_DIR
 CASE_RE = re.compile(
     r"^verif_5_(?P<mesh_name>[^_]+)_(?P<geom_name>[^_]+)_(?P<camera_case>.+)$",
 )
@@ -260,6 +261,7 @@ def write_outputs(tabs_tex: str, figs_tex: str) -> None:
 
 
 def main() -> int:
+    require_verif_binaries((5,))
     case_rows = load_case_rows()
     print("Building verif_5 table...")
     tabs_tex = build_table_tex(case_rows)
