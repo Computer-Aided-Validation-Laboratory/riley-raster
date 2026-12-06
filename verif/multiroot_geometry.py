@@ -349,6 +349,11 @@ def population(element,smoke, rejects=None):
         for candidate,vector in enumerate(vectors):
             severe=(candidate+batch)%2==1
             nodes,info,transform=random_geometry(element,vector,severe)
+            offset = geometry_midside_offset_fraction(element, nodes, info)
+            if not offset <= p.D_MAX_MIDSIDE_OFFSET_FRACTION:
+                reason = "midside displacement exceeds limit"
+                rejects[reason] = rejects.get(reason, 0) + 1
+                continue
             reason,metrics=validate(element,nodes,info["scale"],transform)
             if reason:
                 rejects[reason]=rejects.get(reason,0)+1
