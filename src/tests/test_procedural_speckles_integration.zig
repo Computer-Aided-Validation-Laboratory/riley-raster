@@ -16,8 +16,8 @@ const imageio = @import("../riley/zig/imageio.zig");
 const matslice = @import("../riley/zig/matslice.zig");
 const riley = @import("../riley/zig/api.zig");
 const render = @import("../riley/zig/riley.zig");
-const speckle3d = @import("../riley/zig/speckle3d.zig");
 const speckleconfig = @import("../riley/zig/speckleconfig.zig");
+const speckledisk3d = @import("../riley/zig/speckledisk3d.zig");
 const speckleops = @import("../riley/zig/speckleops.zig");
 const speckleparams = @import("../riley/zig/speckleparams.zig");
 const ndarray = @import("../riley/zig/ndarray.zig");
@@ -547,11 +547,30 @@ test "public physical disk render recovers nominal coverage and reference scale"
 }
 
 test "3D Perlin direct and identity pipe follow the same reference material under deformation" {
+    try expect3DSpeckleMaterialFrame(.{ .perlin = .{
+        .cell_size = 7.0 / 32.0,
+        .threshold = 0,
+        .transition_width = 0.6,
+    } });
+}
+
+test "3D disk direct and identity pipe follow the same reference material under deformation" {
+    const disk: riley.Disk3DParams = .{
+        .cell_size = 7.0 / 32.0,
+        .radius = 0.11,
+        .jitter = 0.02,
+        .occupancy = 0.8,
+        .foreground = 0.125,
+        .background = 0.75,
+    };
+    try expect3DSpeckleMaterialFrame(.{ .disk = disk });
+}
+
+fn expect3DSpeckleMaterialFrame(params: riley.Speckle3DParams) !void {
     const side = 32;
     const pixel_size: F = 1.0 / 16.0;
     const shift_pixels = 3;
-    const cell_size: F = 7.0 / 32.0;
-    const ref_z = -4 * cell_size;
+    const ref_z: F = -7.0 / 8.0;
     const camera: riley.CameraInput = .{
         .pixels_num = .{ side, side },
         .pixels_size = .{ pixel_size, pixel_size },
@@ -579,15 +598,10 @@ test "3D Perlin direct and identity pipe follow the same reference material unde
         disp.array.set(&.{ 1, nn, 1 }, -0.25 * coords[3 * nn + 1]);
         disp.array.set(&.{ 1, nn, 2 }, 0.5);
     }
-    const params: speckle3d.Speckle3DParams = .{ .perlin = .{
-        .cell_size = cell_size,
-        .threshold = 0,
-        .transition_width = 0.6,
-    } };
     const shader: riley.ShaderMonoInput = .{ .speckle3d = .{
         .params = params,
-        .bits = null,
-        .scaling = .none,
+        .bits = if (params == .disk) 8 else null,
+        .scaling = if (params == .disk) .{ .fixed = .{ 0.125, 2.125 } } else .none,
         .output_gain = 1.5,
         .output_offset = 0.25,
     } };
@@ -613,20 +627,28 @@ test "3D Perlin direct and identity pipe follow the same reference material unde
     const tol: F = if (F == f32) 2e-4 else 1e-10;
     const reference = direct.slice[0 .. side * side];
     const deformed = direct.slice[side * side ..];
-    // These pixel centres sample (±cell_size, ±cell_size, -4*cell_size).
-    // Perlin noise is zero at all lattice vertices, giving the midpoint after remapping.
-    for ([_]usize{ 12, 19 }) |rr| for ([_]usize{ 12, 19 }) |cc| {
-        try std.testing.expectApproxEqAbs(@as(F, 1), reference[rr * side + cc], tol);
-    };
-    const sampler = params.prepare();
-    var min_value: F = 1;
-    var max_value: F = 1;
+    if (params == .perlin) {
+        // These pixel centres are Perlin lattice vertices, where noise is zero.
+        for ([_]usize{ 12, 19 }) |rr| for ([_]usize{ 12, 19 }) |cc| {
+            try std.testing.expectApproxEqAbs(@as(F, 1), reference[rr * side + cc], tol);
+        };
+    }
+    const perlin = if (params == .perlin) params.prepare() else null;
+    const disk = if (params == .disk)
+        try speckledisk3d.Prepared.init(alloc, std.testing.allocator, params.disk, mesh.mesh_type, &mesh.coords, &mesh.connect)
+    else
+        null;
+    var min_value = std.math.inf(F);
+    var max_value = -std.math.inf(F);
     for (6..26) |rr| for (6..26) |cc| {
-        errdefer std.debug.print("3D Perlin reference pixel ({d}, {d})\n", .{ cc, rr });
+        errdefer std.debug.print("3D {s} reference pixel ({d}, {d})\n", .{ @tagName(params), cc, rr });
         // Analytic ray intersection with z = ref_z, independent of the renderer.
         const x = (@as(F, @floatFromInt(cc)) + 0.5 - side / 2) * pixel_size;
         const y = (side / 2 - @as(F, @floatFromInt(rr)) - 0.5) * pixel_size;
-        const expected = 1.5 * sampler.sample(.{ x, y, ref_z }) + 0.25;
+        const point: [3]F = .{ x, y, ref_z };
+        const sample = if (disk) |*sampler| sampler.sample(point) else perlin.?.sample(point);
+        const mapped = 1.5 * sample + 0.25;
+        const expected = if (params == .disk) (mapped - 0.125) * (255.0 / 2.0) else mapped;
         try std.testing.expectApproxEqAbs(expected, reference[rr * side + cc], tol);
         try std.testing.expectApproxEqAbs(expected, deformed[rr * side + cc + shift_pixels], tol);
         min_value = @min(min_value, expected);

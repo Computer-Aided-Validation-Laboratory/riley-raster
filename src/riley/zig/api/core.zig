@@ -79,6 +79,7 @@ pub const Speckle3DInput = @import("../shadertypes.zig").Speckle3DInput;
 pub const Speckle3DEvaluator = @import("../speckle3d.zig").Evaluator;
 pub const Speckle3DParams = @import("../speckle3d.zig").Speckle3DParams;
 pub const Perlin3DParams = @import("../speckle3d.zig").Perlin3DParams;
+pub const Disk3DParams = @import("../speckledisk3d.zig").Disk3DParams;
 pub const ShaderPipeInput = @import("../shadertypes.zig").ShaderPipeInput;
 pub const ShaderPipeStageInput = @import("../shadertypes.zig").ShaderPipeStageInput;
 pub const PipeSourceInput = @import("../shadertypes.zig").PipeSourceInput;

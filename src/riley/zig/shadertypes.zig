@@ -131,7 +131,7 @@ pub const SpeckleInput = struct {
 /// A procedural speckle shader sampled in the original mesh's world coordinates.
 pub const Speckle3DInput = struct {
     params: speckle3d.Speckle3DParams,
-    /// Oversized gradient tables fall back to cell hashing.
+    /// Perlin only. Oversized gradient tables fall back to cell hashing.
     evaluator: speckle3d.Evaluator = .gradient_lattice,
     output_gain: F = 1.0,
     output_offset: F = 0.0,

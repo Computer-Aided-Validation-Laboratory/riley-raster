@@ -11,22 +11,36 @@ const std = @import("std");
 const builtin = @import("builtin");
 const F = @import("buildconfig.zig").F;
 const speckleconfig = @import("speckleconfig.zig");
+const speckledisk3d = @import("speckledisk3d.zig");
 const speckleops = @import("speckleops.zig");
 
 pub const Evaluator = enum { cell_hash, gradient_lattice };
 
-pub const Sampler = union(Evaluator) {
+pub const Sampler = union(enum) {
     cell_hash: Prepared,
     gradient_lattice: GradientLattice,
+    disk: *const speckledisk3d.Prepared,
 
     pub fn sample(self: *const Sampler, coords: [3]F) F {
         return switch (self.*) {
+            .disk => |disk| disk.sample(coords),
             inline else => |*sampler| sampler.sample(coords),
         };
     }
 
     pub fn samplePacket(self: *const Sampler, comptime lanes: usize, coords: [3]@Vector(lanes, F), active: @Vector(lanes, bool)) @Vector(lanes, F) {
         return switch (self.*) {
+            .disk => |disk| blk: {
+                const mask: [lanes]bool = active;
+                const x: [lanes]F = coords[0];
+                const y: [lanes]F = coords[1];
+                const z: [lanes]F = coords[2];
+                var values: [lanes]F = @splat(0);
+                for (0..lanes) |lane| {
+                    if (mask[lane]) values[lane] = disk.sample(.{ x[lane], y[lane], z[lane] });
+                }
+                break :blk values;
+            },
             inline else => |*sampler| sampler.samplePacket(lanes, coords, active),
         };
     }
@@ -44,17 +58,22 @@ pub const Perlin3DParams = struct {
 
 pub const Speckle3DParams = union(enum) {
     perlin: Perlin3DParams,
+    disk: speckledisk3d.Disk3DParams,
 
     pub fn validate(self: Speckle3DParams) !void {
-        const params = self.perlin;
-        if (!std.math.isFinite(params.cell_size) or params.cell_size <= 0)
-            return error.InvalidSpeckleCellSize;
-        try speckleops.validatePerlinControls(params.threshold, params.transition_width);
-        try speckleops.validateColors(params.foreground, params.background);
-        try speckleops.validateColorContrast(params.foreground, params.background);
+        switch (self) {
+            .perlin => |params| {
+                if (!std.math.isFinite(params.cell_size) or params.cell_size <= 0)
+                    return error.InvalidSpeckleCellSize;
+                try speckleops.validatePerlinControls(params.threshold, params.transition_width);
+                try speckleops.validateColors(params.foreground, params.background);
+                try speckleops.validateColorContrast(params.foreground, params.background);
+            },
+            .disk => |params| try params.validate(),
+        }
     }
 
-    /// The caller validates parameters before preparing them.
+    /// Prepare validated Perlin parameters.
     pub fn prepare(self: Speckle3DParams) Prepared {
         const params = self.perlin;
         return .{
@@ -68,6 +87,7 @@ pub const Speckle3DParams = union(enum) {
     }
 };
 
+/// Validate the coordinate-resolution contract for Perlin sampling.
 pub fn validateReferenceRange(params: Speckle3DParams, max_abs_coord: f64) !void {
     const cell_size = params.perlin.cell_size;
     if (!std.math.isFinite(cell_size) or cell_size <= 0) return error.InvalidSpeckleCellSize;

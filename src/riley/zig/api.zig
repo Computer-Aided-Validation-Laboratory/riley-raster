@@ -62,6 +62,7 @@ pub const Speckle3DInput = core.Speckle3DInput;
 pub const Speckle3DEvaluator = core.Speckle3DEvaluator;
 pub const Speckle3DParams = core.Speckle3DParams;
 pub const Perlin3DParams = core.Perlin3DParams;
+pub const Disk3DParams = core.Disk3DParams;
 pub const ShaderPipeInput = core.ShaderPipeInput;
 pub const ShaderPipeStageInput = core.ShaderPipeStageInput;
 pub const PipeSourceInput = core.PipeSourceInput;

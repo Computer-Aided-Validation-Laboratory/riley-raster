@@ -13,6 +13,7 @@ const fieldtypes = @import("fieldtypes.zig");
 const std = @import("std");
 const shaderpipe = @import("shaderpipe.zig");
 const speckle3d = @import("speckle3d.zig");
+const speckledisk3d = @import("speckledisk3d.zig");
 const specklegeom = @import("specklegeom.zig");
 const speckleparams = @import("speckleparams.zig");
 const validatearrays = @import("validatearrays.zig");
@@ -581,25 +582,42 @@ fn createSpeckle3DStaticFromInput(
     mesh_input: *const meshtypes.MeshInput,
     bounds_cache: *?Speckle3DReferenceBounds,
 ) !shadertypes.Speckle3DPrepared {
-    const bounds = bounds_cache.* orelse blk: {
-        const bounds = try speckle3DReferenceBounds(mesh_input);
-        bounds_cache.* = bounds;
-        break :blk bounds;
+    const sampler: speckle3d.Sampler = switch (input.params) {
+        .perlin => blk: {
+            const bounds = bounds_cache.* orelse bounds: {
+                const bounds = try speckle3DReferenceBounds(mesh_input);
+                bounds_cache.* = bounds;
+                break :bounds bounds;
+            };
+            try speckle3d.validateReferenceRange(input.params, bounds.range_bound);
+            const prepared = input.params.prepare();
+            if (input.evaluator == .gradient_lattice and mesh_input.connect.getElemsNum() != 0) {
+                if (try speckle3d.GradientLattice.initWithScratch(
+                    outer_alloc,
+                    local_alloc,
+                    &prepared,
+                    bounds.lo,
+                    bounds.hi,
+                    speckle3d.GradientLattice.max_table_bytes,
+                )) |lattice| break :blk .{ .gradient_lattice = lattice };
+            }
+            break :blk .{ .cell_hash = prepared };
+        },
+        .disk => |params| blk: {
+            const disk = try outer_alloc.create(speckledisk3d.Prepared);
+            errdefer outer_alloc.destroy(disk);
+            disk.* = try speckledisk3d.Prepared.init(
+                outer_alloc,
+                local_alloc,
+                params,
+                mesh_input.mesh_type,
+                &mesh_input.coords,
+                &mesh_input.connect,
+            );
+            break :blk .{ .disk = disk };
+        },
     };
-    try speckle3d.validateReferenceRange(input.params, bounds.range_bound);
     const factors = speckleScaleFactors(input.scaling, input.bits);
-    const prepared = input.params.prepare();
-    var sampler: speckle3d.Sampler = .{ .cell_hash = prepared };
-    if (input.evaluator == .gradient_lattice and mesh_input.connect.getElemsNum() != 0) {
-        if (try speckle3d.GradientLattice.initWithScratch(
-            outer_alloc,
-            local_alloc,
-            &prepared,
-            bounds.lo,
-            bounds.hi,
-            speckle3d.GradientLattice.max_table_bytes,
-        )) |lattice| sampler = .{ .gradient_lattice = lattice };
-    }
     return .{
         .sampler = sampler,
         .output_gain = input.output_gain,

@@ -429,6 +429,16 @@ pub fn build(b: *std.Build) void {
     );
     gen_verif_step.dependOn(&gen_verif_python.step);
 
+    const disk_description = "Benchmark snapped 3D disk preparation and evaluation";
+    const disk_bench = b.step("bench-disk3d", disk_description);
+    const disk_run = addRunStep(b, target, optimize, strip, build_options_module, .{
+        .step_name = disk_bench.name,
+        .description = disk_description,
+        .source_path = "src/bench_disk3d.zig",
+        .forward_args = true,
+    });
+    disk_bench.dependOn(&disk_run.step);
+
     const benches = [_]RunEntry{
         .{
             .step_name = "bench-speckle-evaluators",
