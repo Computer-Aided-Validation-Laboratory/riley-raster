@@ -76,6 +76,7 @@ pub const Disk2DParams = @import("../speckleparams.zig").Disk2DParams;
 pub const Gaussian2DParams = @import("../speckleparams.zig").Gaussian2DParams;
 pub const Perlin2DParams = @import("../speckleparams.zig").Perlin2DParams;
 pub const Speckle3DInput = @import("../shadertypes.zig").Speckle3DInput;
+pub const Speckle3DEvaluator = @import("../speckle3d.zig").Evaluator;
 pub const Speckle3DParams = @import("../speckle3d.zig").Speckle3DParams;
 pub const Perlin3DParams = @import("../speckle3d.zig").Perlin3DParams;
 pub const ShaderPipeInput = @import("../shadertypes.zig").ShaderPipeInput;

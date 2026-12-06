@@ -822,51 +822,18 @@ pub inline fn evalSpeckleSIMD(
     return value * @as(VecSF, @splat(shader.scale_mul)) + @as(VecSF, @splat(shader.scale_add));
 }
 
-const speckle3d_packet_evaluator: ?speckle3d.PacketEvaluator = blk: {
-    const cpu = @import("builtin").cpu;
-    if (cpu.arch != .x86_64 or S * @bitSizeOf(F) != 512) break :blk null;
-    const hash_lanes = std.simd.suggestVectorLength(u64);
-    if (hash_lanes == 8 and cpu.hasAll(.x86, &.{ .avx512dq, .avx512vpopcntdq }))
-        break :blk .packet_popcount_lut;
-    if (hash_lanes == 4 and cpu.model == &std.Target.x86.cpu.x86_64_v3 and cpu.has(.x86, .avx2))
-        break :blk .packet_hits;
-    break :blk null;
-};
-
 pub fn evalSpeckle3DSIMD(
     coords_ref: [3]VecSF,
     active: VecSB,
     shader: *const shadertypes.Speckle3DPrepared,
 ) VecSF {
     @setFloatMode(.strict);
-    if (comptime speckle3d_packet_evaluator) |evaluator| {
-        const count = @popCount(@as(@Int(.unsigned, S), @bitCast(@intFromBool(active))));
-        // On v3 the hash spans multiple 256-bit vectors, so sparse masks favor scalar.
-        const use_packet = if (comptime evaluator == .packet_hits)
-            count >= (if (F == f64) 5 else 8)
-        else
-            F == f64 or count != 1;
-        if (use_packet) {
-            const sample = shader.sampler.samplePacketWith(evaluator, S, coords_ref, active);
-            const value = sample * @as(VecSF, @splat(shader.output_gain)) +
-                @as(VecSF, @splat(shader.output_offset));
-            const result = value * @as(VecSF, @splat(shader.scale_mul)) +
-                @as(VecSF, @splat(shader.scale_add));
-            return @select(F, active, result, @as(VecSF, @splat(0)));
-        }
-    }
-
-    const mask: [S]bool = active;
-    const x: [S]F = coords_ref[0];
-    const y: [S]F = coords_ref[1];
-    const z: [S]F = coords_ref[2];
-    var values: [S]F = @splat(0);
-    for (0..S) |lane| {
-        if (mask[lane]) {
-            values[lane] = shaderfill_scalar.evalSpeckle3D(.{ x[lane], y[lane], z[lane] }, shader);
-        }
-    }
-    return values;
+    const sample = shader.sampler.samplePacket(S, coords_ref, active);
+    const value = sample * @as(VecSF, @splat(shader.output_gain)) +
+        @as(VecSF, @splat(shader.output_offset));
+    const result = value * @as(VecSF, @splat(shader.scale_mul)) +
+        @as(VecSF, @splat(shader.scale_add));
+    return @select(F, active, result, @as(VecSF, @splat(0)));
 }
 
 // --------------------------------------------------------------------------------------
@@ -886,7 +853,7 @@ test "3D Perlin SIMD shader matches scalar output bits across masks" {
             .background = 0.17,
         } };
         const shader: shadertypes.Speckle3DPrepared = .{
-            .sampler = params.prepare(),
+            .sampler = .{ .cell_hash = params.prepare() },
             .output_gain = -0.821,
             .output_offset = 0.314,
             .scale_mul = 6.7,

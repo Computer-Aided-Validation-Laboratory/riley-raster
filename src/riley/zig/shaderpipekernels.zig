@@ -883,7 +883,7 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
     const groups = [_]rendergroups.RenderGroup{.{ .io = std.testing.io, .workers = 1 }};
     _ = try validateinput.checkRenderInps(&groups, &.{camera_input}, &.{mesh}, config, null, false, null);
     try validatearrays.checkRenderArrs(&.{mesh});
-    const mesh_static = try meshpipeline.createMeshStaticFromInput(alloc, &mesh, .initOne(.mono));
+    const mesh_static = try meshpipeline.createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, .initOne(.mono));
     const camera = try cameraprojops.CameraPrepared.init(alloc, camera_input);
     var exec = parachunkexec.ParaChunkExecutor.init(std.testing.io, 1);
     var timing: report.GeomTimes = .{};

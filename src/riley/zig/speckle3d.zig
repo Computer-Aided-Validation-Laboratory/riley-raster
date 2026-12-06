@@ -6,11 +6,31 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-//! Allocation-free procedural speckles in reference-mesh XYZ.
+//! Procedural speckles in reference-mesh XYZ, with optional mesh-static gradient storage.
 const std = @import("std");
+const builtin = @import("builtin");
 const F = @import("buildconfig.zig").F;
 const speckleconfig = @import("speckleconfig.zig");
 const speckleops = @import("speckleops.zig");
+
+pub const Evaluator = enum { cell_hash, gradient_lattice };
+
+pub const Sampler = union(Evaluator) {
+    cell_hash: Prepared,
+    gradient_lattice: GradientLattice,
+
+    pub fn sample(self: *const Sampler, coords: [3]F) F {
+        return switch (self.*) {
+            inline else => |*sampler| sampler.sample(coords),
+        };
+    }
+
+    pub fn samplePacket(self: *const Sampler, comptime lanes: usize, coords: [3]@Vector(lanes, F), active: @Vector(lanes, bool)) @Vector(lanes, F) {
+        return switch (self.*) {
+            inline else => |*sampler| sampler.samplePacket(lanes, coords, active),
+        };
+    }
+};
 
 pub const Perlin3DParams = struct {
     /// Lattice spacing in reference-mesh units. Must resolve at the mesh's distance from the origin.
@@ -58,17 +78,16 @@ pub fn validateReferenceRange(params: Speckle3DParams, max_abs_coord: f64) !void
         return error.Speckle3DCoordinateRange;
 }
 
-pub const Evaluator = enum {
-    baseline,
-    vector_corners,
-    vector_mod3,
-};
+const PacketBackend = enum { avx2, avx512 };
 
-pub const PacketEvaluator = enum {
-    packet_hits,
-    packet_popcount,
-    packet_popcount_lut,
-};
+fn packetBackend(comptime lanes: usize) ?PacketBackend {
+    const cpu = builtin.cpu;
+    if (cpu.arch != .x86_64 or lanes * @bitSizeOf(F) != 512) return null;
+    const hash_lanes = std.simd.suggestVectorLength(u64);
+    if (hash_lanes == 8 and cpu.hasAll(.x86, &.{ .avx512dq, .avx512vpopcntdq })) return .avx512;
+    if (hash_lanes == 4 and cpu.model == &std.Target.x86.cpu.x86_64_v3 and cpu.has(.x86, .avx2)) return .avx2;
+    return null;
+}
 
 pub const Prepared = struct {
     cell_size: F,
@@ -113,53 +132,36 @@ pub const Prepared = struct {
         return self.background + coverage * self.color_delta;
     }
 
-    pub fn sampleWith(self: *const Prepared, comptime evaluator: Evaluator, coords: [3]F) F {
-        if (evaluator == .baseline) return self.sample(coords);
-
-        // Keep the original evaluator independent as the campaign oracle.
-        @setFloatMode(.strict);
-        const x = splitAxis(coords[0], self.cell_size, 0x9e3779b185ebca87);
-        const y = splitAxis(coords[1], self.cell_size, 0xc2b2ae3d27d4eb4f);
-        const z = splitAxis(coords[2], self.cell_size, 0x165667b19e3779f9);
-        const seed: u64 = self.seed;
-        const dx = x.frac - 1;
-        const dy = y.frac - 1;
-        const dz = z.frac - 1;
-        const fx = fade(x.frac);
-        const fy = fade(y.frac);
-        const fz = fade(z.frac);
-
-        const n000, const n100, const n010, const n110, const n001, const n101, const n011, const n111 =
-            vectorCornerDots(evaluator == .vector_mod3, seed, x, y, z, dx, dy, dz);
-        const nz0 = lerp(lerp(n000, n100, fx), lerp(n010, n110, fx), fy);
-        const nz1 = lerp(lerp(n001, n101, fx), lerp(n011, n111, fx), fy);
-        const noise = lerp(nz0, nz1, fz) * @sqrt(@as(F, 0.5));
-
-        const coverage: F = if (self.transition_width == 0)
-            @floatFromInt(@intFromBool(noise >= self.threshold))
-        else blk: {
-            const t = @min(1, @max(0, (noise - self.threshold) / self.transition_width + 0.5));
-            break :blk t * t * (3 - 2 * t);
-        };
-        return self.background + coverage * self.color_delta;
-    }
-
     /// Active coordinates follow the same range contract as `sample`. Inactive results are +0.
-    pub fn samplePacketWith(
+    pub fn samplePacket(
         self: *const Prepared,
-        comptime evaluator: PacketEvaluator,
         comptime lanes: usize,
         coords: [3]@Vector(lanes, F),
         active: @Vector(lanes, bool),
     ) @Vector(lanes, F) {
-        switch (evaluator) {
-            .packet_hits, .packet_popcount, .packet_popcount_lut => return self.packetHits(evaluator, lanes, coords, active),
+        if (comptime packetBackend(lanes)) |backend| {
+            const count = @popCount(@as(@Int(.unsigned, lanes), @bitCast(@intFromBool(active))));
+            // On v3 the hash spans multiple 256-bit vectors, so sparse masks favor scalar.
+            const use_packet = if (backend == .avx2)
+                count >= (if (F == f64) 5 else 8)
+            else
+                F == f64 or count != 1;
+            if (use_packet) return self.sampleHashPacket(backend, lanes, coords, active);
         }
+        const mask: [lanes]bool = active;
+        const x: [lanes]F = coords[0];
+        const y: [lanes]F = coords[1];
+        const z: [lanes]F = coords[2];
+        var values: [lanes]F = @splat(0);
+        for (0..lanes) |lane| {
+            if (mask[lane]) values[lane] = self.sample(.{ x[lane], y[lane], z[lane] });
+        }
+        return values;
     }
 
-    fn packetHits(
+    fn sampleHashPacket(
         self: *const Prepared,
-        comptime evaluator: PacketEvaluator,
+        comptime backend: PacketBackend,
         comptime lanes: usize,
         coords: [3]@Vector(lanes, F),
         active: @Vector(lanes, bool),
@@ -180,49 +182,29 @@ pub const Prepared = struct {
         const fx = fadePacket(lanes, x.frac);
         const fy = fadePacket(lanes, y.frac);
         const fz = fadePacket(lanes, z.frac);
-        const n000 = packetDot(evaluator, lanes, seed ^ x.lo ^ y.lo ^ z.lo, x.frac, y.frac, z.frac);
-        const n100 = packetDot(evaluator, lanes, seed ^ x.hi ^ y.lo ^ z.lo, dx, y.frac, z.frac);
-        const n010 = packetDot(evaluator, lanes, seed ^ x.lo ^ y.hi ^ z.lo, x.frac, dy, z.frac);
-        const n110 = packetDot(evaluator, lanes, seed ^ x.hi ^ y.hi ^ z.lo, dx, dy, z.frac);
-        const n001 = packetDot(evaluator, lanes, seed ^ x.lo ^ y.lo ^ z.hi, x.frac, y.frac, dz);
-        const n101 = packetDot(evaluator, lanes, seed ^ x.hi ^ y.lo ^ z.hi, dx, y.frac, dz);
-        const n011 = packetDot(evaluator, lanes, seed ^ x.lo ^ y.hi ^ z.hi, x.frac, dy, dz);
-        const n111 = packetDot(evaluator, lanes, seed ^ x.hi ^ y.hi ^ z.hi, dx, dy, dz);
-        const nz0 = lerpPacket(lanes, lerpPacket(lanes, n000, n100, fx), lerpPacket(lanes, n010, n110, fx), fy);
-        const nz1 = lerpPacket(lanes, lerpPacket(lanes, n001, n101, fx), lerpPacket(lanes, n011, n111, fx), fy);
-        const noise = lerpPacket(lanes, nz0, nz1, fz) * @as(V, @splat(@sqrt(@as(F, 0.5))));
-        const threshold: V = @splat(self.threshold);
-        const coverage: V = if (self.transition_width == 0)
-            @select(F, noise >= threshold, one, zero)
-        else blk: {
-            const width: V = @splat(self.transition_width);
-            const t = @min(one, @max(zero, (noise - threshold) / width + @as(V, @splat(0.5))));
-            break :blk t * t * (@as(V, @splat(3)) - @as(V, @splat(2)) * t);
-        };
-        const values = @as(V, @splat(self.background)) + coverage * @as(V, @splat(self.color_delta));
-        return @select(F, active, values, zero);
+        const n000 = packetDot(backend, lanes, seed ^ x.lo ^ y.lo ^ z.lo, x.frac, y.frac, z.frac);
+        const n100 = packetDot(backend, lanes, seed ^ x.hi ^ y.lo ^ z.lo, dx, y.frac, z.frac);
+        const n010 = packetDot(backend, lanes, seed ^ x.lo ^ y.hi ^ z.lo, x.frac, dy, z.frac);
+        const n110 = packetDot(backend, lanes, seed ^ x.hi ^ y.hi ^ z.lo, dx, dy, z.frac);
+        const n001 = packetDot(backend, lanes, seed ^ x.lo ^ y.lo ^ z.hi, x.frac, y.frac, dz);
+        const n101 = packetDot(backend, lanes, seed ^ x.hi ^ y.lo ^ z.hi, dx, y.frac, dz);
+        const n011 = packetDot(backend, lanes, seed ^ x.lo ^ y.hi ^ z.hi, x.frac, dy, dz);
+        const n111 = packetDot(backend, lanes, seed ^ x.hi ^ y.hi ^ z.hi, dx, dy, dz);
+        return finishPacket(self, lanes, .{ fx, fy, fz }, .{ n000, n100, n010, n110, n001, n101, n011, n111 }, active);
     }
 };
 
+// Mesh-static gradient storage, shared across frames and cameras.
 pub const GradientLattice = struct {
     prepared: Prepared,
     min_cell: [3]f64,
     max_cell: [3]f64,
-    stride_y: u32,
-    stride_z: u32,
-    storage: Storage,
+    stride_y: usize,
+    stride_z: usize,
+    storage: []const Entry,
 
-    pub const Layout = enum {
-        lattice_u8,
-        lattice_broadcast,
-        lattice_record_masks,
-        lattice_record_fma_index,
-    };
-
-    fn isRecords(layout: Layout) bool {
-        return layout == .lattice_record_masks or layout == .lattice_record_fma_index;
-    }
-    const Storage = union(enum) { vertices: []const u8, records: []const u32 };
+    const Entry = if (F == f32) u32 else u8;
+    pub const max_table_bytes: usize = @min(8 * 1024 * 1024 * 1024, std.math.maxInt(isize));
 
     /// Bounds are inclusive reference XYZ, previously validated for `prepared`.
     /// A lattice larger than the byte budget is declined without allocating.
@@ -231,24 +213,25 @@ pub const GradientLattice = struct {
         prepared: *const Prepared,
         min_coords: [3]F,
         max_coords: [3]F,
-        max_bytes: u32,
+        max_bytes: usize,
     ) !?GradientLattice {
-        return initWith(alloc, .lattice_u8, prepared, min_coords, max_coords, max_bytes);
+        return initWithScratch(alloc, alloc, prepared, min_coords, max_coords, max_bytes);
     }
 
-    pub fn initWith(
-        alloc: std.mem.Allocator,
-        layout: Layout,
+    pub fn initWithScratch(
+        outer_alloc: std.mem.Allocator,
+        local_alloc: std.mem.Allocator,
         prepared: *const Prepared,
         min_coords: [3]F,
         max_coords: [3]F,
-        max_bytes: u32,
+        max_bytes: usize,
     ) !?GradientLattice {
         @setFloatMode(.strict);
+        const budget = @min(max_bytes, max_table_bytes);
         var min_cell: [3]f64 = undefined;
         var max_cell: [3]f64 = undefined;
-        var dims: [3]u32 = undefined;
-        var count: u32 = 1;
+        var dims: [3]usize = undefined;
+        var count: usize = 1;
         for (0..3) |axis| {
             min_cell[axis] = @floor(@as(f64, min_coords[axis]) / @as(f64, prepared.cell_size));
             max_cell[axis] = @floor(@as(f64, max_coords[axis]) / @as(f64, prepared.cell_size));
@@ -256,14 +239,16 @@ pub const GradientLattice = struct {
             // Include the upper corner of the last cell.
             const span = max_cell[axis] - min_cell[axis];
             const dim = span + 2;
-            if (dim > @as(f64, @floatFromInt(max_bytes / count))) return null;
+            if (dim > @as(f64, @floatFromInt(budget / count))) return null;
             dims[axis] = @intFromFloat(dim);
             count *= dims[axis];
         }
         const cell_count = (dims[0] - 1) * (dims[1] - 1) * (dims[2] - 1);
-        if (isRecords(layout) and cell_count > (max_bytes - count) / @sizeOf(u32)) return null;
-        const ids = try alloc.alloc(u8, count);
-        errdefer alloc.free(ids);
+        if (F == f32 and (cell_count - 1 > std.math.maxInt(u32) or
+            cell_count > (budget - count) / @sizeOf(u32))) return null;
+        const id_alloc = if (F == f32) local_alloc else outer_alloc;
+        const ids = try id_alloc.alloc(u8, count);
+        errdefer id_alloc.free(ids);
         for (0..dims[2]) |zz| {
             const z = latticeKey(min_cell[2] + @as(f64, @floatFromInt(zz))) *% 0x165667b19e3779f9;
             for (0..dims[1]) |yy| {
@@ -272,9 +257,7 @@ pub const GradientLattice = struct {
                 for (row, 0..) |*id, xx| {
                     const x = latticeKey(min_cell[0] + @as(f64, @floatFromInt(xx))) *% 0x9e3779b185ebca87;
                     const key = @as(u64, prepared.seed) ^ x ^ y ^ z;
-                    var bits = (key ^ (key >> 30)) *% 0xbf58476d1ce4e5b9;
-                    bits = (bits ^ (bits >> 27)) *% 0x94d049bb133111eb;
-                    id.* = @intCast((bits ^ (bits >> 31)) % 12);
+                    id.* = gradientId(key);
                 }
             }
         }
@@ -284,11 +267,11 @@ pub const GradientLattice = struct {
             .max_cell = max_cell,
             .stride_y = dims[0],
             .stride_z = dims[0] * dims[1],
-            .storage = .{ .vertices = ids },
+            .storage = undefined,
         };
-        if (isRecords(layout)) {
-            const records = try alloc.alloc(u32, cell_count);
-            defer alloc.free(ids);
+        if (F == f32) {
+            const records = try outer_alloc.alloc(u32, cell_count);
+            defer local_alloc.free(ids);
             const sy = lattice.stride_y;
             const sz = lattice.stride_z;
             var cell: usize = 0;
@@ -313,56 +296,34 @@ pub const GradientLattice = struct {
             }
             lattice.stride_y = dims[0] - 1;
             lattice.stride_z = (dims[0] - 1) * (dims[1] - 1);
-            lattice.storage = .{ .records = records };
+            lattice.storage = records;
+        } else {
+            lattice.storage = ids;
         }
         return lattice;
     }
 
     pub fn deinit(self: *GradientLattice, alloc: std.mem.Allocator) void {
-        switch (self.storage) {
-            inline else => |data| alloc.free(data),
-        }
+        alloc.free(self.storage);
         self.* = undefined;
     }
 
     pub fn byteSize(self: *const GradientLattice) usize {
-        return switch (self.storage) {
-            inline else => |data| std.mem.sliceAsBytes(data).len,
-        };
+        return std.mem.sliceAsBytes(self.storage).len;
     }
 
-    /// Sample with the prepared storage format; either byte layout may use the same vertex table.
+    pub fn sample(self: *const GradientLattice, coords: [3]F) F {
+        return self.samplePacket(1, .{ .{coords[0]}, .{coords[1]}, .{coords[2]} }, .{true})[0];
+    }
+
+    /// Any active lane outside the prepared cells sends the whole packet to cell hashing.
     pub fn samplePacket(
         self: *const GradientLattice,
-        comptime layout: Layout,
         comptime lanes: usize,
-        coords: [3]@Vector(lanes, F),
-        active: @Vector(lanes, bool),
-    ) @Vector(lanes, F) {
-        return self.samplePacketImpl(layout, lanes, true, coords, active);
-    }
-
-    /// Every active lane must be within the inclusive reference bounds used at preparation.
-    pub fn samplePacketContained(
-        self: *const GradientLattice,
-        comptime layout: Layout,
-        comptime lanes: usize,
-        coords: [3]@Vector(lanes, F),
-        active: @Vector(lanes, bool),
-    ) @Vector(lanes, F) {
-        return self.samplePacketImpl(layout, lanes, false, coords, active);
-    }
-
-    fn samplePacketImpl(
-        self: *const GradientLattice,
-        comptime layout: Layout,
-        comptime lanes: usize,
-        comptime check_bounds: bool,
         coords: [3]@Vector(lanes, F),
         active: @Vector(lanes, bool),
     ) @Vector(lanes, F) {
         @setFloatMode(.strict);
-        std.debug.assert((self.storage == .records) == (isRecords(layout)));
         const V = @Vector(lanes, F);
         const D = @Vector(lanes, f64);
         const Offsets = @Vector(lanes, u32);
@@ -382,27 +343,8 @@ pub const GradientLattice = struct {
             inside &= (cell >= origin) & (cell <= @as(D, @splat(self.max_cell[axis])));
             fractions[axis] = @floatCast(scaled - cell);
         }
-        if (check_bounds) {
-            if (!@reduce(.And, inside | !active))
-                return self.prepared.samplePacketWith(.packet_popcount_lut, lanes, coords, active);
-        } else {
-            std.debug.assert(@reduce(.And, inside | !active));
-        }
-        const offset: Offsets = if (layout == .lattice_record_fma_index) blk: {
-            // The table budget keeps every active index below 2^32. All terms are
-            // nonnegative integers, so f64 multiply-adds compute the exact index.
-            const sy: D = @splat(@floatFromInt(self.stride_y));
-            const sz: D = @splat(@floatFromInt(self.stride_z));
-            const index = @mulAdd(D, relative[2], sz, @mulAdd(D, relative[1], sy, relative[0]));
-            break :blk @intFromFloat(@select(f64, active, index, @as(D, @splat(0))));
-        } else blk: {
-            var offsets: [3]Offsets = undefined;
-            inline for (0..3) |axis| {
-                offsets[axis] = @intFromFloat(@select(f64, active, relative[axis], @as(D, @splat(0))));
-            }
-            break :blk offsets[0] + offsets[1] * @as(Offsets, @splat(self.stride_y)) +
-                offsets[2] * @as(Offsets, @splat(self.stride_z));
-        };
+        if (!@reduce(.And, inside | !active))
+            return self.prepared.samplePacket(lanes, coords, active);
         const x, const y, const z = fractions;
         const dx = x - one;
         const dy = y - one;
@@ -410,8 +352,10 @@ pub const GradientLattice = struct {
         const fx = fadePacket(lanes, x);
         const fy = fadePacket(lanes, y);
         const fz = fadePacket(lanes, z);
-        const n000, const n100, const n010, const n110, const n001, const n101, const n011, const n111 = if (comptime isRecords(layout)) blk: {
-            const words = loadLatticeRecords(lanes, self.storage.records, offset);
+        const n000, const n100, const n010, const n110, const n001, const n101, const n011, const n111 = if (F == f32) blk: {
+            // Exact integer arithmetic in f64; preparation limits the record index to u32.
+            const offset: Offsets = @intFromFloat(self.exactIndices(lanes, relative, active));
+            const words = loadLatticeRecords(lanes, self.storage, offset);
             break :blk [8]V{
                 recordDot(lanes, 0, words, x, y, z),
                 recordDot(lanes, 1, words, dx, y, z),
@@ -423,27 +367,18 @@ pub const GradientLattice = struct {
                 recordDot(lanes, 7, words, dx, dy, dz),
             };
         } else blk: {
-            const id00, const id10, const id01, const id11 = id_block: {
-                if (layout != .lattice_u8) {
-                    const first = offset[0];
-                    const last = offset[lanes - 1];
-                    const use_first = offset == @as(Offsets, @splat(first));
-                    const use_last = offset == @as(Offsets, @splat(last));
-                    if (@reduce(.And, use_first | use_last)) {
-                        break :id_block [4][2]@Vector(lanes, u64){
-                            self.loadSharedPair(lanes, first, last, use_first, 0),
-                            self.loadSharedPair(lanes, first, last, use_first, self.stride_y),
-                            self.loadSharedPair(lanes, first, last, use_first, self.stride_z),
-                            self.loadSharedPair(lanes, first, last, use_first, self.stride_y + self.stride_z),
-                        };
-                    }
+            const id00, const id10, const id01, const id11 = ids: {
+                if (self.storage.len - 1 > std.math.maxInt(u32)) {
+                    const wide: @Vector(lanes, usize) = @intFromFloat(self.exactIndices(lanes, relative, active));
+                    break :ids self.loadIds(usize, lanes, wide);
                 }
-                break :id_block [4][2]@Vector(lanes, u64){
-                    self.loadPair(lanes, offset, 0),
-                    self.loadPair(lanes, offset, self.stride_y),
-                    self.loadPair(lanes, offset, self.stride_z),
-                    self.loadPair(lanes, offset, self.stride_y + self.stride_z),
-                };
+                var offsets: [3]Offsets = undefined;
+                inline for (0..3) |axis| {
+                    offsets[axis] = @intFromFloat(@select(f64, active, relative[axis], @as(D, @splat(0))));
+                }
+                const sy: Offsets = @splat(@intCast(self.stride_y));
+                const sz: Offsets = @splat(@intCast(self.stride_z));
+                break :ids self.loadIds(u32, lanes, offsets[0] + offsets[1] * sy + offsets[2] * sz);
             };
             const n000 = decodeDots(lanes, id00[0], x, y, z);
             const n100 = decodeDots(lanes, id00[1], dx, y, z);
@@ -455,33 +390,50 @@ pub const GradientLattice = struct {
             const n111 = decodeDots(lanes, id11[1], dx, dy, dz);
             break :blk [8]V{ n000, n100, n010, n110, n001, n101, n011, n111 };
         };
-        const nz0 = lerpPacket(lanes, lerpPacket(lanes, n000, n100, fx), lerpPacket(lanes, n010, n110, fx), fy);
-        const nz1 = lerpPacket(lanes, lerpPacket(lanes, n001, n101, fx), lerpPacket(lanes, n011, n111, fx), fy);
-        const noise = lerpPacket(lanes, nz0, nz1, fz) * @as(V, @splat(@sqrt(@as(F, 0.5))));
-        const threshold: V = @splat(self.prepared.threshold);
-        const coverage: V = if (self.prepared.transition_width == 0)
-            @select(F, noise >= threshold, one, zero)
-        else blk: {
-            const width: V = @splat(self.prepared.transition_width);
-            const t = @min(one, @max(zero, (noise - threshold) / width + @as(V, @splat(0.5))));
-            break :blk t * t * (@as(V, @splat(3)) - @as(V, @splat(2)) * t);
-        };
-        const values = @as(V, @splat(self.prepared.background)) + coverage * @as(V, @splat(self.prepared.color_delta));
-        return @select(F, active, values, zero);
+        return finishPacket(&self.prepared, lanes, .{ fx, fy, fz }, .{ n000, n100, n010, n110, n001, n101, n011, n111 }, active);
     }
 
-    fn loadSharedPair(self: *const GradientLattice, comptime lanes: usize, first: u32, last: u32, use_first: @Vector(lanes, bool), row: u32) [2]@Vector(lanes, u64) {
+    fn exactIndices(self: *const GradientLattice, comptime lanes: usize, relative: [3]@Vector(lanes, f64), active: @Vector(lanes, bool)) @Vector(lanes, f64) {
+        const D = @Vector(lanes, f64);
+        const sy: D = @splat(@floatFromInt(self.stride_y));
+        const sz: D = @splat(@floatFromInt(self.stride_z));
+        const index = @mulAdd(D, relative[2], sz, @mulAdd(D, relative[1], sy, relative[0]));
+        return @select(f64, active, index, @as(D, @splat(0)));
+    }
+
+    fn loadIds(self: *const GradientLattice, comptime Index: type, comptime lanes: usize, offsets: @Vector(lanes, Index)) [4][2]@Vector(lanes, u64) {
+        const first = offsets[0];
+        const last = offsets[lanes - 1];
+        const use_first = offsets == @as(@Vector(lanes, Index), @splat(first));
+        const use_last = offsets == @as(@Vector(lanes, Index), @splat(last));
+        const sy: Index = @intCast(self.stride_y);
+        const sz: Index = @intCast(self.stride_z);
+        if (@reduce(.And, use_first | use_last)) return .{
+            self.loadSharedPair(lanes, first, last, use_first, 0),
+            self.loadSharedPair(lanes, first, last, use_first, sy),
+            self.loadSharedPair(lanes, first, last, use_first, sz),
+            self.loadSharedPair(lanes, first, last, use_first, sy + sz),
+        };
+        return .{
+            self.loadPair(Index, lanes, offsets, 0),
+            self.loadPair(Index, lanes, offsets, sy),
+            self.loadPair(Index, lanes, offsets, sz),
+            self.loadPair(Index, lanes, offsets, sy + sz),
+        };
+    }
+
+    fn loadSharedPair(self: *const GradientLattice, comptime lanes: usize, first: usize, last: usize, use_first: @Vector(lanes, bool), row: usize) [2]@Vector(lanes, u64) {
         const Pair = @Vector(lanes, u16);
-        const a: Pair = @splat(std.mem.readInt(u16, self.storage.vertices[(first + row)..][0..2], .little));
-        const b: Pair = @splat(std.mem.readInt(u16, self.storage.vertices[(last + row)..][0..2], .little));
+        const a: Pair = @splat(std.mem.readInt(u16, self.storage[(first + row)..][0..2], .little));
+        const b: Pair = @splat(std.mem.readInt(u16, self.storage[(last + row)..][0..2], .little));
         return unpackPairs(lanes, @select(u16, use_first, a, b));
     }
 
-    fn loadPair(self: *const GradientLattice, comptime lanes: usize, offsets: [lanes]u32, row: u32) [2]@Vector(lanes, u64) {
+    fn loadPair(self: *const GradientLattice, comptime Index: type, comptime lanes: usize, offsets: [lanes]Index, row: Index) [2]@Vector(lanes, u64) {
         var pairs: [lanes]u16 = undefined;
         inline for (0..lanes) |lane| {
             const offset = offsets[lane] + row;
-            pairs[lane] = std.mem.readInt(u16, self.storage.vertices[offset..][0..2], .little);
+            pairs[lane] = std.mem.readInt(u16, self.storage[offset..][0..2], .little);
         }
         return unpackPairs(lanes, pairs);
     }
@@ -540,11 +492,15 @@ fn latticeKey(cell: f64) u64 {
     return std.math.rotl(u64, bits, 1);
 }
 
-fn gradientDot(key: u64, x: F, y: F, z: F) F {
+fn gradientId(key: u64) u8 {
     // SplitMix64 finalizer; choose among the twelve signed cube-edge directions.
     var bits = (key ^ (key >> 30)) *% 0xbf58476d1ce4e5b9;
     bits = (bits ^ (bits >> 27)) *% 0x94d049bb133111eb;
-    const id = (bits ^ (bits >> 31)) % 12;
+    return @intCast((bits ^ (bits >> 31)) % 12);
+}
+
+fn gradientDot(key: u64, x: F, y: F, z: F) F {
+    const id = gradientId(key);
     const u = if (id < 8) x else y;
     const v = if (id < 4) y else z;
     return (if (id & 1 == 0) u else -u) + (if (id & 2 == 0) v else -v);
@@ -552,25 +508,6 @@ fn gradientDot(key: u64, x: F, y: F, z: F) F {
 
 const FloatBits = @Int(.unsigned, @bitSizeOf(F));
 const float_sign_shift = @bitSizeOf(F) - 1;
-
-fn vectorCornerDots(comptime use_mod3: bool, seed: u64, x: Axis, y: Axis, z: Axis, dx: F, dy: F, dz: F) [8]F {
-    @setFloatMode(.strict);
-    const Keys = @Vector(8, u64);
-    const Floats = @Vector(8, F);
-
-    // Lane index is x_bit + 2*y_bit + 4*z_bit, matching the scalar lerp tree.
-    const x_keys: Keys = .{ x.lo, x.hi, x.lo, x.hi, x.lo, x.hi, x.lo, x.hi };
-    const y_keys: Keys = .{ y.lo, y.lo, y.hi, y.hi, y.lo, y.lo, y.hi, y.hi };
-    const z_keys: Keys = .{ z.lo, z.lo, z.lo, z.lo, z.hi, z.hi, z.hi, z.hi };
-    const keys = @as(Keys, @splat(seed)) ^ x_keys ^ y_keys ^ z_keys;
-    const hashes = finalizePacketHash(8, keys);
-    const ids = if (use_mod3) mod12(8, hashes) else hashes % @as(Keys, @splat(12));
-
-    const xs: Floats = .{ x.frac, dx, x.frac, dx, x.frac, dx, x.frac, dx };
-    const ys: Floats = .{ y.frac, y.frac, dy, dy, y.frac, y.frac, dy, dy };
-    const zs: Floats = .{ z.frac, z.frac, z.frac, z.frac, dz, dz, dz, dz };
-    return decodeDots(8, ids, xs, ys, zs);
-}
 
 fn PacketAxis(comptime lanes: usize) type {
     return struct { frac: @Vector(lanes, F), lo: @Vector(lanes, u64), hi: @Vector(lanes, u64) };
@@ -596,9 +533,9 @@ fn packetLatticeKeys(comptime lanes: usize, cells: @Vector(lanes, f64), prime: u
     return rotated *% @as(Keys, @splat(prime));
 }
 
-fn packetDot(comptime evaluator: PacketEvaluator, comptime lanes: usize, keys: @Vector(lanes, u64), x: @Vector(lanes, F), y: @Vector(lanes, F), z: @Vector(lanes, F)) @Vector(lanes, F) {
+fn packetDot(comptime backend: PacketBackend, comptime lanes: usize, keys: @Vector(lanes, u64), x: @Vector(lanes, F), y: @Vector(lanes, F), z: @Vector(lanes, F)) @Vector(lanes, F) {
     const hashes = finalizePacketHash(lanes, keys);
-    if (evaluator == .packet_popcount_lut) {
+    if (backend == .avx512) {
         const Keys = @Vector(lanes, u64);
         const V = @Vector(lanes, F);
         const Bits = @Vector(lanes, FloatBits);
@@ -616,8 +553,7 @@ fn packetDot(comptime evaluator: PacketEvaluator, comptime lanes: usize, keys: @
         const v_bits = @as(Bits, @bitCast(v)) ^ (v_signs << @splat(float_sign_shift));
         return @as(V, @bitCast(u_bits)) + @as(V, @bitCast(v_bits));
     }
-    const ids = if (evaluator == .packet_popcount) mod12Popcount(lanes, hashes) else mod12(lanes, hashes);
-    return decodeDots(lanes, ids, x, y, z);
+    return decodeDots(lanes, mod12(lanes, hashes), x, y, z);
 }
 
 fn finalizePacketHash(comptime lanes: usize, keys: @Vector(lanes, u64)) @Vector(lanes, u64) {
@@ -638,6 +574,34 @@ fn decodeDots(comptime lanes: usize, ids: @Vector(lanes, u64), x: @Vector(lanes,
     const u_bits = @as(Bits, @bitCast(u)) ^ (u_signs << @splat(float_sign_shift));
     const v_bits = @as(Bits, @bitCast(v)) ^ (v_signs << @splat(float_sign_shift));
     return @as(Floats, @bitCast(u_bits)) + @as(Floats, @bitCast(v_bits));
+}
+
+inline fn finishPacket(
+    self: *const Prepared,
+    comptime lanes: usize,
+    fades: [3]@Vector(lanes, F),
+    dots: [8]@Vector(lanes, F),
+    active: @Vector(lanes, bool),
+) @Vector(lanes, F) {
+    @setFloatMode(.strict);
+    const V = @Vector(lanes, F);
+    const zero: V = @splat(0);
+    const one: V = @splat(1);
+    const fx, const fy, const fz = fades;
+    const n000, const n100, const n010, const n110, const n001, const n101, const n011, const n111 = dots;
+    const nz0 = lerpPacket(lanes, lerpPacket(lanes, n000, n100, fx), lerpPacket(lanes, n010, n110, fx), fy);
+    const nz1 = lerpPacket(lanes, lerpPacket(lanes, n001, n101, fx), lerpPacket(lanes, n011, n111, fx), fy);
+    const noise = lerpPacket(lanes, nz0, nz1, fz) * @as(V, @splat(@sqrt(@as(F, 0.5))));
+    const threshold: V = @splat(self.threshold);
+    const coverage: V = if (self.transition_width == 0)
+        @select(F, noise >= threshold, one, zero)
+    else blk: {
+        const width: V = @splat(self.transition_width);
+        const t = @min(one, @max(zero, (noise - threshold) / width + @as(V, @splat(0.5))));
+        break :blk t * t * (@as(V, @splat(3)) - @as(V, @splat(2)) * t);
+    };
+    const values = @as(V, @splat(self.background)) + coverage * @as(V, @splat(self.color_delta));
+    return @select(F, active, values, zero);
 }
 
 fn fadePacket(comptime lanes: usize, t: @Vector(lanes, F)) @Vector(lanes, F) {
@@ -666,17 +630,6 @@ fn countMask(comptime group: u32) u64 {
         mask |= @as(u64, 1) << count;
     };
     return mask;
-}
-
-fn mod12Popcount(comptime lanes: usize, hashes: @Vector(lanes, u64)) @Vector(lanes, u64) {
-    const Keys = @Vector(lanes, u64);
-    const signs: Keys = @splat(3);
-    const odd_bits: Keys = @splat(0xaaaa_aaaa_aaaa_aaa8);
-    // Powers of two alternate +1/-1 mod 3. Complementing the 31 odd bits
-    // adds 31 to the signed population count, so adding 2 cancels the bias mod 3.
-    const count: @Vector(lanes, u32) = @popCount((hashes & ~signs) ^ odd_bits);
-    const group = (count + @as(@TypeOf(count), @splat(2))) % @as(@TypeOf(count), @splat(3));
-    return (@as(Keys, group) << @splat(2)) | (hashes & signs);
 }
 
 fn fade(t: F) F {
@@ -770,33 +723,15 @@ test "3D Perlin transition and colors at analytic zero-noise vertices" {
     try std.testing.expectEqual(params.perlin.background, params.prepare().sample(corner));
 }
 
-fn expectEvaluatorBits(prepared: *const Prepared, coords: [3]F) !void {
-    const expected: FloatBits = @bitCast(prepared.sampleWith(.baseline, coords));
-
-    inline for (.{ Evaluator.vector_corners, Evaluator.vector_mod3 }) |evaluator| {
-        const actual: FloatBits = @bitCast(prepared.sampleWith(evaluator, coords));
-        try std.testing.expectEqual(expected, actual);
-    }
-}
-
-test "3D Perlin candidate dots preserve signed zeros before interpolation" {
+test "3D Perlin packet dots preserve signed zeros before interpolation" {
     for (0..256) |key| {
         for ([_]F{ 0.0, -0.0, 0.375 }) |x| {
             for ([_]F{ 0.0, -0.0, 0.625 }) |y| {
                 for ([_]F{ 0.0, -0.0, -0.875 }) |z| {
                     const expected: FloatBits = @bitCast(gradientDot(key, x, y, z));
                     // Give each lane the same key and offsets to isolate gradient decoding.
-                    inline for (.{ false, true }) |use_mod3| {
-                        const dots = vectorCornerDots(
-                            use_mod3,
-                            key,
-                            .{ .frac = x, .lo = 0, .hi = 0 },
-                            .{ .frac = y, .lo = 0, .hi = 0 },
-                            .{ .frac = z, .lo = 0, .hi = 0 },
-                            x,
-                            y,
-                            z,
-                        );
+                    inline for (std.enums.values(PacketBackend)) |backend| {
+                        const dots: [2]F = packetDot(backend, 2, @splat(key), @splat(x), @splat(y), @splat(z));
                         for (dots) |dot| {
                             try std.testing.expectEqual(expected, @as(FloatBits, @bitCast(dot)));
                         }
@@ -813,16 +748,20 @@ test "3D Perlin modulo-12 reduction matches across full hash width" {
     var keys = [8]u64{ 0, 11, 12, 1 << 32, 1 << 62, 1 << 63, std.math.maxInt(u64) - 1, std.math.maxInt(u64) };
     for (0..1024) |_| {
         const ids: [8]u64 = mod12(8, keys);
-        const counted_ids: [8]u64 = mod12Popcount(8, keys);
-        for (keys, ids, counted_ids) |key, id, counted_id| {
-            try std.testing.expectEqual(key % 12, id);
-            try std.testing.expectEqual(key % 12, counted_id);
-        }
+        for (keys, ids) |key, id| try std.testing.expectEqual(key % 12, id);
         for (&keys) |*key| key.* = random.int(u64);
     }
 }
 
-test "3D Perlin candidates match baseline bits across the validated range and controls" {
+fn expectPacketBits(prepared: *const Prepared, coords: [3]F) !void {
+    const expected: FloatBits = @bitCast(prepared.sample(coords));
+    inline for (std.enums.values(PacketBackend)) |backend| {
+        const actual: [2]F = prepared.sampleHashPacket(backend, 2, .{ @splat(coords[0]), @splat(coords[1]), @splat(coords[2]) }, @splat(true));
+        for (actual) |value| try std.testing.expectEqual(expected, @as(FloatBits, @bitCast(value)));
+    }
+}
+
+test "3D Perlin hash packets match scalar bits across the validated range and controls" {
     const inf = std.math.inf(F);
     const tiny = std.math.nextAfter(F, 0, 1);
     const cell_limit: F = 0.25 / std.math.floatEps(F);
@@ -858,7 +797,7 @@ test "3D Perlin candidates match baseline bits across the validated range and co
                         const scale = if (random.boolean()) 64 * cell_size else inside_limit;
                         coord.* = (2 * random.float(F) - 1) * scale;
                     }
-                    try expectEvaluatorBits(&prepared, coords);
+                    try expectPacketBits(&prepared, coords);
                 }
                 for ([_]F{ -2, -1, 0, 1, 2 }) |cell| {
                     const face = cell * cell_size;
@@ -866,18 +805,18 @@ test "3D Perlin candidates match baseline bits across the validated range and co
                         std.math.nextAfter(F, face, -inf), face, std.math.nextAfter(F, face, inf),
                     };
                     for (near) |x| for (near) |y| for (near) |z| {
-                        try expectEvaluatorBits(&prepared, .{ x, y, z });
+                        try expectPacketBits(&prepared, .{ x, y, z });
                     };
                 }
-                try expectEvaluatorBits(&prepared, .{ -0.0, 0.0, -0.0 });
-                try expectEvaluatorBits(&prepared, .{ limit, -inside_limit, cell_size * 0.375 });
-                try expectEvaluatorBits(&prepared, .{ inside_limit, -limit, -cell_size * 0.625 });
+                try expectPacketBits(&prepared, .{ -0.0, 0.0, -0.0 });
+                try expectPacketBits(&prepared, .{ limit, -inside_limit, cell_size * 0.375 });
+                try expectPacketBits(&prepared, .{ inside_limit, -limit, -cell_size * 0.625 });
             }
         }
     }
 }
 
-test "3D Perlin packet matches baseline bits with mixed and empty masks" {
+test "3D Perlin hash packets match scalar bits with mixed and empty masks" {
     const lanes = @import("buildconfig.zig").SimdWidth;
     var prng = std.Random.DefaultPrng.init(0xaed83b5387d6ab31);
     const random = prng.random();
@@ -914,8 +853,8 @@ test "3D Perlin packet matches baseline bits with mixed and empty masks" {
                         };
                     }
                 }
-                inline for (std.enums.values(PacketEvaluator)) |evaluator| {
-                    const actual: [lanes]F = prepared.samplePacketWith(evaluator, lanes, .{
+                inline for (std.enums.values(PacketBackend)) |backend| {
+                    const actual: [lanes]F = prepared.sampleHashPacket(backend, lanes, .{
                         coords[0], coords[1], coords[2],
                     }, active);
                     for (0..lanes) |lane| {
@@ -960,7 +899,7 @@ test "3D Perlin validates every control error" {
     }
 }
 
-test "3D Perlin bounded lattice matches the baseline inside, outside, and across faces" {
+test "3D Perlin bounded lattice matches cell hashing inside, outside, and across faces" {
     const lanes = @import("buildconfig.zig").SimdWidth;
     const inf = std.math.inf(F);
     const tiny = std.math.nextAfter(F, 0, 1);
@@ -980,40 +919,34 @@ test "3D Perlin bounded lattice matches the baseline inside, outside, and across
             const prepared = params.prepare();
             const lo: [3]F = .{ -3 * cell_size, 0, -4 * cell_size };
             const hi: [3]F = .{ 2 * cell_size, 4 * cell_size, 3 * cell_size };
-            inline for (std.enums.values(GradientLattice.Layout)) |layout| {
-                try std.testing.expect((try GradientLattice.initWith(alloc, layout, &prepared, lo, hi, 32)) == null);
-                var failing = std.testing.FailingAllocator.init(alloc, .{ .fail_index = 0 });
-                try std.testing.expectError(error.OutOfMemory, GradientLattice.initWith(failing.allocator(), layout, &prepared, lo, hi, 4096));
-                var lattice = (try GradientLattice.initWith(alloc, layout, &prepared, lo, hi, 4096)).?;
-                defer lattice.deinit(alloc);
-                for (0..128) |iteration| {
-                    var xyz: [3][lanes]F = undefined;
-                    var active: [lanes]bool = undefined;
-                    for (0..lanes) |lane| {
-                        active[lane] = (iteration % 8 != 0) and (lane != 3 or iteration % 2 == 0);
-                        for (0..3) |axis| {
-                            xyz[axis][lane] = if (!active[lane]) std.math.nan(F) else if (iteration % 8 == 2)
-                                (if (axis == 0 and lane >= lanes / 2) @as(F, -1.25) else @as(F, 0.25)) * cell_size
-                            else switch (random.int(u3)) {
-                                0 => -0.0,
-                                1 => lo[axis],
-                                2 => std.math.nextAfter(F, hi[axis], -inf),
-                                3 => hi[axis],
-                                4 => if (iteration % 2 == 0) lo[axis] else std.math.nextAfter(F, lo[axis], -inf),
-                                5 => if (iteration % 2 == 0) hi[axis] else hi[axis] + 2 * cell_size,
-                                else => lo[axis] + (hi[axis] - lo[axis]) * random.float(F),
-                            };
-                        }
+            try std.testing.expect((try GradientLattice.init(alloc, &prepared, lo, hi, 32)) == null);
+            var failing = std.testing.FailingAllocator.init(alloc, .{ .fail_index = 0 });
+            try std.testing.expectError(error.OutOfMemory, GradientLattice.init(failing.allocator(), &prepared, lo, hi, 4096));
+            var lattice = (try GradientLattice.init(alloc, &prepared, lo, hi, 4096)).?;
+            defer lattice.deinit(alloc);
+            for (0..128) |iteration| {
+                var xyz: [3][lanes]F = undefined;
+                var active: [lanes]bool = undefined;
+                for (0..lanes) |lane| {
+                    active[lane] = (iteration % 8 != 0) and (lane != 3 or iteration % 2 == 0);
+                    for (0..3) |axis| {
+                        xyz[axis][lane] = if (!active[lane]) std.math.nan(F) else if (iteration % 8 == 2)
+                            (if (axis == 0 and lane >= lanes / 2) @as(F, -1.25) else @as(F, 0.25)) * cell_size
+                        else switch (random.int(u3)) {
+                            0 => -0.0,
+                            1 => lo[axis],
+                            2 => std.math.nextAfter(F, hi[axis], -inf),
+                            3 => hi[axis],
+                            4 => if (iteration % 2 == 0) lo[axis] else std.math.nextAfter(F, lo[axis], -inf),
+                            5 => if (iteration % 2 == 0) hi[axis] else hi[axis] + 2 * cell_size,
+                            else => lo[axis] + (hi[axis] - lo[axis]) * random.float(F),
+                        };
                     }
-                    const actual: [lanes]F = lattice.samplePacket(layout, lanes, .{ xyz[0], xyz[1], xyz[2] }, active);
-                    if (iteration % 2 == 0) {
-                        const contained: [lanes]F = lattice.samplePacketContained(layout, lanes, .{ xyz[0], xyz[1], xyz[2] }, active);
-                        try std.testing.expectEqual(@as([lanes]FloatBits, @bitCast(actual)), @as([lanes]FloatBits, @bitCast(contained)));
-                    }
-                    for (0..lanes) |lane| {
-                        const expected = if (active[lane]) prepared.sample(.{ xyz[0][lane], xyz[1][lane], xyz[2][lane] }) else 0;
-                        try std.testing.expectEqual(@as(FloatBits, @bitCast(expected)), @as(FloatBits, @bitCast(actual[lane])));
-                    }
+                }
+                const actual: [lanes]F = lattice.samplePacket(lanes, .{ xyz[0], xyz[1], xyz[2] }, active);
+                for (0..lanes) |lane| {
+                    const expected = if (active[lane]) prepared.sample(.{ xyz[0][lane], xyz[1][lane], xyz[2][lane] }) else 0;
+                    try std.testing.expectEqual(@as(FloatBits, @bitCast(expected)), @as(FloatBits, @bitCast(actual[lane])));
                 }
             }
         }
@@ -1024,28 +957,39 @@ test "3D Perlin point lattice accepts signed zero and enforces the peak byte bud
     const alloc = std.testing.allocator;
     const params: Speckle3DParams = .{ .perlin = .{ .cell_size = 1, .seed = 7 } };
     const prepared = params.prepare();
-    inline for (std.enums.values(GradientLattice.Layout)) |layout| {
-        const peak_bytes: u32 = if (GradientLattice.isRecords(layout)) 12 else 8;
-        const kept_bytes: usize = if (GradientLattice.isRecords(layout)) 4 else 8;
-        try std.testing.expect((try GradientLattice.initWith(alloc, layout, &prepared, .{ 0, 0, 0 }, .{ -0.0, 0, 0 }, peak_bytes - 1)) == null);
-        var lattice = (try GradientLattice.initWith(alloc, layout, &prepared, .{ 0, 0, 0 }, .{ -0.0, 0, 0 }, peak_bytes)).?;
-        defer lattice.deinit(alloc);
-        try std.testing.expectEqual(@as(usize, kept_bytes), lattice.byteSize());
-        const coords = .{ .{ 0.0, -0.0 }, .{ -0.0, 0.0 }, .{ 0.0, -0.0 } };
-        const actual = lattice.samplePacket(layout, 2, coords, .{ true, true });
-        const expected: FloatBits = @bitCast(prepared.sample(.{ 0, 0, 0 }));
-        try std.testing.expectEqual(expected, @as(FloatBits, @bitCast(actual[0])));
-        try std.testing.expectEqual(expected, @as(FloatBits, @bitCast(actual[1])));
-    }
+    const peak_bytes: u32 = if (F == f32) 12 else 8;
+    const kept_bytes: usize = if (F == f32) 4 else 8;
+    try std.testing.expect((try GradientLattice.init(alloc, &prepared, .{ 0, 0, 0 }, .{ -0.0, 0, 0 }, peak_bytes - 1)) == null);
+    var lattice = (try GradientLattice.init(alloc, &prepared, .{ 0, 0, 0 }, .{ -0.0, 0, 0 }, peak_bytes)).?;
+    defer lattice.deinit(alloc);
+    try std.testing.expectEqual(@as(usize, kept_bytes), lattice.byteSize());
+    const coords = .{ .{ 0.0, -0.0 }, .{ -0.0, 0.0 }, .{ 0.0, -0.0 } };
+    const actual = lattice.samplePacket(2, coords, .{ true, true });
+    const expected: FloatBits = @bitCast(prepared.sample(.{ 0, 0, 0 }));
+    try std.testing.expectEqual(expected, @as(FloatBits, @bitCast(actual[0])));
+    try std.testing.expectEqual(expected, @as(FloatBits, @bitCast(actual[1])));
+}
+
+test "3D Perlin production lattice declines oversized bounds without allocating" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
+    const params: Speckle3DParams = .{ .perlin = .{ .cell_size = 1 } };
+    const prepared = params.prepare();
+    try std.testing.expect((try GradientLattice.init(
+        failing.allocator(),
+        &prepared,
+        .{ -8192, -8192, -8192 },
+        .{ 8192, 8192, 8192 },
+        GradientLattice.max_table_bytes,
+    )) == null);
 }
 
 test "3D Perlin packed lattice frees its vertex scratch when record allocation fails" {
+    if (F != f32) return error.SkipZigTest;
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 1 });
     const params: Speckle3DParams = .{ .perlin = .{ .cell_size = 1, .seed = 7 } };
     const prepared = params.prepare();
-    try std.testing.expectError(error.OutOfMemory, GradientLattice.initWith(
+    try std.testing.expectError(error.OutOfMemory, GradientLattice.init(
         failing.allocator(),
-        .lattice_record_masks,
         &prepared,
         .{ 0, 0, 0 },
         .{ 1, 1, 1 },

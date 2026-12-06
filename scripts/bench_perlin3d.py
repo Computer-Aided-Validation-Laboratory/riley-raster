@@ -26,8 +26,9 @@ OUT = ROOT / 'out/perlin3d-campaign'
 ORIGINAL = 'eab1c366'
 SRC = 'src/riley/zig'
 DRIVER = 'src/bench_perlin3d.zig'
-SCOPE = 'xyz-replay-evaluator-v1'
+SCOPE = 'xyz-replay-evaluator-v2'
 CASES = ('plate_hard', 'plate_soft', 'sphere_hard', 'sphere_soft')
+CELL_HASH, GRADIENT_LATTICE = EVALUATORS = ('cell-hash', 'gradient-lattice')
 
 
 def git(*args):
@@ -74,17 +75,19 @@ def freeze(args):
     head = commit('HEAD')
     ref = 'working' if args.ref == 'working' else commit(args.ref)
     sources = snapshot(ref, source)
-    evaluators = list(dict.fromkeys(['baseline', *args.evaluator]))
-    (source / 'options.zig').write_text(f'pub const precision = "{args.precision}";\n'
-                       f'pub const simd = "{args.simd}";\n'
-                       'pub const evaluators = .{' + ', '.join(map(json.dumps, evaluators)) + '};\n',
-                       encoding='utf-8')
+    original = ref == commit(ORIGINAL)
+    evaluators = (CELL_HASH,) if original else EVALUATORS
+    (source / 'options.zig').write_text(
+        f'pub const precision = "{args.precision}";\n'
+        f'pub const simd = "{args.simd}";\n'
+        f'pub const original = {str(original).lower()};\n',
+        encoding='utf-8')
 
     flags = ['-O', 'ReleaseFast', '-fstrip', '-j1', '-lc', '-mcpu', args.cpu]
     command = [str(zig), 'build-exe', *flags, '-femit-bin=../perlin3d',
                '--dep', 'campaign_options', f'-Mroot={DRIVER}', '-Mcampaign_options=options.zig']
     config = dict(scope=SCOPE, driver_sha256=sha256_file(source / DRIVER), zig=version, zig_sha256=sha256_file(zig),
-                  precision=args.precision, simd=args.simd, experimental=True, flags=flags)
+                  precision=args.precision, simd=args.simd, flags=flags)
     write_json(artifact / 'sources.json', sources)
     with (artifact / 'build.log').open('w', encoding='utf-8') as log:
         log.write(json.dumps(command) + '\n')
@@ -118,7 +121,7 @@ def run_native(out, exe, evaluator, case, side, mode, reference=None, **fields):
                 == (case, evaluator, mode, side, SCOPE), 'unexpected native record')
         for key in ('coords_hash', 'samples_hash'):
             require(re.fullmatch(r'[a-f0-9]{32}', record[key]), f'missing/invalid native {key}')
-        if evaluator.startswith('lattice_'):
+        if evaluator == GRADIENT_LATTICE:
             for key in ('lattice_bytes', 'lattice_build_ns'):
                 require(type(record.get(key)) is int and record[key] > 0, f'{case}: missing {key}')
     except (KeyError, ValueError, TypeError) as exc:
@@ -129,9 +132,9 @@ def run_native(out, exe, evaluator, case, side, mode, reference=None, **fields):
 def compare(args):
     out = OUT / 'runs' / args.name
     claim_output(out)
-    reference, original = load_artifact(args.reference, 'baseline')
+    reference, original = load_artifact(args.reference, CELL_HASH)
     require(original['ref'] == commit(ORIGINAL), f'--reference must be frozen from {ORIGINAL}')
-    incumbent_name = args.incumbent or args.reference
+    incumbent_name = args.incumbent or args.candidate
     a, incumbent = load_artifact(incumbent_name, args.incumbent_evaluator)
     b, candidate = load_artifact(args.candidate, args.candidate_evaluator)
     require(original['config'] == incumbent['config'] == candidate['config'],
@@ -145,12 +148,12 @@ def compare(args):
     variants = {'A': (a, args.incumbent_evaluator), 'B': (b, args.candidate_evaluator)}
     write_json(out / 'metadata.json', dict(
         scope=SCOPE, replay='synthetic tile-ordered reference XYZ; tilted plate and orthographic hemisphere',
-        timed='one native evaluator replay pass: coordinate loads, sampling, and raw bit stores',
+        timed='one native evaluator replay pass: coordinate loads, production sampling, and raw bit stores',
         excluded='resource preparation, replay generation, page pre-touch, raster, image construction, hashing and I/O',
         workers=1, platform=platform.platform(), affinity=sorted(os.sched_getaffinity(0)),
         profile=args.profile, classification=args.classification, side=args.side, cases=case_order,
         check_only=args.check_only, repeats_per_variant=repeats, order=order, alpha=alpha,
-        reference={**original, 'name': args.reference, 'selected': 'baseline'},
+        reference={**original, 'name': args.reference, 'selected': CELL_HASH},
         incumbent={**incumbent, 'name': incumbent_name, 'selected': variants['A'][1]},
         candidate={**candidate, 'name': args.candidate, 'selected': variants['B'][1]},
         runner_sha256=sha256_file(Path(__file__)),
@@ -160,10 +163,10 @@ def compare(args):
     lattice_bytes = {}
     for case in case_order:
         bits = out / f'{case}.bits'
-        refs[case] = expected = run_native(out, reference, 'baseline', case, args.side, 'capture', bits)
+        refs[case] = expected = run_native(out, reference, CELL_HASH, case, args.side, 'capture', bits)
         build = expected['build']
-        require((build['zig'], build['precision'], build['simd'], build['experimental'], build['optimize'])
-                == (original['config']['zig'], original['config']['precision'], original['config']['simd'], True, 'fast'),
+        require((build['zig'], build['precision'], build['simd'], build['optimize'])
+                == (original['config']['zig'], original['config']['precision'], original['config']['simd'], 'fast'),
                 'unexpected native build identity')
         require(expected['edge_samples'] > 0 and expected['samples'] > expected['edge_samples'], 'empty replay or edge set')
         for side, (exe, evaluator) in variants.items():
@@ -223,14 +226,13 @@ def main():
     build.add_argument('--precision', choices=('f64', 'f32'), default='f64')
     build.add_argument('--simd', choices=('on', 'off'), default='on')
     build.add_argument('--cpu', default='native')
-    build.add_argument('--evaluator', action='append', default=[], help='compile tag in addition to baseline; repeatable')
     run = commands.add_parser('compare', help='one-shot A/B with mandatory native checks and fingerprints')
     run.add_argument('name', type=label)
     run.add_argument('--reference', type=label, required=True)
-    run.add_argument('--incumbent', type=label, help='defaults to the original reference artifact')
+    run.add_argument('--incumbent', type=label, help='defaults to the candidate artifact')
     run.add_argument('--candidate', type=label, required=True)
-    run.add_argument('--incumbent-evaluator', default='baseline')
-    run.add_argument('--candidate-evaluator', required=True)
+    run.add_argument('--incumbent-evaluator', choices=EVALUATORS, default=CELL_HASH)
+    run.add_argument('--candidate-evaluator', choices=EVALUATORS, default=GRADIENT_LATTICE)
     run.add_argument('--classification', choices=('minor', 'radical', 'control', 'final'), required=True)
     run.add_argument('--profile', choices=('tuning', 'full'), default='tuning')
     run.add_argument('--case', choices=CASES, action='append')

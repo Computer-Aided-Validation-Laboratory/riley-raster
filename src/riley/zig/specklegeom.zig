@@ -137,13 +137,18 @@ fn uvInDomain(u: anytype, v: @TypeOf(u)) bool {
 }
 
 fn uvPatchInDomain(nodes: anytype) bool {
+    const controls = quadraticControls(UvPoint, nodes);
+    return boundUvPatch(&controls, 16);
+}
+
+pub fn quadraticControls(comptime Point: type, nodes: anytype) [3][3]Point {
     const N = nodes.len;
     // Represent all quadratic maps on a tensor-product square. Duffy's map
     // (s,t) -> (s,(1-s)t) covers tri6 and preserves degree <= 2 in each axis.
     // Values below are the resulting 3x3 Lagrange samples, in parent node order.
-    const half: UvPoint = @splat(0.5);
-    const quarter: UvPoint = @splat(0.25);
-    const patch: UvPatch = if (N == 6) .{
+    const half: Point = @splat(0.5);
+    const quarter: Point = @splat(0.25);
+    const patch: [3][3]Point = if (N == 6) .{
         .{ nodes[0], nodes[5], nodes[2] },
         .{ nodes[3], half * (nodes[3] + nodes[4]) +
             quarter * (nodes[5] - half * (nodes[0] + nodes[2])), nodes[4] },
@@ -155,10 +160,10 @@ fn uvPatchInDomain(nodes: anytype) bool {
         .{ nodes[1], nodes[5], nodes[2] },
     };
     var controls = patch;
-    const two: UvPoint = @splat(2);
+    const two: Point = @splat(2);
     for (0..3) |ii| controls[ii][1] = two * patch[ii][1] - half * (patch[ii][0] + patch[ii][2]);
     for (0..3) |jj| controls[1][jj] = two * controls[1][jj] - half * (controls[0][jj] + controls[2][jj]);
-    return boundUvPatch(&controls, 16);
+    return controls;
 }
 
 fn boundUvPatch(patch: *const UvPatch, depth: u8) bool {

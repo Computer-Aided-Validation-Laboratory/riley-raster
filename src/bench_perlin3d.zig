@@ -11,15 +11,13 @@ pub const build_options = struct {
     pub const values: buildoptions.Options = .{
         .precision = @field(buildoptions.Precision, campaign_options.precision),
         .simd = @field(buildoptions.SimdMode, campaign_options.simd),
-        .enable_all_evaluators = true,
     };
 };
 
 const F = buildconfig.F;
 const Bits = @Int(.unsigned, @bitSizeOf(F));
 const Coord = [3]F;
-const Lattice = if (@hasDecl(speckle3d, "GradientLattice")) speckle3d.GradientLattice else void;
-const lattice_byte_budget = 8 * 1024 * 1024;
+const Evaluator = if (campaign_options.original) enum { cell_hash } else speckle3d.Evaluator;
 const Scene = enum { plate, sphere };
 const Mode = enum { bench, capture, check };
 const Case = struct { scene: Scene, params: speckle3d.Perlin3DParams };
@@ -35,6 +33,10 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(alloc);
     if (args.len < 5) return error.ExpectedModeEvaluatorCaseAndSide;
     const mode = std.meta.stringToEnum(Mode, args[1]) orelse return error.UnknownMode;
+    const evaluator: Evaluator = for (std.enums.values(Evaluator)) |tag| {
+        const name = if (tag == .cell_hash) "cell-hash" else "gradient-lattice";
+        if (std.mem.eql(u8, args[2], name)) break tag;
+    } else return error.UnknownEvaluator;
     const case_id = std.meta.stringToEnum(@TypeOf(cases).Key, args[3]) orelse return error.UnknownCase;
     const side = try std.fmt.parseUnsigned(usize, args[4], 10);
     if (side < 16 or side > 4096 or side % 16 != 0) return error.InvalidSide;
@@ -58,17 +60,17 @@ pub fn main(init: std.process.Init) !void {
     @memset(output, 0);
     std.mem.doNotOptimizeAway(output);
 
-    const evaluate = selectEvaluator(args[2], false) orelse return error.UnknownEvaluator;
-    const timed_len = if (isContainedLattice(args[2])) replay_len else len;
-    const evaluate_edges = if (timed_len < len) selectEvaluator(args[2], true) else null;
     const io = init.io;
-    var lattice: ?Lattice = null;
     var lattice_bytes: ?usize = null;
     var lattice_build_ns: ?i96 = null;
-    if (comptime Lattice != void) {
-        if (isLattice(args[2])) {
+    const elapsed = if (comptime campaign_options.original)
+        measure(io, &prepared, false, input, output)
+    else switch (evaluator) {
+        .cell_hash => measure(io, &prepared, buildconfig.default_simd == .on, input, output),
+        .gradient_lattice => blk: {
             var min = input[0];
             var max = input[0];
+            // Fit only the timed replay. The extra exact-check samples also exercise hash fallback.
             for (input[1..replay_len]) |xyz| {
                 inline for (0..3) |axis| {
                     min[axis] = @min(min[axis], xyz[axis]);
@@ -76,22 +78,21 @@ pub fn main(init: std.process.Init) !void {
                 }
             }
             const build_start = std.Io.Timestamp.now(io, .awake);
-            const layout = std.meta.stringToEnum(Lattice.Layout, latticeLayoutName(args[2])) orelse return error.UnknownEvaluator;
-            lattice = try Lattice.initWith(alloc, layout, &prepared, min, max, lattice_byte_budget) orelse return error.LatticeExceedsReplayBudget;
+            var lattice = try speckle3d.GradientLattice.initWithScratch(
+                alloc,
+                std.heap.page_allocator,
+                &prepared,
+                min,
+                max,
+                speckle3d.GradientLattice.max_table_bytes,
+            ) orelse return error.LatticeExceedsReplayBudget;
+            defer lattice.deinit(alloc);
             lattice_build_ns = build_start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
-            lattice_bytes = lattice.?.byteSize();
-        }
-    }
-    defer if (comptime Lattice != void) {
-        if (lattice) |*table| table.deinit(alloc);
+            lattice_bytes = lattice.byteSize();
+            break :blk measure(io, &lattice, buildconfig.default_simd == .on, input, output);
+        },
     };
-    const start = std.Io.Timestamp.now(io, .awake);
-    const lattice_ptr = if (lattice) |*table| table else null;
-    evaluate(&prepared, lattice_ptr, input[0..timed_len], output[0..timed_len]);
-    const elapsed = start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
 
-    // The timed replay supplied the bounds. Edge cases intentionally run checked.
-    if (evaluate_edges) |checked| checked(&prepared, lattice_ptr, input[timed_len..], output[timed_len..]);
     const bytes = std.mem.sliceAsBytes(output);
     if (mode == .capture) {
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = args[5], .data = bytes });
@@ -108,7 +109,7 @@ pub fn main(init: std.process.Init) !void {
         }
     }
     const json = try std.json.Stringify.valueAlloc(alloc, .{
-        .scope = "xyz-replay-evaluator-v1",
+        .scope = "xyz-replay-evaluator-v2",
         .mode = @tagName(mode),
         .evaluator = args[2],
         .case = @tagName(case_id),
@@ -129,7 +130,6 @@ pub fn main(init: std.process.Init) !void {
             .precision = @typeName(F),
             .simd = @tagName(buildconfig.default_simd),
             .simd_width = buildconfig.SimdWidth,
-            .experimental = buildconfig.enable_all_evaluators,
             .optimize = @tagName(builtin.mode),
             .arch = @tagName(builtin.cpu.arch),
             .cpu = builtin.cpu.model.name,
@@ -141,101 +141,43 @@ pub fn main(init: std.process.Init) !void {
     try std.Io.File.stdout().writeStreamingAll(io, "\n");
 }
 
-const Evaluate = *const fn (*const speckle3d.Prepared, ?*const Lattice, []const Coord, []Bits) void;
-
-fn isLattice(name: []const u8) bool {
-    return std.mem.startsWith(u8, name, "lattice_");
+fn measure(io: std.Io, sampler: anytype, comptime simd: bool, coords: []const Coord, output: []Bits) i96 {
+    const start = std.Io.Timestamp.now(io, .awake);
+    replay(sampler, simd, coords, output);
+    return start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
 }
 
-const contained_suffix = "_contained";
-
-fn isContainedLattice(name: []const u8) bool {
-    return isLattice(name) and std.mem.endsWith(u8, name, contained_suffix);
-}
-
-fn latticeLayoutName(name: []const u8) []const u8 {
-    return if (isContainedLattice(name)) name[0 .. name.len - contained_suffix.len] else name;
-}
-
-fn selectEvaluator(name: []const u8, checked: bool) ?Evaluate {
-    inline for (campaign_options.evaluators) |tag| {
-        if (std.mem.eql(u8, name, tag)) {
-            if (comptime isContainedLattice(tag)) {
-                const layout_name = comptime latticeLayoutName(tag);
-                return if (checked) evaluatePacket(layout_name, false) else evaluatePacket(layout_name, true);
-            }
-            return evaluatorFor(tag);
-        }
+noinline fn replay(sampler: anytype, comptime simd: bool, coords: []const Coord, output: []Bits) void {
+    if (!simd) {
+        for (coords, output) |xyz, *dst| dst.* = @bitCast(sampler.sample(xyz));
+        return;
     }
-    return null;
-}
-
-fn evaluatorFor(comptime tag: []const u8) Evaluate {
-    if (comptime std.mem.eql(u8, tag, "production")) return evaluateScalar(null);
-    if (comptime std.mem.startsWith(u8, tag, "packet_") or isLattice(tag)) return evaluatePacket(tag, false);
-    if (comptime @hasDecl(speckle3d, "Evaluator") and @hasDecl(speckle3d.Prepared, "sampleWith")) {
-        return evaluateScalar(tag);
+    const lanes = buildconfig.SimdWidth;
+    const V = @Vector(lanes, F);
+    const Mask = @Vector(lanes, bool);
+    const full = coords.len - coords.len % lanes;
+    var start: usize = 0;
+    while (start < full) : (start += lanes) {
+        const xyz = coords[start..][0..lanes];
+        var packet: [3]V = undefined;
+        inline for (0..3) |axis| {
+            inline for (0..lanes) |lane| packet[axis][lane] = xyz[lane][axis];
+        }
+        const values = sampler.samplePacket(lanes, packet, @as(Mask, @splat(true)));
+        output[start..][0..lanes].* = @bitCast(values);
     }
-    if (comptime std.mem.eql(u8, tag, "baseline")) return evaluateScalar(null);
-    @compileError("Evaluator API unavailable for " ++ tag);
-}
-
-fn evaluateScalar(comptime evaluator: ?[]const u8) Evaluate {
-    return struct {
-        noinline fn run(prepared: *const speckle3d.Prepared, _: ?*const Lattice, coords: []const Coord, output: []Bits) void {
-            for (coords, output) |xyz, *dst| {
-                const sample = if (evaluator) |tag|
-                    prepared.sampleWith(@field(speckle3d.Evaluator, tag), xyz)
-                else
-                    prepared.sample(xyz);
-                dst.* = @bitCast(sample);
-            }
+    if (start < coords.len) {
+        var packet: [3][lanes]F = @splat(@as([lanes]F, @splat(0)));
+        var active: [lanes]bool = @splat(false);
+        for (coords[start..], 0..) |xyz, lane| {
+            inline for (0..3) |axis| packet[axis][lane] = xyz[axis];
+            active[lane] = true;
         }
-    }.run;
-}
-
-fn evaluatePacket(comptime evaluator: []const u8, comptime contained: bool) Evaluate {
-    return struct {
-        const lanes = buildconfig.SimdWidth;
-        const V = @Vector(lanes, F);
-        const Mask = @Vector(lanes, bool);
-        fn sample(prepared: *const speckle3d.Prepared, lattice: ?*const Lattice, coords: [3]V, active: Mask) V {
-            if (comptime isLattice(evaluator)) {
-                const layout = @field(Lattice.Layout, evaluator);
-                return if (contained)
-                    lattice.?.samplePacketContained(layout, lanes, coords, active)
-                else
-                    lattice.?.samplePacket(layout, lanes, coords, active);
-            }
-            return prepared.samplePacketWith(@field(speckle3d.PacketEvaluator, evaluator), lanes, coords, active);
-        }
-
-        noinline fn run(prepared: *const speckle3d.Prepared, lattice: ?*const Lattice, coords: []const Coord, output: []Bits) void {
-            const full = coords.len - coords.len % lanes;
-            var start: usize = 0;
-            while (start < full) : (start += lanes) {
-                const xyz = coords[start..][0..lanes];
-                var packet: [3]V = undefined;
-                inline for (0..3) |axis| {
-                    inline for (0..lanes) |lane| packet[axis][lane] = xyz[lane][axis];
-                }
-                const values = sample(prepared, lattice, packet, @as(Mask, @splat(true)));
-                output[start..][0..lanes].* = @bitCast(values);
-            }
-            if (start < coords.len) {
-                var packet: [3][lanes]F = @splat(@as([lanes]F, @splat(0)));
-                var active: [lanes]bool = @splat(false);
-                for (coords[start..], 0..) |xyz, lane| {
-                    inline for (0..3) |axis| packet[axis][lane] = xyz[axis];
-                    active[lane] = true;
-                }
-                const values: [lanes]Bits = @bitCast(sample(prepared, lattice, .{
-                    packet[0], packet[1], packet[2],
-                }, active));
-                @memcpy(output[start..], values[0 .. coords.len - start]);
-            }
-        }
-    }.run;
+        const values: [lanes]Bits = @bitCast(sampler.samplePacket(lanes, .{
+            packet[0], packet[1], packet[2],
+        }, active));
+        @memcpy(output[start..], values[0 .. coords.len - start]);
+    }
 }
 
 fn fillReplay(coords: []Coord, side: usize, scene: Scene) usize {

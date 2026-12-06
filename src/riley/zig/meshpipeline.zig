@@ -13,6 +13,7 @@ const fieldtypes = @import("fieldtypes.zig");
 const std = @import("std");
 const shaderpipe = @import("shaderpipe.zig");
 const speckle3d = @import("speckle3d.zig");
+const specklegeom = @import("specklegeom.zig");
 const speckleparams = @import("speckleparams.zig");
 const validatearrays = @import("validatearrays.zig");
 
@@ -259,6 +260,7 @@ pub fn meshInputFromSimDataSlice(
 /// Allocate mesh and shader backing in the render-lifetime static arena.
 pub fn createMeshStaticFromInput(
     allocator: std.mem.Allocator,
+    local_alloc: std.mem.Allocator,
     mesh_input: *const meshtypes.MeshInput,
     active_roles: shadertypes.ActiveShaderRoles,
 ) !meshtypes.MeshStatic {
@@ -268,21 +270,23 @@ pub fn createMeshStaticFromInput(
     );
 
     var shaders: shadertypes.MeshShaderSetStatic = .{};
-    var speckle3d_coord_bound: ?f64 = null;
+    var speckle3d_bounds: ?Speckle3DReferenceBounds = null;
     if (active_roles.contains(.mono)) {
         if (mesh_input.shaders.mono_direct) |shader|
             shaders.mono = .{ .direct = try createShaderMonoStaticFromInput(
                 allocator,
+                local_alloc,
                 shader,
                 mesh_input,
-                &speckle3d_coord_bound,
+                &speckle3d_bounds,
             ) };
         if (mesh_input.shaders.mono_pipe) |pipe|
             shaders.mono = .{ .pipe = try createShaderPipeStaticFromInput(
                 allocator,
+                local_alloc,
                 pipe,
                 mesh_input,
-                &speckle3d_coord_bound,
+                &speckle3d_bounds,
             ) };
     }
 
@@ -290,9 +294,10 @@ pub fn createMeshStaticFromInput(
         if (mesh_input.shaders.rgb_pipe) |pipe|
             shaders.rgb = try createShaderPipeStaticFromInput(
                 allocator,
+                local_alloc,
                 pipe,
                 mesh_input,
-                &speckle3d_coord_bound,
+                &speckle3d_bounds,
             );
     }
 
@@ -300,16 +305,18 @@ pub fn createMeshStaticFromInput(
         if (mesh_input.shaders.ir_direct) |shader|
             shaders.ir = .{ .direct = try createShaderMonoStaticFromInput(
                 allocator,
+                local_alloc,
                 shader,
                 mesh_input,
-                &speckle3d_coord_bound,
+                &speckle3d_bounds,
             ) };
         if (mesh_input.shaders.ir_pipe) |pipe|
             shaders.ir = .{ .pipe = try createShaderPipeStaticFromInput(
                 allocator,
+                local_alloc,
                 pipe,
                 mesh_input,
-                &speckle3d_coord_bound,
+                &speckle3d_bounds,
             ) };
     }
 
@@ -317,9 +324,10 @@ pub fn createMeshStaticFromInput(
         if (mesh_input.shaders.multifield_pipe) |pipe|
             shaders.multifield = try createShaderPipeStaticFromInput(
                 allocator,
+                local_alloc,
                 pipe,
                 mesh_input,
-                &speckle3d_coord_bound,
+                &speckle3d_bounds,
             );
     }
 
@@ -350,9 +358,10 @@ pub fn createMeshStaticFromInput(
 
 fn createShaderPipeStaticFromInput(
     allocator: std.mem.Allocator,
+    local_alloc: std.mem.Allocator,
     pipe: shadertypes.ShaderPipeInput,
     mesh_input: *const meshtypes.MeshInput,
-    speckle3d_coord_bound: *?f64,
+    speckle3d_bounds: *?Speckle3DReferenceBounds,
 ) !shadertypes.ShaderPipeStatic {
     const stages = try allocator.alloc(
         shadertypes.ShaderPipeStageStatic,
@@ -364,9 +373,10 @@ fn createShaderPipeStaticFromInput(
             .shader => |src| .{ .shader = .{
                 .shader = try createPipeSourceStaticFromInput(
                     allocator,
+                    local_alloc,
                     src.shader,
                     mesh_input,
-                    speckle3d_coord_bound,
+                    speckle3d_bounds,
                 ),
                 .register_dest = src.register_dest,
                 .channels = switch (src.shader) {
@@ -444,15 +454,16 @@ fn createTextureStaticFromInput(
 
 fn createShaderMonoStaticFromInput(
     allocator: std.mem.Allocator,
+    local_alloc: std.mem.Allocator,
     input: shadertypes.ShaderMonoInput,
     mesh_input: *const meshtypes.MeshInput,
-    speckle3d_coord_bound: *?f64,
+    speckle3d_bounds: *?Speckle3DReferenceBounds,
 ) !shadertypes.ShaderMonoStatic {
     const connect = &mesh_input.connect;
     return switch (input) {
         .speckle => |speckle| .{ .speckle = try createSpeckleStaticFromInput(allocator, speckle, mesh_input) },
         .speckle3d => |speckle| .{
-            .speckle3d = try createSpeckle3DStaticFromInput(speckle, mesh_input, speckle3d_coord_bound),
+            .speckle3d = try createSpeckle3DStaticFromInput(allocator, local_alloc, speckle, mesh_input, speckle3d_bounds),
         },
         .nodal => |n| .{ .nodal = createNodalStaticFromInput(n) },
         .tex_u8 => |t| .{ .tex_u8 = try createTextureStaticFromInput(
@@ -498,37 +509,99 @@ fn createSpeckleStaticFromInput(
     return payload;
 }
 
+const Speckle3DReferenceBounds = struct {
+    lo: [3]F,
+    hi: [3]F,
+    range_bound: f64,
+};
+
+fn speckle3DReferenceBounds(mesh: *const meshtypes.MeshInput) !Speckle3DReferenceBounds {
+    const Point = @Vector(3, f64);
+    var lo: Point = @splat(std.math.inf(f64));
+    var hi: Point = @splat(-std.math.inf(f64));
+    var max_abs_node: f64 = 0;
+    for (0..mesh.connect.getElemsNum()) |ee| {
+        const elem = mesh.connect.getElem(ee);
+        var nodes: [9]Point = undefined;
+        var abs_node: Point = @splat(0);
+        for (elem, nodes[0..elem.len]) |node_idx, *node| {
+            const xyz = mesh.coords.getVecSlice(node_idx)[0..3].*;
+            for (xyz) |coord| if (!std.math.isFinite(coord)) return error.NonFiniteCoordinates;
+            node.* = @as(@Vector(3, F), xyz);
+            abs_node = @max(abs_node, @abs(node.*));
+        }
+        max_abs_node = @max(max_abs_node, @reduce(.Max, abs_node));
+
+        // Center before conversion so a large translation doesn't inflate the control hull.
+        const origin = nodes[0];
+        var elem_lo: Point = @splat(0);
+        var elem_hi: Point = @splat(0);
+        for (nodes[0..elem.len]) |*node| {
+            node.* -= origin;
+            elem_lo = @min(elem_lo, node.*);
+            elem_hi = @max(elem_hi, node.*);
+        }
+        const controls: ?[3][3]Point = switch (mesh.mesh_type) {
+            .tri3, .tri3opt, .quad4 => null,
+            .tri6 => specklegeom.quadraticControls(Point, nodes[0..6].*),
+            .quad8 => specklegeom.quadraticControls(Point, nodes[0..8].*),
+            .quad9 => specklegeom.quadraticControls(Point, nodes),
+        };
+        if (controls) |patch| for (patch) |row| {
+            for (row) |control| {
+                elem_lo = @min(elem_lo, control);
+                elem_hi = @max(elem_hi, control);
+            }
+        };
+        // Keep flat axes tight. Padding covers ordinary interpolation rounding and edge
+        // acceptance; perspective correction at edges can still require checked lookup.
+        const padding = abs_node * @as(Point, @splat(64 * std.math.floatEps(F))) +
+            (elem_hi - elem_lo) * @as(Point, @splat(16 * buildconfig.config.tol.edge.tri_weight_inclusion));
+        lo = @min(lo, origin + elem_lo - padding);
+        hi = @max(hi, origin + elem_hi + padding);
+    }
+
+    if (mesh.connect.getElemsNum() == 0) return .{ .lo = @splat(0), .hi = @splat(0), .range_bound = 0 };
+    // Preserve the existing coordinate-resolution contract independently of table sizing.
+    const weight_bound: f64 = switch (mesh.mesh_type) {
+        .tri3, .tri3opt, .quad4 => 2,
+        .tri6, .quad8, .quad9 => 8,
+    };
+    return .{
+        .lo = @as(@Vector(3, F), @floatCast(lo)),
+        .hi = @as(@Vector(3, F), @floatCast(hi)),
+        .range_bound = max_abs_node * weight_bound,
+    };
+}
+
 fn createSpeckle3DStaticFromInput(
+    outer_alloc: std.mem.Allocator,
+    local_alloc: std.mem.Allocator,
     input: shadertypes.Speckle3DInput,
     mesh_input: *const meshtypes.MeshInput,
-    coord_bound_cache: *?f64,
+    bounds_cache: *?Speckle3DReferenceBounds,
 ) !shadertypes.Speckle3DPrepared {
-    const coord_bound = coord_bound_cache.* orelse blk: {
-        var max_abs_node: f64 = 0;
-        for (0..mesh_input.connect.getElemsNum()) |ee| {
-            for (mesh_input.connect.getElem(ee)) |node_idx| {
-                for (mesh_input.coords.getVecSlice(node_idx)) |coord| {
-                    if (!std.math.isFinite(coord)) return error.NonFiniteCoordinates;
-                    max_abs_node = @max(max_abs_node, @abs(coord));
-                }
-            }
-        }
-        // Linear/bilinear interpolation is a convex combination inside the element.
-        // For higher order, bound the sum of absolute shape weights: Quad8 corner
-        // weights have a combined magnitude <= 3 and each midside weight is <= 1.
-        // Tri6 and Quad9 have smaller bounds. Leave slack for edge tolerances and rounding.
-        const weight_bound: f64 = switch (mesh_input.mesh_type) {
-            .tri3, .tri3opt, .quad4 => 2,
-            .tri6, .quad8, .quad9 => 8,
-        };
-        const bound = max_abs_node * weight_bound;
-        coord_bound_cache.* = bound;
-        break :blk bound;
+    const bounds = bounds_cache.* orelse blk: {
+        const bounds = try speckle3DReferenceBounds(mesh_input);
+        bounds_cache.* = bounds;
+        break :blk bounds;
     };
-    try speckle3d.validateReferenceRange(input.params, coord_bound);
+    try speckle3d.validateReferenceRange(input.params, bounds.range_bound);
     const factors = speckleScaleFactors(input.scaling, input.bits);
+    const prepared = input.params.prepare();
+    var sampler: speckle3d.Sampler = .{ .cell_hash = prepared };
+    if (input.evaluator == .gradient_lattice and mesh_input.connect.getElemsNum() != 0) {
+        if (try speckle3d.GradientLattice.initWithScratch(
+            outer_alloc,
+            local_alloc,
+            &prepared,
+            bounds.lo,
+            bounds.hi,
+            speckle3d.GradientLattice.max_table_bytes,
+        )) |lattice| sampler = .{ .gradient_lattice = lattice };
+    }
     return .{
-        .sampler = input.params.prepare(),
+        .sampler = sampler,
         .output_gain = input.output_gain,
         .output_offset = input.output_offset,
         .scale_mul = factors.mul,
@@ -602,15 +675,16 @@ fn createFuncMultiStaticFromInput(
 
 fn createPipeSourceStaticFromInput(
     allocator: std.mem.Allocator,
+    local_alloc: std.mem.Allocator,
     input: shadertypes.PipeSourceInput,
     mesh_input: *const meshtypes.MeshInput,
-    speckle3d_coord_bound: *?f64,
+    speckle3d_bounds: *?Speckle3DReferenceBounds,
 ) !shadertypes.PipeSourceStatic {
     const connect = &mesh_input.connect;
     return switch (input) {
         .speckle => |speckle| .{ .speckle = try createSpeckleStaticFromInput(allocator, speckle, mesh_input) },
         .speckle3d => |speckle| .{
-            .speckle3d = try createSpeckle3DStaticFromInput(speckle, mesh_input, speckle3d_coord_bound),
+            .speckle3d = try createSpeckle3DStaticFromInput(allocator, local_alloc, speckle, mesh_input, speckle3d_bounds),
         },
         .nodal => |n| .{ .nodal = createNodalStaticFromInput(n) },
         .tex_u8 => |t| .{ .tex_u8 = try createTextureStaticFromInput(
@@ -2326,6 +2400,7 @@ test "static preparation caches scaling and only prepares active roles" {
     };
     const mono = try createMeshStaticFromInput(
         alloc,
+        std.testing.allocator,
         &input,
         shadertypes.ActiveShaderRoles.initOne(.mono),
     );
@@ -2335,6 +2410,7 @@ test "static preparation caches scaling and only prepares active roles" {
     try std.testing.expectApproxEqAbs(@as(F, -0.15), nodal.scale_add, 1e-15);
     const rgb = try createMeshStaticFromInput(
         alloc,
+        std.testing.allocator,
         &input,
         shadertypes.ActiveShaderRoles.initOne(.rgb),
     );
@@ -2344,6 +2420,7 @@ test "static preparation caches scaling and only prepares active roles" {
     try std.testing.expect(rgb.hit_selections.get(.rgb).contains(.surf_norm));
     const combined = try createMeshStaticFromInput(
         alloc,
+        std.testing.allocator,
         &input,
         shadertypes.ActiveShaderRoles.initMany(&.{ .mono, .rgb }),
     );
@@ -2507,7 +2584,7 @@ test "malformed multifield texture layouts are rejected before allocation withou
     }
 }
 
-test "3D speckle static preparation rejects unresolved reference lattices" {
+test "3D speckle static preparation selects evaluators and validates reference ranges" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
@@ -2535,33 +2612,39 @@ test "3D speckle static preparation rejects unresolved reference lattices" {
     };
     const mono = shadertypes.ActiveShaderRoles.initOne(.mono);
     const both = shadertypes.ActiveShaderRoles.initMany(&.{ .mono, .ir });
-    _ = try createMeshStaticFromInput(alloc, &mesh, both);
+    const defaults = try createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, both);
+    try std.testing.expect(defaults.shaders.mono.?.direct.speckle3d.sampler == .gradient_lattice);
+    mesh.shaders.mono_direct.?.speckle3d.evaluator = .cell_hash;
+    const hashed = try createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, mono);
+    try std.testing.expect(hashed.shaders.mono.?.direct.speckle3d.sampler == .cell_hash);
+    mesh.shaders.mono_direct.?.speckle3d.evaluator = .gradient_lattice;
     connect[7] = 8;
-    try std.testing.expectError(error.Speckle3DCoordinateRange, createMeshStaticFromInput(alloc, &mesh, both));
+    try std.testing.expectError(error.Speckle3DCoordinateRange, createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, both));
     connect[7] = 7;
 
     // The second stage must check its own spacing even after the bound has been cached.
     stages[1].shader.shader.speckle3d.params.perlin.cell_size = std.math.floatEps(F);
-    _ = try createMeshStaticFromInput(alloc, &mesh, mono);
-    try std.testing.expectError(error.Speckle3DCoordinateRange, createMeshStaticFromInput(alloc, &mesh, both));
+    _ = try createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, mono);
+    try std.testing.expectError(error.Speckle3DCoordinateRange, createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, both));
 
     // This spacing resolves on the same linear reference range, but not with the
     // conservative envelope for overshoot in a quadratic element.
     mesh.shaders.mono_direct.?.speckle3d.params.perlin.cell_size = 16 * std.math.floatEps(F);
-    try std.testing.expectError(error.Speckle3DCoordinateRange, createMeshStaticFromInput(alloc, &mesh, mono));
+    try std.testing.expectError(error.Speckle3DCoordinateRange, createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, mono));
     var linear = mesh;
     linear.mesh_type = .quad4;
     linear.connect = meshtypes.Connect.init(connect[0..4], 1, 4);
-    _ = try createMeshStaticFromInput(alloc, &linear, mono);
+    const oversized = try createMeshStaticFromInput(alloc, std.testing.allocator, &linear, mono);
+    try std.testing.expect(oversized.shaders.mono.?.direct.speckle3d.sampler == .cell_hash);
 
     // In f64 this subnormal spacing would overflow coordinate / cell_size.
     linear.shaders.mono_direct.?.speckle3d.params.perlin.cell_size = std.math.floatMin(F) * std.math.floatEps(F);
-    try std.testing.expectError(error.Speckle3DCoordinateRange, createMeshStaticFromInput(alloc, &linear, mono));
+    try std.testing.expectError(error.Speckle3DCoordinateRange, createMeshStaticFromInput(alloc, std.testing.allocator, &linear, mono));
     linear.shaders.mono_direct.?.speckle3d.params.perlin.cell_size = 0;
-    try std.testing.expectError(error.InvalidSpeckleCellSize, createMeshStaticFromInput(alloc, &linear, mono));
+    try std.testing.expectError(error.InvalidSpeckleCellSize, createMeshStaticFromInput(alloc, std.testing.allocator, &linear, mono));
 
     coords[0] = std.math.nan(F);
-    try std.testing.expectError(error.NonFiniteCoordinates, createMeshStaticFromInput(alloc, &mesh, mono));
+    try std.testing.expectError(error.NonFiniteCoordinates, createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, mono));
 }
 
 test "speckle direct and pipe frame preparation borrow calibrated resources" {
@@ -2594,7 +2677,7 @@ test "speckle direct and pipe frame preparation borrow calibrated resources" {
         },
     };
     const roles = shadertypes.ActiveShaderRoles.initMany(&.{ .mono, .ir });
-    const static = try createMeshStaticFromInput(alloc, &mesh, roles);
+    const static = try createMeshStaticFromInput(alloc, std.testing.allocator, &mesh, roles);
     const mono = static.shaders.mono.?.direct.speckle;
     const ir = static.shaders.ir.?.pipe.stages[0].shader.shader.speckle;
     try std.testing.expect(mono != ir);
@@ -2642,7 +2725,7 @@ test "speckle direct and pipe frame preparation borrow calibrated resources" {
     wider_coords[9] = 2;
     var wider = mesh;
     wider.coords = meshtypes.Coords.init(&wider_coords, 4);
-    const wide_static = try createMeshStaticFromInput(alloc, &wider, shadertypes.ActiveShaderRoles.initOne(.mono));
+    const wide_static = try createMeshStaticFromInput(alloc, std.testing.allocator, &wider, shadertypes.ActiveShaderRoles.initOne(.mono));
     const wide = wide_static.shaders.mono.?.direct.speckle;
     const base_grid = mono.resources.data.classified_binned.params.cells_per_uv;
     const wide_grid = wide.resources.data.classified_binned.params.cells_per_uv;

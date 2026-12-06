@@ -59,6 +59,7 @@ pub const Disk2DParams = core.Disk2DParams;
 pub const Gaussian2DParams = core.Gaussian2DParams;
 pub const Perlin2DParams = core.Perlin2DParams;
 pub const Speckle3DInput = core.Speckle3DInput;
+pub const Speckle3DEvaluator = core.Speckle3DEvaluator;
 pub const Speckle3DParams = core.Speckle3DParams;
 pub const Perlin3DParams = core.Perlin3DParams;
 pub const ShaderPipeInput = core.ShaderPipeInput;

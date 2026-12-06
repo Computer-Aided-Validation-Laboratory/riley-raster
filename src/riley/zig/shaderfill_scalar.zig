@@ -359,6 +359,7 @@ pub inline fn evalSpeckleScal(
 }
 
 pub fn evalSpeckle3D(coords_ref: [3]F, shader: *const shadertypes.Speckle3DPrepared) F {
-    const value = shader.sampler.sample(coords_ref) * shader.output_gain + shader.output_offset;
+    const sample = shader.sampler.sample(coords_ref);
+    const value = sample * shader.output_gain + shader.output_offset;
     return value * shader.scale_mul + shader.scale_add;
 }

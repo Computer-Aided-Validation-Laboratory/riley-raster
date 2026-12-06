@@ -359,7 +359,7 @@ fn rasterIntoValidated(
 
     // Init. static data across all frames - here we reshape uv's once if we have them so
     // we don't need to do this every frames
-    const mesh_static = try createMeshStaticSliceFromInput(static_alloc, meshes, cams);
+    const mesh_static = try createMeshStaticSliceFromInput(static_alloc, outer_alloc, meshes, cams);
     const camera_meshes = try initCameraMeshSelections(static_alloc, cams, mesh_static);
 
     // Timing hooks for frame buffer setup, render time and E2E times
@@ -1337,6 +1337,7 @@ fn initCameraPreparedSlice(
 
 fn createMeshStaticSliceFromInput(
     allocator: std.mem.Allocator,
+    local_alloc: std.mem.Allocator,
     meshes: []const meshtypes.MeshInput,
     cameras: []const cameraprojops.CameraPrepared,
 ) ![]meshtypes.MeshStatic {
@@ -1348,7 +1349,7 @@ fn createMeshStaticSliceFromInput(
     }
 
     for (meshes, 0..) |mesh, ii| {
-        mesh_static[ii] = try meshpipeline.createMeshStaticFromInput(allocator, &mesh, active_roles);
+        mesh_static[ii] = try meshpipeline.createMeshStaticFromInput(allocator, local_alloc, &mesh, active_roles);
         mesh_static[ii].scene_mesh_idx = ii;
     }
 
@@ -2099,7 +2100,7 @@ test "experimental speckles render a partial packet through direct and pipe shad
             else
                 .{ .mono_direct = direct },
         };
-        const mesh_static = try createMeshStaticSliceFromInput(static_alloc, &.{mesh}, cams);
+        const mesh_static = try createMeshStaticSliceFromInput(static_alloc, std.testing.allocator, &.{mesh}, cams);
         const shader = &mesh_static[0].shaders.mono.?;
         try std.testing.expectEqual(piped, shader.* == .pipe);
         // Keep the normally prepared UVs and pipeline layout, substituting only the sampler.
@@ -2141,6 +2142,101 @@ test "experimental speckles render a partial packet through direct and pipe shad
             errdefer std.debug.print("experimental speckle pixel ({d}, {d}), piped={}\n", .{ col, row, piped });
             try std.testing.expectApproxEqAbs(0.5 * (u + v), pixels[row * cols + col], tol);
         };
+    }
+}
+
+test "3D Perlin prepared lattice renders curved negative reference coordinates exactly" {
+    const alloc = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const static_alloc = arena.allocator();
+    const side = 32;
+    const pitch: F = 1.0 / 16.0;
+    const cell_size: F = 1.0 / 32.0;
+    const cams = try initCameraPreparedSlice(static_alloc, &.{.{
+        .pixels_num = .{ side, side },
+        .pixels_size = .{ pitch, pitch },
+        .pos_world = .{ .vec = .{ 0, 0, 2 } },
+        .rot_world = rotation.Rotation.init(0, 0, 0),
+        .roi_cent_world = .{ .vec = .{ 0, 0, 0 } },
+        .focal_length = 2,
+        .sub_sample = 1,
+        .background_value = -1,
+    }});
+    const config: rasterconfig.RasterConfig = .{
+        .save_strategy = .memory,
+        .advanced = .{ .raster = .{ .buffer_mode = .tile_local, .tile_size_override = 8 } },
+    };
+    const xy = [9][2]F{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 }, .{ 0, -1 }, .{ 1, 0 }, .{ 0, 1 }, .{ -1, 0 }, .{ 0, 0 } };
+    var coords: [27]F = undefined;
+    var nodes = [_]usize{ 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+    var disp = try @import("fieldtypes.zig").Field.initAlloc(static_alloc, 1, 9, 3);
+    @memset(disp.array.slice, 0);
+    for (xy, 0..) |pt, n| {
+        const dx = pt[0] - 0.25;
+        const z = -1.25 + 0.5 * dx * dx;
+        coords[3 * n ..][0..3].* = .{ pt[0], pt[1], z };
+        // Render flat geometry while sampling the curved reference material.
+        disp.array.set(&.{ 0, n, 2 }, -z);
+    }
+    const direct: shadertypes.ShaderMonoInput = .{ .speckle3d = .{
+        .params = .{ .perlin = .{ .cell_size = cell_size, .transition_width = 0.6 } },
+        .bits = null,
+    } };
+    for ([_]bool{ false, true }) |piped| {
+        var input_stages: [1]shadertypes.ShaderPipeStageInput = undefined;
+        const mesh: meshtypes.MeshInput = .{
+            .mesh_type = .quad9,
+            .coords = meshtypes.Coords.init(&coords, 9),
+            .connect = meshtypes.Connect.init(&nodes, 1, 9),
+            .disp = disp,
+            .shaders = if (piped)
+                .{ .mono_pipe = shaderops.identityMulti(1, shaderops.monoToPipeSource(direct), &input_stages) }
+            else
+                .{ .mono_direct = direct },
+        };
+        const mesh_static = try createMeshStaticSliceFromInput(static_alloc, alloc, &.{mesh}, cams);
+        const selections = try initCameraMeshSelections(static_alloc, cams, mesh_static);
+        var stage: [1]shadertypes.ShaderPipeStageStatic = undefined;
+        const shader = switch (mesh_static[0].shaders.mono.?) {
+            .direct => |*mono| &mono.speckle3d,
+            .pipe => |*pipe| blk: {
+                stage[0] = pipe.stages[0];
+                pipe.stages = &stage;
+                break :blk &stage[0].shader.shader.speckle3d;
+            },
+        };
+        try std.testing.expect(shader.sampler == .gradient_lattice);
+        // The lowest nodal Z is -39 cells, but the interior falls into cell -40.
+        try std.testing.expect(shader.sampler.gradient_lattice.min_cell[2] <= -40);
+
+        // Change only on-demand seeds for the first render. An accidental hash path
+        // (including the checked fallback) won't reproduce the prepared table's image.
+        const prepared = shader.sampler.gradient_lattice.prepared;
+        shader.sampler.gradient_lattice.prepared.seed ^= 0x67a5f5ad;
+        var pixels: [2][side * side]F = undefined;
+        for (&pixels) |*out| {
+            var image = try ndarray.NDArray(F).init(static_alloc, out, &.{ 1, 1, 1, side, side });
+            try dispatchFrameJobsOffline(
+                alloc,
+                &.{.{ .io = std.testing.io, .workers = 1 }},
+                cams,
+                config,
+                null,
+                null,
+                1,
+                1,
+                selections,
+                &image,
+                null,
+            );
+            shader.sampler = .{ .cell_hash = prepared };
+        }
+        try std.testing.expectEqualSlices(u8, std.mem.asBytes(&pixels[1]), std.mem.asBytes(&pixels[0]));
+        const x = 3.5 * pitch;
+        const z = -1.25 + 0.5 * (x - 0.25) * (x - 0.25);
+        const expected = shader.sampler.sample(.{ x, -0.5 * pitch, z });
+        try std.testing.expectApproxEqAbs(expected, pixels[0][16 * side + 19], if (F == f32) 2e-4 else 1e-10);
     }
 }
 
