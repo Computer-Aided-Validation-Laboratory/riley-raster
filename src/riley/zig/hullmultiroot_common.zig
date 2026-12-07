@@ -16,6 +16,8 @@ const geometrykernels = @import("geometrykernels.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemfacing = @import("elemfacing.zig");
 const patchcertificate = @import("patchcertificate.zig");
+const seedorder = @import("multirootseedorder.zig");
+const rasterconfig = @import("rasterconfig.zig");
 const MultirootPatchCertificate = @import("rasterconfig.zig").MultirootPatchCertificate;
 const hulledge = @import("hulledge.zig");
 const shapefun = @import("shapefun.zig");
@@ -375,12 +377,20 @@ pub fn initialSeeds(comptime N: usize) [if (N == 6) 4 else 5][2]F {
     return seeds;
 }
 
+pub fn childSeeds(comptime N: usize) [4][2]F {
+    const initial = initialSeeds(N);
+    return if (N == 6) .{ initial[1], initial[2], initial[3], initial[0] } else initial[1..5].*;
+}
+
 fn projectChildPoints(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
     mode: MultirootPatchCertificate,
+    depth_bounds: ?*patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_child: ?*seedorder.Child,
 ) struct { points: Points, certificate: patchcertificate.Certificate } {
     @setFloatMode(.strict);
     const parents = comptime geometrykernels.parentNodeCoords(N);
@@ -416,6 +426,42 @@ fn projectChildPoints(
     }
     const controls = elemfacing.buildControls(N, child.x, child.y, child.z);
     const certificate = patchcertificate.classify(N, mode, controls, scale);
+    if (seed_child) |seed| {
+        switch (seed_mode) {
+            .s0, .s1 => unreachable,
+            .s2, .s3 => {
+                var min_z = std.math.inf(F);
+                var max_abs_z = scale[2];
+                for (controls.z) |z| {
+                    min_z = @min(min_z, z);
+                    max_abs_z = @max(max_abs_z, @abs(z));
+                }
+                const lower = min_z - 2048 * std.math.floatEps(F) * max_abs_z;
+                if (lower > tol.culling.projective_z_min) seed.min_depth = lower;
+            },
+            .s4, .s5 => {
+                const centre: F = if (N == 6) 1.0 / 3.0 else 0;
+                var weights: [N]F = undefined;
+                var du: [N]F = undefined;
+                var dv: [N]F = undefined;
+                shapefun.shapeFunc(N, centre, centre, &weights, &du, &dv);
+                var xyz: @Vector(3, F) = @splat(0);
+                for (weights, 0..) |w, ii| {
+                    xyz += @as(@Vector(3, F), @splat(w)) *
+                        @as(@Vector(3, F), .{ child.x[ii], child.y[ii], child.z[ii] });
+                }
+                if (xyz[2] > tol.culling.projective_z_min) {
+                    const offsets = camera.calcRasterOffsets();
+                    const px = xyz[0] / xyz[2] + offsets.x_off;
+                    const py = xyz[1] / xyz[2] + offsets.y_off;
+                    if (std.math.isFinite(px) and std.math.isFinite(py)) seed.projected = .{ px, py };
+                }
+            },
+        }
+    }
+    if (depth_bounds) |bounds| {
+        bounds.* = if (certificate == .back) .{} else patchcertificate.boundDepth(N, controls, scale);
+    }
     return .{
         .points = if (certificate == .back) .{} else buildPointsFromControls(
             bernstein.controlCount(N),
@@ -458,8 +504,11 @@ fn prepareBezierLeafPreCalc(
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
     mode: MultirootPatchCertificate,
+    depth_bounds: ?*patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_child: ?*seedorder.Child,
 ) BezierLeafPreCalc {
-    const child = projectChildPoints(N, camera, coords, region, mode);
+    const child = projectChildPoints(N, camera, coords, region, mode, depth_bounds, seed_mode, seed_child);
     if (child.certificate == .back) return .{ .poly = .{ .certificate = .back } };
     const projected = child.points;
     var tol_edge: [9]F = undefined;
@@ -489,8 +538,11 @@ fn prepareBezierLeafOnTheFly(
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
     mode: MultirootPatchCertificate,
+    depth_bounds: ?*patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_child: ?*seedorder.Child,
 ) BezierLeafOnTheFly {
-    const child = projectChildPoints(N, camera, coords, region, mode);
+    const child = projectChildPoints(N, camera, coords, region, mode, depth_bounds, seed_mode, seed_child);
     if (child.certificate == .back) return .{ .poly = .{ .certificate = .back } };
     const projected = child.points;
     var leaf = BezierLeafOnTheFly{
@@ -515,6 +567,9 @@ pub fn prepareFourBezierLeavesPreCalc(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     mode: MultirootPatchCertificate,
+    depth_bounds: ?*[4]patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_children: ?*[4]seedorder.Child,
     output: *[4]BezierLeafPreCalc,
 ) void {
     inline for (0..4) |ii| {
@@ -526,6 +581,9 @@ pub fn prepareFourBezierLeavesPreCalc(
             coords,
             region,
             mode,
+            if (depth_bounds) |bounds| &bounds[ii] else null,
+            seed_mode,
+            if (seed_children) |children| &children[ii] else null,
         );
     }
 }
@@ -535,6 +593,9 @@ pub fn prepareFourBezierLeavesOnTheFly(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     mode: MultirootPatchCertificate,
+    depth_bounds: ?*[4]patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_children: ?*[4]seedorder.Child,
     output: *[4]BezierLeafOnTheFly,
 ) void {
     inline for (0..4) |ii| {
@@ -545,6 +606,9 @@ pub fn prepareFourBezierLeavesOnTheFly(
             coords,
             region,
             mode,
+            if (depth_bounds) |bounds| &bounds[ii] else null,
+            seed_mode,
+            if (seed_children) |children| &children[ii] else null,
         );
     }
 }
@@ -554,6 +618,9 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     mode: MultirootPatchCertificate,
+    depth_bounds: ?*[4]patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_children: ?*[4]seedorder.Child,
     output: *[4]BezierLeafPreCalc,
 ) void {
     prepareFourBezierLeavesPreCalc(
@@ -562,6 +629,9 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
         camera,
         coords,
         mode,
+        depth_bounds,
+        seed_mode,
+        seed_children,
         output,
     );
 }
@@ -571,6 +641,9 @@ pub fn prepareFourBezierLeavesOnTheFlyScalar(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     mode: MultirootPatchCertificate,
+    depth_bounds: ?*[4]patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_children: ?*[4]seedorder.Child,
     output: *[4]BezierLeafOnTheFly,
 ) void {
     prepareFourBezierLeavesOnTheFly(
@@ -578,6 +651,9 @@ pub fn prepareFourBezierLeavesOnTheFlyScalar(
         camera,
         coords,
         mode,
+        depth_bounds,
+        seed_mode,
+        seed_children,
         output,
     );
 }

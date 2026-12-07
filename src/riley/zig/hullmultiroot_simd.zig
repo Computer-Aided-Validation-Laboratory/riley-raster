@@ -178,6 +178,9 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     mode: @import("rasterconfig.zig").MultirootPatchCertificate,
+    depth_bounds: ?*[4]@import("patchcertificate.zig").DepthBounds,
+    seed_mode: @import("rasterconfig.zig").MultirootSeedOrder,
+    seed_children: ?*[4]@import("multirootseedorder.zig").Child,
     output: *[4]hullmultiroot_common.BezierLeafPreCalc,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesPreCalc(
@@ -186,6 +189,9 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
         camera,
         coords,
         mode,
+        depth_bounds,
+        seed_mode,
+        seed_children,
         output,
     );
 }
@@ -195,6 +201,9 @@ pub fn prepareFourBezierLeavesOnTheFlySIMD(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     mode: @import("rasterconfig.zig").MultirootPatchCertificate,
+    depth_bounds: ?*[4]@import("patchcertificate.zig").DepthBounds,
+    seed_mode: @import("rasterconfig.zig").MultirootSeedOrder,
+    seed_children: ?*[4]@import("multirootseedorder.zig").Child,
     output: *[4]hullmultiroot_common.BezierLeafOnTheFly,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesOnTheFly(
@@ -202,6 +211,9 @@ pub fn prepareFourBezierLeavesOnTheFlySIMD(
         camera,
         coords,
         mode,
+        depth_bounds,
+        seed_mode,
+        seed_children,
         output,
     );
 }

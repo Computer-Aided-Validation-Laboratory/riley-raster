@@ -43,6 +43,8 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.MultirootSolverMode = .fast,
+    seed_order: rastcfg.MultirootSeedOrder = .s0,
+    depth_pruning: rastcfg.MultirootDepthPruning = .off,
     patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     multi_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
@@ -94,6 +96,14 @@ fn parseArgs(args: anytype) !BenchArgs {
         } else if (std.mem.eql(u8, key, "--mode")) {
             result.mode = std.meta.stringToEnum(
                 rastcfg.MultirootSolverMode,
+                value,
+            ) orelse return error.InvalidMode;
+        } else if (std.mem.eql(u8, key, "--seed-order")) {
+            result.seed_order = std.meta.stringToEnum(rastcfg.MultirootSeedOrder, value) orelse
+                return error.InvalidMode;
+        } else if (std.mem.eql(u8, key, "--depth-pruning")) {
+            result.depth_pruning = std.meta.stringToEnum(
+                rastcfg.MultirootDepthPruning,
                 value,
             ) orelse return error.InvalidMode;
         } else if (std.mem.eql(u8, key, "--patch-certificate")) {
@@ -425,6 +435,8 @@ pub fn main(init: std.process.Init) !void {
                     .mode = args.mode,
                     .edge_fun_mode = args.multi_root_edge_mode,
                     .patch_certificate = args.patch_certificate,
+                    .depth_pruning = args.depth_pruning,
+                    .seed_order = args.seed_order,
                 },
             },
         },

@@ -9,6 +9,7 @@
 const matslice = @import("matslice.zig");
 const ndarray = @import("ndarray.zig");
 const hullmultiroot_common = @import("hullmultiroot_common.zig");
+const seedorder = @import("multirootseedorder.zig");
 const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
@@ -797,7 +798,16 @@ fn rasterNewtonMultiImpl(
     else
         hullmultiroot_common.uniqueChildMask(leaves_on_the_fly);
 
+    const depth_bounds = if (hull_multiroot.depth_bounds.len != 0)
+        &hull_multiroot.depth_bounds[slot]
+    else
+        null;
+
     const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
+    const child_seeds = comptime hullmultiroot_common.childSeeds(N);
+    const seed_mode = ctx_rast.config.advanced.solver.multiroot.fastSeedOrder();
+    const seed_data = if (hull_multiroot.seed_order.len != 0) &hull_multiroot.seed_order[slot] else null;
+    const attempts = if (seed_mode == .s0) seeds.len else child_seeds.len;
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row_offset = scratch_y * subpx_dom.tile_size;
@@ -831,7 +841,9 @@ fn rasterNewtonMultiImpl(
             var best_weights: ?[N]F = null;
             var best_xi: F = 0;
             var best_eta: F = 0;
-            for (seeds) |seed| {
+            const order = seedorder.forRay(seed_mode, seed_data, child_mask, ideal_x, ideal_y);
+            for (0..attempts) |attempt| {
+                const seed = if (seed_mode == .s0) seeds[attempt] else child_seeds[seedorder.childAt(order, attempt)];
                 if (solveMultiRootSeedScal(
                     GeomKern,
                     report_mode,
@@ -854,6 +866,8 @@ fn rasterNewtonMultiImpl(
                             N,
                             child_mask,
                             unique_children,
+                            depth_bounds,
+                            .{ ideal_x - subpx_dom.x_off, ideal_y - subpx_dom.y_off },
                             hit.xi,
                             hit.eta,
                             hit.norm_resid,

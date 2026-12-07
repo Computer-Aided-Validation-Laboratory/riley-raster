@@ -100,10 +100,22 @@ pub const SolverTuningMultiroot = struct {
     mode: MultirootSolverMode = .fast,
     edge_fun_mode: EdgeFunMode = .pre_calc,
     patch_certificate: MultirootPatchCertificate = .bernstein,
+    depth_pruning: MultirootDepthPruning = .off,
+    seed_order: MultirootSeedOrder = .s0,
+
+    pub fn fastSeedOrder(self: SolverTuningMultiroot) MultirootSeedOrder {
+        return if (F == f64 and self.mode == .fast) self.seed_order else .s0;
+    }
 };
 
+/// Fast multiroot seed experiments. Robust always uses the S0 order.
+pub const MultirootSeedOrder = enum { s0, s1, s2, s3, s4, s5 };
+
+/// Element-local depth pruning after a hit in an injective child.
+pub const MultirootDepthPruning = enum { off, patch_bounds };
+
 /// Facing and optional closed-domain injectivity tests for f64 multiroot child patches.
-pub const MultirootPatchCertificate = enum { bernstein, berstein_solzhu, bernstein_jac };
+pub const MultirootPatchCertificate = enum { bernstein, bernstein_solzhu, bernstein_jac };
 
 /// Selects whether edge functions are evaluated on demand or precomputed.
 pub const EdgeFunMode = enum {

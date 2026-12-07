@@ -7,6 +7,8 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const report = @import("report.zig");
+const seedorder = @import("multirootseedorder.zig");
+const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const shaderfunc = @import("shaderfunc.zig");
 const fieldtypes = @import("fieldtypes.zig");
@@ -1480,6 +1482,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             hulls: *meshtypes.MultiRootHulls,
             edge_fun_mode: rasterconfig.EdgeFunMode,
             patch_certificate: rasterconfig.MultirootPatchCertificate,
+            seed_mode: rasterconfig.MultirootSeedOrder,
         };
 
         fn runPrepareMultiRootElems(
@@ -1503,6 +1506,12 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 };
 
                 const leaf_offset = @as(usize, register_ref) * 4;
+                const depth_bounds = if (stage.hulls.depth_bounds.len != 0)
+                    &stage.hulls.depth_bounds[register_ref]
+                else
+                    null;
+                var children: [4]seedorder.Child = @splat(.{});
+                const seed_children = if (stage.hulls.seed_order.len != 0) &children else null;
                 if (stage.edge_fun_mode == .pre_calc) {
                     const leaf_slice =
                         stage.hulls.leaves_pre_calc[leaf_offset .. leaf_offset + 4];
@@ -1511,6 +1520,9 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                         stage.camera,
                         coords,
                         stage.patch_certificate,
+                        depth_bounds,
+                        stage.seed_mode,
+                        seed_children,
                         leaf_slice[0..4],
                     );
                 } else {
@@ -1521,8 +1533,14 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                         stage.camera,
                         coords,
                         stage.patch_certificate,
+                        depth_bounds,
+                        stage.seed_mode,
+                        seed_children,
                         leaf_slice[0..4],
                     );
+                }
+                if (seed_children) |seeds| {
+                    stage.hulls.seed_order[register_ref] = seedorder.prepare(stage.seed_mode, seeds);
                 }
             }
         }
@@ -1559,8 +1577,19 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 next_slot += 1;
             }
 
+            const seed_mode = self.multiroot.fastSeedOrder();
             self.mesh_workspace.hull_multiroot = .{
+                .seed_order = if (seed_mode != .s0 and seed_mode != .s1)
+                    try outer_alloc.alloc(seedorder.Prepared, multi_count)
+                else
+                    &.{},
                 .slot_by_visible_elem = vecslice.VecSlice(u32).init(slot_mem),
+                .depth_bounds = if (F == f64 and
+                    self.multiroot.depth_pruning == .patch_bounds and
+                    self.multiroot.patch_certificate != .bernstein)
+                    try outer_alloc.alloc([4]patchcertificate.DepthBounds, multi_count)
+                else
+                    &.{},
                 .leaves_pre_calc = if (self.multiroot.edge_fun_mode == .pre_calc)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafPreCalc,
@@ -1583,6 +1612,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .hulls = &self.mesh_workspace.hull_multiroot.?,
                 .edge_fun_mode = self.multiroot.edge_fun_mode,
                 .patch_certificate = self.multiroot.patch_certificate,
+                .seed_mode = seed_mode,
             };
             parachunkexec.runStaticRange(
                 self.chunk_exec,

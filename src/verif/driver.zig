@@ -82,6 +82,8 @@ const Request = struct {
     diagnose: bool = false,
     threads: u16 = 1,
     robust: bool = false,
+    seed_order: @import("../riley/zig/rasterconfig.zig").MultirootSeedOrder = .s0,
+    depth_pruning: @import("../riley/zig/rasterconfig.zig").MultirootDepthPruning = .off,
     patch_certificate: @import("../riley/zig/rasterconfig.zig").MultirootPatchCertificate = .bernstein,
     hull: rasterconfig.SingleRootHullConfig = .{},
 };
@@ -180,6 +182,8 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
             .multiroot = .{
                 .mode = if (request.robust) .robust else .fast,
                 .patch_certificate = request.patch_certificate,
+                .depth_pruning = request.depth_pruning,
+                .seed_order = request.seed_order,
             },
         } },
     }, null)).?;

@@ -45,7 +45,7 @@ pub fn classify(
 
     const unique = switch (config) {
         .bernstein => false,
-        .berstein_solzhu => compatible(lattice, &points, scale),
+        .bernstein_solzhu => compatible(lattice, &points, scale),
         .bernstein_jac => normalisedJacobian(N, lattice, &points, scale, err[2]),
     };
     return if (unique) .injective else .unknown;
@@ -227,10 +227,82 @@ fn normalisedJacobian(
     return true;
 }
 
+pub const DepthBounds = struct {
+    near_inv: F = 0,
+    // Lower affine bound on inverse depth in ideal raster coordinates,
+    // with the camera offsets removed.
+    plane: [3]F = @splat(0),
+};
+
+pub fn boundDepth(
+    comptime N: usize,
+    controls: elemfacing.Controls(bernstein.controlCount(N)),
+    scale: Vec3,
+) DepthBounds {
+    @setFloatMode(.strict);
+    const last = if (N == 6) 2 else 3;
+    const err = (2048 * eps) * @max(scale[2], -@reduce(.Min, @as(@Vector(bernstein.controlCount(N), f64), controls.z)), @reduce(.Max, @as(@Vector(bernstein.controlCount(N), f64), controls.z)));
+    var min_z = std.math.inf(f64);
+    for (controls.z) |z| min_z = @min(min_z, z);
+    min_z -= err;
+    if (!(min_z > buildconfig.config.tol.culling.projective_z_min)) return .{};
+
+    const x0 = controls.x[0] / controls.z[0];
+    const y0 = controls.y[0] / controls.z[0];
+    const dx1 = controls.x[1] / controls.z[1] - x0;
+    const dy1 = controls.y[1] / controls.z[1] - y0;
+    const dx2 = controls.x[last] / controls.z[last] - x0;
+    const dy2 = controls.y[last] / controls.z[last] - y0;
+    const det = dx1 * dy2 - dx2 * dy1;
+    if (!(@abs(det) > 16 * eps * (@abs(dx1 * dy2) + @abs(dx2 * dy1))))
+        return .{ .near_inv = (1 + 4 * eps) / min_z };
+    const dw1 = 1 / controls.z[1] - 1 / controls.z[0];
+    const dw2 = 1 / controls.z[last] - 1 / controls.z[0];
+    const a = (dw1 * dy2 - dw2 * dy1) / det;
+    const b = (dx1 * dw2 - dx2 * dw1) / det;
+
+    // Keep the fitted slopes and move the intercept below every lifted
+    // control (X/Z, Y/Z, 1/Z). The rational Bernstein weights preserve
+    // the inequality for every point on the patch.
+    var c = std.math.inf(f64);
+    for (controls.x, controls.y, controls.z) |x, y, z| {
+        const ax = a * x;
+        const by = b * y;
+        const margin = 16 * eps * (1 + @abs(ax) + @abs(by)) +
+            2048 * eps * (@abs(a) * @max(scale[0], @abs(x)) +
+                @abs(b) * @max(scale[1], @abs(y)));
+        const numerator = 1 - ax - by - margin;
+        const bound = numerator / (if (numerator >= 0) z + err else z - err);
+        if (!std.math.isFinite(bound)) return .{ .near_inv = (1 + 4 * eps) / min_z };
+        c = @min(c, bound - 4 * eps * @abs(bound));
+    }
+    return .{ .near_inv = (1 + 4 * eps) / min_z, .plane = .{ a, b, c } };
+}
+
+fn excludeFarther(depth: *const [4]DepthBounds, child: u3, ray: [2]F) u8 {
+    @setFloatMode(.strict);
+    const plane = depth[child].plane;
+    const ax = plane[0] * ray[0];
+    const by = plane[1] * ray[1];
+    const lower = ax + by + plane[2] -
+        16 * std.math.floatEps(F) * (@abs(ax) + @abs(by) + @abs(plane[2]));
+    var mask: u8 = 0;
+    for (depth, 0..) |other, ii| {
+        if (other.near_inv > 0 and
+            lower - other.near_inv > buildconfig.config.tol.geometry.depth_buff_inv_z_cmp)
+        {
+            mask |= @as(u8, 1) << @as(u3, @intCast(ii));
+        }
+    }
+    return mask;
+}
+
 pub fn resolve(
     comptime N: usize,
     remaining: u8,
     unique: u8,
+    depth: ?*const [4]DepthBounds,
+    ray: [2]F,
     xi: F,
     eta: F,
     norm_resid: F,
@@ -250,7 +322,12 @@ pub fn resolve(
             return remaining;
         break :blk @as(u3, @intFromBool(xi > 0)) + 2 * @as(u3, @intFromBool(eta > 0));
     };
-    return remaining & ~(unique & (@as(u8, 1) << child));
+    const hit_bit = @as(u8, 1) << child;
+    if (remaining & unique & hit_bit == 0) return remaining;
+    const unresolved = remaining & ~hit_bit;
+    if (unresolved == 0) return 0;
+    const farther = if (depth) |bounds| excludeFarther(bounds, child, ray) else 0;
+    return unresolved & ~farther;
 }
 
 test "certificate orientation counts and affine triangle" {
@@ -262,17 +339,17 @@ test "certificate orientation counts and affine triangle" {
         .z = @splat(1),
     };
     try std.testing.expectEqual(.unknown, classify(6, .bernstein, controls, .{ 2, 2, 1 }));
-    try std.testing.expectEqual(.injective, classify(6, .berstein_solzhu, controls, .{ 2, 2, 1 }));
+    try std.testing.expectEqual(.injective, classify(6, .bernstein_solzhu, controls, .{ 2, 2, 1 }));
     try std.testing.expectEqual(.injective, classify(6, .bernstein_jac, controls, .{ 2, 2, 1 }));
     var clipped = controls;
     clipped.z[0] = -1;
-    try std.testing.expectEqual(.unknown, classify(6, .berstein_solzhu, clipped, .{ 2, 2, 1 }));
+    try std.testing.expectEqual(.unknown, classify(6, .bernstein_solzhu, clipped, .{ 2, 2, 1 }));
 }
 
 test "ownership follows the hit and preserves shared edges" {
-    try std.testing.expectEqual(0b0011, resolve(6, 0b1011, 0b1001, 0.3, 0.3, 0));
-    try std.testing.expectEqual(0b1011, resolve(6, 0b1011, 0b1001, 0.25, 0.25, 0));
-    try std.testing.expectEqual(0b0000, resolve(9, 0b0100, 0b0100, -0.3, 0.3, 0));
+    try std.testing.expectEqual(0b0011, resolve(6, 0b1011, 0b1001, null, .{ 0, 0 }, 0.3, 0.3, 0));
+    try std.testing.expectEqual(0b1011, resolve(6, 0b1011, 0b1001, null, .{ 0, 0 }, 0.25, 0.25, 0));
+    try std.testing.expectEqual(0b0000, resolve(9, 0b0100, 0b0100, null, .{ 0, 0 }, -0.3, 0.3, 0));
 }
 
 test "affine quad and tensor fold certificates" {
@@ -282,7 +359,7 @@ test "affine quad and tensor fold certificates" {
         controls.y[ii] = -@as(f64, @floatFromInt(uv[1]));
         controls.z[ii] = 1;
     }
-    for ([_]rasterconfig.MultirootPatchCertificate{ .berstein_solzhu, .bernstein_jac }) |mode| {
+    for ([_]rasterconfig.MultirootPatchCertificate{ .bernstein_solzhu, .bernstein_jac }) |mode| {
         try std.testing.expectEqual(.injective, classify(9, mode, controls, .{ 2, 2, 1 }));
         var reflected = controls;
         for (&reflected.x) |*x| x.* = -x.*;
@@ -293,4 +370,33 @@ test "affine quad and tensor fold certificates" {
         }
         try std.testing.expectEqual(.unknown, classify(9, mode, folded, .{ 2, 2, 1 }));
     }
+}
+
+test "ray-specific depth exclusion preserves ties and unknown intervals" {
+    const depth = [4]DepthBounds{
+        .{ .near_inv = 5, .plane = .{ 1, 0, 3 } },
+        .{ .near_inv = 3 },
+        .{ .near_inv = 4 },
+        .{},
+    };
+    try std.testing.expectEqual(0b1100, resolve(9, 0b1111, 0b0001, &depth, .{ 1, 0 }, -0.3, -0.3, 0));
+    try std.testing.expectEqual(0b1110, resolve(9, 0b1111, 0b0001, &depth, .{ 0, 0 }, -0.3, -0.3, 0));
+    try std.testing.expectEqual(0b1111, resolve(9, 0b1111, 0b0001, &depth, .{ 1, 0 }, 0, -0.3, 0));
+}
+
+test "lifted control plane bounds perspective depth on a planar quad" {
+    if (F != f64) return error.SkipZigTest;
+    const controls: elemfacing.Controls(4) = .{
+        .x = .{ 0, 1, 1, 0 },
+        .y = .{ 0, 0, 1, 1 },
+        .z = .{ 1, 2, 2, 1 },
+    };
+    const bounds = boundDepth(4, controls, .{ 1, 1, 2 });
+    // Z = 1 + X, so 1/Z = 1 - X/Z across the projected patch.
+    for ([_]f64{ 0, 0.2, 0.5 }) |x| {
+        const lower = bounds.plane[0] * x + bounds.plane[2];
+        try std.testing.expect(lower <= 1 - x);
+        try std.testing.expectApproxEqAbs(1 - x, lower, 1e-10);
+    }
+    try std.testing.expect(bounds.near_inv >= 1);
 }
