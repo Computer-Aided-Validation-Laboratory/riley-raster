@@ -32,6 +32,16 @@ pub fn classify(
     controls: Controls(bernstein.controlCount(N)),
     min_depth: f64,
 ) Facing {
+    return classifyWithControlError(N, controls, min_depth, @splat(0));
+}
+
+pub fn classifyWithControlError(
+    comptime N: usize,
+    controls: Controls(bernstein.controlCount(N)),
+    min_depth: f64,
+    control_error: Vec3,
+) Facing {
+    @setFloatMode(.strict);
     const K = comptime bernstein.controlCount(N);
     const points: [K]Vec3 = blk: {
         var values: [K]Vec3 = undefined;
@@ -50,7 +60,7 @@ pub fn classify(
     // weight sum of at most nine. Absorb the conversion error using the
     // computed control scale, including the small difference from the
     // exact scale. Keep absolute floors for underflow.
-    const depth_error = (64 * eps) * scale[2];
+    const depth_error = (64 * eps) * scale[2] + control_error[2];
     for (points) |point| {
         if (point[2] - min_depth <= depth_error) return .uncertain;
     }
@@ -61,7 +71,12 @@ pub fn classify(
     // sum to one for each coefficient. Allow for control error, the two
     // convolutions (at most 4 and 9 terms per coefficient), and the
     // rounded weights and arithmetic within each term.
-    const margin = (65536 * eps) * scale[0] * scale[1] * scale[2];
+    const expanded = scale + control_error;
+    const extra = if (@reduce(.Or, control_error != @as(Vec3, @splat(0)))) 192 *
+        (control_error[0] * expanded[1] * expanded[2] +
+            scale[0] * control_error[1] * expanded[2] +
+            scale[0] * scale[1] * control_error[2]) else 0;
+    const margin = (65536 * eps) * scale[0] * scale[1] * scale[2] + extra;
     return if (N == 4)
         classifyBilinear(&points, margin)
     else if (N == 6)

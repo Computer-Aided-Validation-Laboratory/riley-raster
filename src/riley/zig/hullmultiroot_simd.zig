@@ -119,6 +119,7 @@ pub fn childMaskPreCalcSIMD(
 ) [S]u8 {
     var masks: @Vector(S, u8) = @splat(0);
     for (leaves, 0..) |*leaf, ii| {
+        if (leaf.poly.count < 3) continue;
         const min_x: VecSF = @splat(leaf.bbox[0]);
         const max_x: VecSF = @splat(leaf.bbox[1]);
         const min_y: VecSF = @splat(leaf.bbox[2]);
@@ -149,6 +150,7 @@ pub fn childMaskOnTheFlySIMD(
 ) [S]u8 {
     var masks: @Vector(S, u8) = @splat(0);
     for (leaves, 0..) |*leaf, ii| {
+        if (leaf.poly.count < 3) continue;
         const min_x: VecSF = @splat(leaf.bbox[0]);
         const max_x: VecSF = @splat(leaf.bbox[1]);
         const min_y: VecSF = @splat(leaf.bbox[2]);
@@ -175,6 +177,7 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    mode: @import("rasterconfig.zig").MultirootPatchCertificate,
     output: *[4]hullmultiroot_common.BezierLeafPreCalc,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesPreCalc(
@@ -182,6 +185,7 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
         prepareEdgesSIMD,
         camera,
         coords,
+        mode,
         output,
     );
 }
@@ -190,12 +194,14 @@ pub fn prepareFourBezierLeavesOnTheFlySIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    mode: @import("rasterconfig.zig").MultirootPatchCertificate,
     output: *[4]hullmultiroot_common.BezierLeafOnTheFly,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesOnTheFly(
         N,
         camera,
         coords,
+        mode,
         output,
     );
 }

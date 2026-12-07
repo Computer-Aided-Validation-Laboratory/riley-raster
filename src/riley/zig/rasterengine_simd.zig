@@ -8,6 +8,8 @@
 // --------------------------------------------------------------------------------------
 const matslice = @import("matslice.zig");
 const ndarray = @import("ndarray.zig");
+const hullmultiroot_common = @import("hullmultiroot_common.zig");
+const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const meshtypes = @import("meshtypes.zig");
@@ -47,6 +49,7 @@ pub const SubpxScratchBuffs = struct {
     filter_tmp: matslice.MatSlice(F),
     simd_chunks: []SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
+    multi_root_remaining: []u8,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -155,6 +158,7 @@ pub fn initSubpxScratch(
         .image = subpx_image_scratch,
         .filter_tmp = filter_tmp,
         .simd_chunks = subpx_simd_chunks,
+        .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64) subpx_tile_total_padded else 0),
         .multi_root_candidate_indices = try arena_alloc.alloc(
             u32,
             subpx_tile_total_padded,
@@ -676,6 +680,11 @@ fn rasterNewtonMultiSIMDImpl(
     else
         &.{};
 
+    const unique_children = if (edge_fun_mode == .pre_calc)
+        hullmultiroot_common.uniqueChildMask(leaves_pre_calc)
+    else
+        hullmultiroot_common.uniqueChildMask(leaves_on_the_fly);
+
     const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
 
     const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
@@ -746,6 +755,8 @@ fn rasterNewtonMultiSIMDImpl(
                 if (child_masks[lane] != 0) {
                     subpx_scratch.multi_root_candidate_indices[candidates_count] =
                         @intCast(sample_idx);
+                    if (unique_children != 0)
+                        subpx_scratch.multi_root_remaining[sample_idx] = child_masks[lane];
                     candidates_count += 1;
                     ctx_report.recordTessPasses(1);
                 }
@@ -754,9 +765,10 @@ fn rasterNewtonMultiSIMDImpl(
         }
     }
 
-    const candidates = subpx_scratch.multi_root_candidate_indices[0..candidates_count];
-    for (seeds) |seed| {
-        for (candidates) |idx| {
+    const candidates = subpx_scratch.multi_root_candidate_indices;
+    for (seeds, 0..) |seed, seed_idx| {
+        const unique = if (seed_idx + 1 < seeds.len) unique_children else 0;
+        for (candidates[0..candidates_count]) |idx| {
             const ll = chunk.count;
             chunk.scratch_x_u[ll] = idx % subpx_dom.tile_size;
             chunk.scratch_y_u[ll] = idx / subpx_dom.tile_size;
@@ -773,6 +785,7 @@ fn rasterNewtonMultiSIMDImpl(
                 ctx_report,
                 subpx_dom,
                 nodes_coords,
+                unique,
                 &chunk,
                 subpx_scratch,
             );
@@ -785,9 +798,20 @@ fn rasterNewtonMultiSIMDImpl(
             ctx_report,
             subpx_dom,
             nodes_coords,
+            unique,
             &chunk,
             subpx_scratch,
         );
+        if (unique != 0) {
+            var remaining_count: usize = 0;
+            for (candidates[0..candidates_count]) |idx| {
+                if (subpx_scratch.multi_root_remaining[idx] == 0) continue;
+                candidates[remaining_count] = idx;
+                remaining_count += 1;
+            }
+            candidates_count = remaining_count;
+            if (candidates_count == 0) break;
+        }
     }
 
     return shadeNewtonWinnersSIMD(
@@ -865,6 +889,7 @@ fn solveMultiRootChunk(
     ctx_report: report.ReportContext(report_mode),
     subpx_dom: rasterengine_common.SubpxDom,
     nodes_coords: rasterfrontend.Vec3Slices(F),
+    unique: u8,
     chunk: *SubpxSimdChunk,
     subpx_scratch: *ScratchBuffs,
 ) void {
@@ -978,6 +1003,18 @@ fn solveMultiRootChunk(
 
         const scratch_idx = chunk.scratch_y_u[ll] * subpx_dom.tile_size +
             chunk.scratch_x_u[ll];
+
+        if (unique != 0) {
+            const remaining = &subpx_scratch.multi_root_remaining[scratch_idx];
+            remaining.* = patchcertificate.resolve(
+                N,
+                remaining.*,
+                unique,
+                xi,
+                eta,
+                state.norm_resid_mag,
+            );
+        }
 
         if (subpx_scratch.mask[scratch_idx]) {
             var old_weights: [N]F = undefined;

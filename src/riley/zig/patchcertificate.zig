@@ -1,0 +1,296 @@
+// --------------------------------------------------------------------------------------
+// Riley - A High Performance Rasteriser for DIC UQ
+// --------------------------------------------------------------------------------------
+
+const std = @import("std");
+const bernstein = @import("bernstein.zig");
+const elemfacing = @import("elemfacing.zig");
+const rasterconfig = @import("rasterconfig.zig");
+const buildconfig = @import("buildconfig.zig");
+const F = buildconfig.F;
+
+pub const Certificate = enum(u8) { unknown, back, injective };
+
+const UV = [2]usize;
+const triangle = [6]UV{ .{ 0, 0 }, .{ 2, 0 }, .{ 0, 2 }, .{ 1, 0 }, .{ 1, 1 }, .{ 0, 1 } };
+const quad = [9]UV{ .{ 0, 0 }, .{ 2, 0 }, .{ 2, 2 }, .{ 0, 2 }, .{ 1, 0 }, .{ 2, 1 }, .{ 1, 2 }, .{ 0, 1 }, .{ 1, 1 } };
+const bilinear = [4]UV{ .{ 0, 0 }, .{ 1, 0 }, .{ 1, 1 }, .{ 0, 1 } };
+const Vec3 = @Vector(3, f64);
+const eps = std.math.floatEps(f64);
+
+pub fn classify(
+    comptime N: usize,
+    config: rasterconfig.MultirootPatchCertificate,
+    controls: elemfacing.Controls(bernstein.controlCount(N)),
+    parent_scale: Vec3,
+) Certificate {
+    @setFloatMode(.strict);
+    const lattice = comptime if (N == 6) triangle else if (N == 4) bilinear else quad;
+    var points: [lattice.len]Vec3 = undefined;
+    var scale = parent_scale;
+    for (&points, 0..) |*point, ii| {
+        point.* = .{ controls.x[ii], controls.y[ii], controls.z[ii] };
+        scale = @max(scale, @abs(point.*));
+    }
+    if (@reduce(.Or, !(scale < @as(Vec3, @splat(0x1p100))))) return .unknown;
+
+    // Child nodal restriction uses dyadic weights with absolute sum <= 9.
+    // The nodal-to-Bernstein transform has absolute row sum <= 9.
+    const err = @as(Vec3, @splat(1024 * eps)) * scale;
+    const near = buildconfig.config.tol.culling.projective_z_min;
+    for (points) |point| {
+        if (!(point[2] > near + 2 * err[2])) return .unknown;
+    }
+    if (elemfacing.classifyWithControlError(N, controls, near, err) == .back) return .back;
+
+    const unique = switch (config) {
+        .bernstein => false,
+        .berstein_solzhu => compatible(lattice, &points, scale),
+        .bernstein_jac => normalisedJacobian(N, lattice, &points, scale, err[2]),
+    };
+    return if (unique) .injective else .unknown;
+}
+
+fn orient(a: UV, b: UV, c: UV) i32 {
+    const bx = @as(i32, @intCast(b[0])) - @as(i32, @intCast(a[0]));
+    const by = @as(i32, @intCast(b[1])) - @as(i32, @intCast(a[1]));
+    const cx = @as(i32, @intCast(c[0])) - @as(i32, @intCast(a[0]));
+    const cy = @as(i32, @intCast(c[1])) - @as(i32, @intCast(a[1]));
+    return bx * cy - by * cx;
+}
+
+fn orientedTriplets(comptime lattice: anytype) []const [3]u8 {
+    return comptime blk: {
+        var count = 0;
+        var triplets: [84][3]u8 = undefined;
+        for (0..lattice.len) |ii| {
+            for (ii + 1..lattice.len) |jj| {
+                for (jj + 1..lattice.len) |kk| {
+                    const sign = orient(lattice[ii], lattice[jj], lattice[kk]);
+                    if (sign == 0) continue;
+                    triplets[count] = if (sign > 0)
+                        .{ ii, jj, kk }
+                    else
+                        .{ ii, kk, jj };
+                    count += 1;
+                }
+            }
+        }
+        const result = triplets[0..count].*;
+        break :blk &result;
+    };
+}
+
+fn compatible(comptime lattice: anytype, points: *const [lattice.len]Vec3, scale: Vec3) bool {
+    @setFloatMode(.strict);
+    const triplets = comptime orientedTriplets(lattice);
+    // Each vertex pair belongs to a tested triple, so strict signs also
+    // establish that the projected vertices are distinct.
+    const margin = (32768 * eps) * scale[0] * scale[1] * scale[2];
+    var first = true;
+    var reflected = false;
+    for (triplets) |ijk| {
+        const a = points[ijk[0]];
+        const b = points[ijk[1]];
+        const c = points[ijk[2]];
+        const det = a[0] * (b[1] * c[2] - b[2] * c[1]) +
+            a[1] * (b[2] * c[0] - b[0] * c[2]) +
+            a[2] * (b[0] * c[1] - b[1] * c[0]);
+        if (!(@abs(det) > margin)) return false;
+        if (first) reflected = det < 0;
+        if ((det < 0) != reflected) return false;
+        first = false;
+    }
+    return true;
+}
+
+fn choose(n: usize, k: usize) f64 {
+    if (k == 0 or k == n) return 1;
+    if (n == 4 and k == 2) return 6;
+    return @floatFromInt(n);
+}
+
+fn basisWeight(comptime tri: bool, degree: usize, uv: UV) f64 {
+    return choose(degree, uv[0]) * choose(
+        if (tri) degree - uv[0] else degree,
+        uv[1],
+    );
+}
+
+fn elevatedDerivative(
+    comptime tri: bool,
+    comptime degree: usize,
+    comptime lattice: anytype,
+    points: *const [lattice.len]Vec3,
+    comptime axis: usize,
+) [lattice.len]Vec3 {
+    @setFloatMode(.strict);
+    var grid: [3][3]Vec3 = undefined;
+    for (lattice, points) |uv, p| grid[uv[0]][uv[1]] = p;
+    var result: [lattice.len]Vec3 = undefined;
+    for (lattice, &result) |uv, *deriv| {
+        deriv.* = @splat(0);
+        const n = if (tri) degree - uv[0] - uv[1] else degree - uv[axis];
+        if (n != 0) {
+            var next = uv;
+            next[axis] += 1;
+            deriv.* += @as(Vec3, @splat(@floatFromInt(n))) *
+                (grid[next[0]][next[1]] - grid[uv[0]][uv[1]]);
+        }
+        if (uv[axis] != 0) {
+            var prev = uv;
+            prev[axis] -= 1;
+            deriv.* += @as(Vec3, @splat(@floatFromInt(uv[axis]))) *
+                (grid[uv[0]][uv[1]] - grid[prev[0]][prev[1]]);
+        }
+        if (tri and uv[1 - axis] != 0) {
+            var prev = uv;
+            prev[1 - axis] -= 1;
+            var next = prev;
+            next[axis] += 1;
+            deriv.* += @as(Vec3, @splat(@floatFromInt(uv[1 - axis]))) *
+                (grid[next[0]][next[1]] - grid[prev[0]][prev[1]]);
+        }
+    }
+    return result;
+}
+
+fn normalisedJacobian(
+    comptime N: usize,
+    comptime lattice: anytype,
+    points: *const [lattice.len]Vec3,
+    scale: Vec3,
+    depth_error: f64,
+) bool {
+    @setFloatMode(.strict);
+    const tri = N == 6;
+    const degree = if (N == 4) 1 else 2;
+    const du = elevatedDerivative(tri, degree, lattice, points, 0);
+    const dv = elevatedDerivative(tri, degree, lattice, points, 1);
+    var p: Vec3 = @splat(0);
+    var pu: Vec3 = @splat(0);
+    var pv: Vec3 = @splat(0);
+    var min_z = std.math.inf(f64);
+    for (lattice, points, du, dv) |uv, point, u, v| {
+        const weight = basisWeight(tri, degree, uv) *
+            (if (tri) @as(f64, 1.0 / 9.0) else if (degree == 1) 0.25 else 0.0625);
+        const w: Vec3 = @splat(weight);
+        p += w * point;
+        pu += w * u;
+        pv += w * v;
+        min_z = @min(min_z, point[2]);
+    }
+    const dxu = p[2] * pu[0] - p[0] * pu[2];
+    const dyu = p[2] * pu[1] - p[1] * pu[2];
+    const dxv = p[2] * pv[0] - p[0] * pv[2];
+    const dyv = p[2] * pv[1] - p[1] * pv[2];
+    const det = dxu * dyv - dxv * dyu;
+    if (det == 0) return false;
+    const factor = p[2] * p[2] / det;
+    const a = [2][2]f64{ .{ factor * dyv, -factor * dxv }, .{ -factor * dyu, factor * dxu } };
+
+    const side = 2 * degree + 1;
+    var h = std.mem.zeroes([side][side][2][2]f64);
+    for (lattice, points) |i, pi| {
+        for (lattice, points, du, dv) |j, pj, uj, vj| {
+            const k = UV{ i[0] + j[0], i[1] + j[1] };
+            const w = basisWeight(tri, degree, i) * basisWeight(tri, degree, j) /
+                basisWeight(tri, 2 * degree, k);
+            for (a, &h[k[0]][k[1]], 0..) |row, *coeff, rr| {
+                for ([_]Vec3{ uj, vj }, coeff, 0..) |deriv, *value, cc| {
+                    const dx = pi[2] * deriv[0] - pi[0] * deriv[2];
+                    const dy = pi[2] * deriv[1] - pi[1] * deriv[2];
+                    const diag = if (rr == cc) pi[2] * pj[2] else 0;
+                    value.* += w * (diag - row[0] * dx - row[1] * dy);
+                }
+            }
+        }
+    }
+    const zlo = min_z - 2 * depth_error;
+    const z2 = zlo * zlo * (1 - 4 * eps);
+    for (a, 0..) |row, rr| {
+        var bounds: [2]f64 = .{ 0, 0 };
+        for (&h) |*column| {
+            for (column) |coeff| {
+                for (&bounds, coeff[rr]) |*bound, value| {
+                    if (!std.math.isFinite(value)) return false;
+                    bound.* = @max(bound.*, @abs(value));
+                }
+            }
+        }
+        // Each output coefficient sums positive Bernstein product weights
+        // totalling one. Allow for control perturbations and all arithmetic.
+        const margin = (131072 * eps) * scale[2] *
+            (scale[2] + @abs(row[0]) * scale[0] + @abs(row[1]) * scale[1]);
+        if (!(bounds[0] + bounds[1] + 2 * margin < z2)) return false;
+    }
+    return true;
+}
+
+pub fn resolve(
+    comptime N: usize,
+    remaining: u8,
+    unique: u8,
+    xi: F,
+    eta: F,
+    norm_resid: F,
+) u8 {
+    if (remaining & unique == 0 or !(norm_resid <= buildconfig.config.tol.newton.norm_resid * 0.01))
+        return remaining;
+    // Experimental ownership guard for approximate Newton roots. Keep seeds
+    // eligible near any outer or shared boundary.
+    const margin = 0.001;
+    const child: u3 = if (N == 6) blk: {
+        if (@min(xi, eta, 1 - xi - eta) <= margin or
+            @min(@abs(xi - 0.5), @abs(eta - 0.5), @abs(xi + eta - 0.5)) <= margin)
+            return remaining;
+        break :blk if (xi > 0.5) 1 else if (eta > 0.5) 2 else if (xi + eta > 0.5) 3 else 0;
+    } else blk: {
+        if (@min(@abs(xi), @abs(eta), 1 - @abs(xi), 1 - @abs(eta)) <= margin)
+            return remaining;
+        break :blk @as(u3, @intFromBool(xi > 0)) + 2 * @as(u3, @intFromBool(eta > 0));
+    };
+    return remaining & ~(unique & (@as(u8, 1) << child));
+}
+
+test "certificate orientation counts and affine triangle" {
+    try std.testing.expectEqual(17, orientedTriplets(triangle).len);
+    try std.testing.expectEqual(76, orientedTriplets(quad).len);
+    const controls: elemfacing.Controls(6) = .{
+        .x = .{ 0, 2, 0, 1, 1, 0 },
+        .y = .{ 0, 0, -2, 0, -1, -1 },
+        .z = @splat(1),
+    };
+    try std.testing.expectEqual(.unknown, classify(6, .bernstein, controls, .{ 2, 2, 1 }));
+    try std.testing.expectEqual(.injective, classify(6, .berstein_solzhu, controls, .{ 2, 2, 1 }));
+    try std.testing.expectEqual(.injective, classify(6, .bernstein_jac, controls, .{ 2, 2, 1 }));
+    var clipped = controls;
+    clipped.z[0] = -1;
+    try std.testing.expectEqual(.unknown, classify(6, .berstein_solzhu, clipped, .{ 2, 2, 1 }));
+}
+
+test "ownership follows the hit and preserves shared edges" {
+    try std.testing.expectEqual(0b0011, resolve(6, 0b1011, 0b1001, 0.3, 0.3, 0));
+    try std.testing.expectEqual(0b1011, resolve(6, 0b1011, 0b1001, 0.25, 0.25, 0));
+    try std.testing.expectEqual(0b0000, resolve(9, 0b0100, 0b0100, -0.3, 0.3, 0));
+}
+
+test "affine quad and tensor fold certificates" {
+    var controls: elemfacing.Controls(9) = undefined;
+    for (quad, 0..) |uv, ii| {
+        controls.x[ii] = @floatFromInt(uv[0]);
+        controls.y[ii] = -@as(f64, @floatFromInt(uv[1]));
+        controls.z[ii] = 1;
+    }
+    for ([_]rasterconfig.MultirootPatchCertificate{ .berstein_solzhu, .bernstein_jac }) |mode| {
+        try std.testing.expectEqual(.injective, classify(9, mode, controls, .{ 2, 2, 1 }));
+        var reflected = controls;
+        for (&reflected.x) |*x| x.* = -x.*;
+        try std.testing.expectEqual(.back, classify(9, mode, reflected, .{ 2, 2, 1 }));
+        var folded = controls;
+        for (quad, &folded.x) |uv, *x| {
+            x.* = if (uv[0] == 1) -1 else 1;
+        }
+        try std.testing.expectEqual(.unknown, classify(9, mode, folded, .{ 2, 2, 1 }));
+    }
+}

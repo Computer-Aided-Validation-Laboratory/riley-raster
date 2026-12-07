@@ -311,6 +311,7 @@ pub const GlobalSubpxBuffsSIMD = struct {
     filter_tmp: matslice.MatSlice(F),
     simd_chunks: []rasterengine_simd.SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
+    multi_root_remaining: []u8,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -400,6 +401,7 @@ pub const GlobalBackendSIMD = struct {
             .image = empty_image,
             .filter_tmp = empty_image,
             .simd_chunks = subpx_simd_chunks,
+            .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64) subpx_tile_total_padded else 0),
             .multi_root_candidate_indices = try arena_alloc.alloc(
                 u32,
                 subpx_tile_total_padded,

@@ -120,6 +120,7 @@ pub const DistortionTuning = @import("../rasterconfig.zig").DistortionTuning;
 pub const SolverTuning = @import("../rasterconfig.zig").SolverTuning;
 pub const SolverTuningOneRoot = @import("../rasterconfig.zig").SolverTuningOneRoot;
 pub const SolverTuningMultiroot = @import("../rasterconfig.zig").SolverTuningMultiroot;
+pub const MultirootPatchCertificate = @import("../rasterconfig.zig").MultirootPatchCertificate;
 pub const MultirootSolverMode = @import("../rasterconfig.zig").MultirootSolverMode;
 pub const BufferMode = @import("../rasterconfig.zig").BufferMode;
 pub const SaveStrategy = @import("../rasterconfig.zig").SaveStrategy;

@@ -8,6 +8,8 @@
 // --------------------------------------------------------------------------------------
 const matslice = @import("matslice.zig");
 const ndarray = @import("ndarray.zig");
+const hullmultiroot_common = @import("hullmultiroot_common.zig");
+const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const rasterconfig = @import("rasterconfig.zig");
@@ -678,6 +680,7 @@ fn solveMultiRootSeedScal(
     xi: F,
     eta: F,
     inv_z: F,
+    norm_resid: F,
 } {
     ctx_report.recordSolverCalls(1);
 
@@ -745,6 +748,7 @@ fn solveMultiRootSeedScal(
         .xi = result.xi_out,
         .eta = result.eta_out,
         .inv_z = inv_z,
+        .norm_resid = state.norm_resid_mag,
     };
 }
 
@@ -788,6 +792,11 @@ fn rasterNewtonMultiImpl(
     else
         &.{};
 
+    const unique_children = if (edge_fun_mode == .pre_calc)
+        hullmultiroot_common.uniqueChildMask(leaves_pre_calc)
+    else
+        hullmultiroot_common.uniqueChildMask(leaves_on_the_fly);
+
     const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
@@ -807,7 +816,7 @@ fn rasterNewtonMultiImpl(
                 scratch_y,
             );
 
-            const child_mask = if (edge_fun_mode == .pre_calc)
+            var child_mask = if (edge_fun_mode == .pre_calc)
                 hullmultiroot.HullMultiRoot.childMaskPreCalcScalar(leaves_pre_calc, ideal_x, ideal_y)
             else
                 hullmultiroot.HullMultiRoot.childMaskOnTheFlyScalar(leaves_on_the_fly, ideal_x, ideal_y);
@@ -839,6 +848,17 @@ fn rasterNewtonMultiImpl(
                         best_weights = hit.weights;
                         best_xi = hit.xi;
                         best_eta = hit.eta;
+                    }
+                    if (unique_children != 0) {
+                        child_mask = patchcertificate.resolve(
+                            N,
+                            child_mask,
+                            unique_children,
+                            hit.xi,
+                            hit.eta,
+                            hit.norm_resid,
+                        );
+                        if (child_mask == 0) break;
                     }
                 }
             }

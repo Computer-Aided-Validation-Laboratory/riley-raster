@@ -43,6 +43,7 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.MultirootSolverMode = .fast,
+    patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     multi_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     buffer_mode: rastcfg.BufferMode = .tile_local,
@@ -93,6 +94,11 @@ fn parseArgs(args: anytype) !BenchArgs {
         } else if (std.mem.eql(u8, key, "--mode")) {
             result.mode = std.meta.stringToEnum(
                 rastcfg.MultirootSolverMode,
+                value,
+            ) orelse return error.InvalidMode;
+        } else if (std.mem.eql(u8, key, "--patch-certificate")) {
+            result.patch_certificate = std.meta.stringToEnum(
+                rastcfg.MultirootPatchCertificate,
                 value,
             ) orelse return error.InvalidMode;
         } else if (std.mem.eql(u8, key, "--one-root-edge-mode")) {
@@ -418,6 +424,7 @@ pub fn main(init: std.process.Init) !void {
                 .multiroot = .{
                     .mode = args.mode,
                     .edge_fun_mode = args.multi_root_edge_mode,
+                    .patch_certificate = args.patch_certificate,
                 },
             },
         },

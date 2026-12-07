@@ -88,6 +88,7 @@ pub const DistortionTuning = core.DistortionTuning;
 pub const SolverTuning = core.SolverTuning;
 pub const SolverTuningOneRoot = core.SolverTuningOneRoot;
 pub const SolverTuningMultiroot = core.SolverTuningMultiroot;
+pub const MultirootPatchCertificate = core.MultirootPatchCertificate;
 pub const MultirootSolverMode = core.MultirootSolverMode;
 pub const BufferMode = core.BufferMode;
 pub const SaveStrategy = core.SaveStrategy;

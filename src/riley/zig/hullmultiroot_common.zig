@@ -14,6 +14,9 @@ const cameraprojops = @import("cameraprojops.zig");
 const distortbounds = @import("distortbounds.zig");
 const geometrykernels = @import("geometrykernels.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
+const elemfacing = @import("elemfacing.zig");
+const patchcertificate = @import("patchcertificate.zig");
+const MultirootPatchCertificate = @import("rasterconfig.zig").MultirootPatchCertificate;
 const hulledge = @import("hulledge.zig");
 const shapefun = @import("shapefun.zig");
 const tol = buildconfig.config.tol;
@@ -145,6 +148,7 @@ pub fn prepareEdgesScalar(x: []const F, y: []const F, edges: []hulledge.HullEdge
 pub const HullPolyPreCalc = struct {
     edges: [9]hulledge.HullEdge = undefined,
     count: u8 = 0,
+    certificate: patchcertificate.Certificate = .unknown,
 };
 
 pub const HullPolyOnTheFly = struct {
@@ -152,6 +156,7 @@ pub const HullPolyOnTheFly = struct {
     y: [9]F = undefined,
     tol_edge: [9]F = undefined,
     count: u8 = 0,
+    certificate: patchcertificate.Certificate = .unknown,
 };
 
 pub fn containsPreCalcScalar(poly: *const HullPolyPreCalc, px: F, py: F) bool {
@@ -186,6 +191,7 @@ pub fn childMaskPreCalcScalar(
 ) u8 {
     var mask: u8 = 0;
     for (leaves, 0..) |*leaf, ii| {
+        if (leaf.poly.count < 3) continue;
         if (px < leaf.bbox[0] or px > leaf.bbox[1] or
             py < leaf.bbox[2] or py > leaf.bbox[3]) continue;
 
@@ -203,6 +209,7 @@ pub fn childMaskOnTheFlyScalar(
 ) u8 {
     var mask: u8 = 0;
     for (leaves, 0..) |*leaf, ii| {
+        if (leaf.poly.count < 3) continue;
         if (px < leaf.bbox[0] or px > leaf.bbox[1] or
             py < leaf.bbox[2] or py > leaf.bbox[3]) continue;
 
@@ -294,6 +301,14 @@ pub const BezierLeafOnTheFly = struct {
     bbox: [4]F = undefined,
 };
 
+pub fn uniqueChildMask(leaves: anytype) u8 {
+    var mask: u8 = 0;
+    for (leaves, 0..) |*leaf, ii| {
+        if (leaf.poly.certificate == .injective) mask |= @as(u8, 1) << @as(u3, @intCast(ii));
+    }
+    return mask;
+}
+
 const BezierPatchRegion = struct {
     origin: [2]F,
     axis_u: [2]F,
@@ -365,7 +380,9 @@ fn projectChildPoints(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
-) Points {
+    mode: MultirootPatchCertificate,
+) struct { points: Points, certificate: patchcertificate.Certificate } {
+    @setFloatMode(.strict);
     const parents = comptime geometrykernels.parentNodeCoords(N);
 
     var child: rasterfrontend.ElemCoords(N) = undefined;
@@ -388,7 +405,25 @@ fn projectChildPoints(
         }
     }
 
-    return buildPointsFromClip(N, camera, child);
+    if (comptime F != f64) return .{
+        .points = buildPointsFromClip(N, camera, child),
+        .certificate = .unknown,
+    };
+
+    var scale: @Vector(3, f64) = @splat(0x1p-100);
+    for (0..N) |ii| {
+        scale = @max(scale, @abs(@as(@Vector(3, f64), .{ coords.x[ii], coords.y[ii], coords.z[ii] })));
+    }
+    const controls = elemfacing.buildControls(N, child.x, child.y, child.z);
+    const certificate = patchcertificate.classify(N, mode, controls, scale);
+    return .{
+        .points = if (certificate == .back) .{} else buildPointsFromControls(
+            bernstein.controlCount(N),
+            camera,
+            .{ .x = controls.x, .y = controls.y, .z = controls.z },
+        ),
+        .certificate = certificate,
+    };
 }
 
 fn calcChildBBox(
@@ -422,8 +457,11 @@ fn prepareBezierLeafPreCalc(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
+    mode: MultirootPatchCertificate,
 ) BezierLeafPreCalc {
-    const projected = projectChildPoints(N, camera, coords, region);
+    const child = projectChildPoints(N, camera, coords, region, mode);
+    if (child.certificate == .back) return .{ .poly = .{ .certificate = .back } };
+    const projected = child.points;
     var tol_edge: [9]F = undefined;
     calcEdgeTol(
         projected.x[0..projected.count],
@@ -432,7 +470,7 @@ fn prepareBezierLeafPreCalc(
     );
 
     var leaf = BezierLeafPreCalc{
-        .poly = .{ .count = projected.count },
+        .poly = .{ .count = projected.count, .certificate = child.certificate },
         .bbox = calcChildBBox(&projected, tol_edge[0..projected.count]),
     };
 
@@ -450,10 +488,13 @@ fn prepareBezierLeafOnTheFly(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
+    mode: MultirootPatchCertificate,
 ) BezierLeafOnTheFly {
-    const projected = projectChildPoints(N, camera, coords, region);
+    const child = projectChildPoints(N, camera, coords, region, mode);
+    if (child.certificate == .back) return .{ .poly = .{ .certificate = .back } };
+    const projected = child.points;
     var leaf = BezierLeafOnTheFly{
-        .poly = .{ .count = projected.count },
+        .poly = .{ .count = projected.count, .certificate = child.certificate },
     };
 
     @memcpy(leaf.poly.x[0..projected.count], projected.x[0..projected.count]);
@@ -473,6 +514,7 @@ pub fn prepareFourBezierLeavesPreCalc(
     comptime prepare_edges: PrepareEdgesFn,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    mode: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
 ) void {
     inline for (0..4) |ii| {
@@ -483,6 +525,7 @@ pub fn prepareFourBezierLeavesPreCalc(
             camera,
             coords,
             region,
+            mode,
         );
     }
 }
@@ -491,6 +534,7 @@ pub fn prepareFourBezierLeavesOnTheFly(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    mode: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,
 ) void {
     inline for (0..4) |ii| {
@@ -500,6 +544,7 @@ pub fn prepareFourBezierLeavesOnTheFly(
             camera,
             coords,
             region,
+            mode,
         );
     }
 }
@@ -508,6 +553,7 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    mode: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
 ) void {
     prepareFourBezierLeavesPreCalc(
@@ -515,6 +561,7 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
         prepareEdgesScalar,
         camera,
         coords,
+        mode,
         output,
     );
 }
@@ -523,12 +570,14 @@ pub fn prepareFourBezierLeavesOnTheFlyScalar(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    mode: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,
 ) void {
     prepareFourBezierLeavesOnTheFly(
         N,
         camera,
         coords,
+        mode,
         output,
     );
 }

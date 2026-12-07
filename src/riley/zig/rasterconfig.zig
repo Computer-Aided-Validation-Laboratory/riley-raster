@@ -99,7 +99,11 @@ pub const SolverTuningOneRoot = struct {
 pub const SolverTuningMultiroot = struct {
     mode: MultirootSolverMode = .fast,
     edge_fun_mode: EdgeFunMode = .pre_calc,
+    patch_certificate: MultirootPatchCertificate = .bernstein,
 };
+
+/// Facing and optional closed-domain injectivity tests for f64 multiroot child patches.
+pub const MultirootPatchCertificate = enum { bernstein, berstein_solzhu, bernstein_jac };
 
 /// Selects whether edge functions are evaluated on demand or precomputed.
 pub const EdgeFunMode = enum {
