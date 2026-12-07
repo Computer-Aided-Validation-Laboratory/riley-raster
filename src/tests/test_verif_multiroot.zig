@@ -1058,9 +1058,8 @@ fn checkOutwardCurvedMatrix(
                     coords.y[nn] = image_scale * (s * sphere_x + c * local_y);
                     coords.z[nn] = center_z + local_z;
                 }
-                if (frontend.classifyHighOrdFacing(N, coords) != .multi_root) {
-                    continue;
-                }
+                // This matrix calls the multiroot solver directly. Keep its
+                // oracle rays independent of the production dispatch decision.
                 const candidate = HullMultiRoot.buildPointsFromClip(
                     N,
                     camera,

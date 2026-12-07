@@ -33,7 +33,6 @@ pub fn classify(
     min_depth: f64,
 ) Facing {
     const K = comptime bernstein.controlCount(N);
-    const corners = if (N == 6) 3 else 4;
     const points: [K]Vec3 = blk: {
         var values: [K]Vec3 = undefined;
         for (0..K) |ii| values[ii] = .{ controls.x[ii], controls.y[ii], controls.z[ii] };
@@ -51,9 +50,9 @@ pub fn classify(
     // weight sum of at most nine. Absorb the conversion error using the
     // computed control scale, including the small difference from the
     // exact scale. Keep absolute floors for underflow.
-    const control_error = scale * @as(Vec3, @splat(64 * eps));
+    const depth_error = (64 * eps) * scale[2];
     for (points) |point| {
-        if (point[2] - min_depth <= control_error[2]) return .uncertain;
+        if (point[2] - min_depth <= depth_error) return .uncertain;
     }
 
     // Derivatives have magnitude <= 4*scale per axis. A normal component
@@ -63,15 +62,12 @@ pub fn classify(
     // convolutions (at most 4 and 9 terms per coefficient), and the
     // rounded weights and arithmetic within each term.
     const margin = (65536 * eps) * scale[0] * scale[1] * scale[2];
-    const sign = if (N == 4)
+    return if (N == 4)
         classifyBilinear(&points, margin)
     else if (N == 6)
         classifyTriangle(&points, margin)
     else
         classifyBiquadratic(&points, margin);
-
-    if (sign != .front) return sign;
-    return if (isBoundarySeparated(N, corners, &points, control_error)) .front else .uncertain;
 }
 
 fn cross(a: Vec3, b: Vec3) Vec3 {
@@ -244,82 +240,6 @@ fn determinantBounds(p: Bounds3, a: Bounds3, b: Bounds3) struct { lo: f64, hi: f
     return .{ .lo = @reduce(.Add, terms.lo), .hi = @reduce(.Add, terms.hi) };
 }
 
-const Vec2 = @Vector(2, f64);
-
-fn isBoundarySeparated(
-    comptime N: usize,
-    comptime corners: usize,
-    points: *const [bernstein.controlCount(N)]Vec3,
-    error_3d: Vec3,
-) bool {
-    // Only the boundary controls participate. A positive depth allows a
-    // componentwise projection error bound using the smallest possible z.
-    const boundary_count = if (N == 4) 4 else 2 * corners;
-    var projected: [boundary_count]Vec2 = undefined;
-    var error_2d: Vec2 = @splat(0);
-    var scale: Vec2 = @splat(0x1p-100);
-    const exy: Vec2 = .{ error_3d[0], error_3d[1] };
-    for (points[0..boundary_count], 0..) |point, ii| {
-        const z: Vec2 = @splat(point[2]);
-        const xy: Vec2 = .{ point[0], point[1] };
-        const q = xy / z;
-        projected[ii] = q;
-        scale = @max(scale, @abs(q));
-        error_2d = @max(error_2d, (exy + @abs(q) * @as(Vec2, @splat(error_3d[2]))) /
-            @as(Vec2, @splat(point[2] - error_3d[2])));
-    }
-    const point_error = @as(Vec2, @splat(2)) * error_2d + @as(Vec2, @splat(8 * eps)) * scale;
-
-    // For straight Quad4 edges, strict facing already gives a nonzero
-    // turn at every corner, so adjacent segments meet only at that corner.
-    if (N != 4) {
-        const sum_error = @as(Vec2, @splat(8)) * point_error;
-        for (0..corners) |ii| {
-            const prev = (ii + corners - 1) % corners;
-            const next = (ii + 1) % corners;
-            const origin = projected[ii];
-            const a = projected[prev] - origin;
-            const b = projected[corners + prev] - origin;
-            const c = projected[next] - origin;
-            const d = projected[corners + ii] - origin;
-            const line = a + c;
-            const side = crossSign(a, c, sum_error);
-            if (side == 0 or crossSign(line, b, sum_error) != -side or
-                crossSign(line, d, sum_error) != side) return false;
-        }
-    }
-
-    if (corners == 4) {
-        const gap = @as(Vec2, @splat(4)) * point_error;
-        for (0..2) |ii| {
-            const a = edgeBounds(N, &projected, ii);
-            const b = edgeBounds(N, &projected, ii + 2);
-            if (!@reduce(.Or, (b.lo - a.hi > gap) | (a.lo - b.hi > gap))) return false;
-        }
-    }
-    return true;
-}
-
-fn crossSign(a: Vec2, b: Vec2, err: Vec2) i2 {
-    const cross_2d = a[0] * b[1] - a[1] * b[0];
-    const margin = (@abs(a[0]) + @abs(b[0]) + err[0]) * err[1] +
-        (@abs(a[1]) + @abs(b[1]) + err[1]) * err[0];
-    if (cross_2d > margin) return 1;
-    if (cross_2d < -margin) return -1;
-    return 0;
-}
-
-fn edgeBounds(comptime N: usize, projected: *const [if (N == 4) 4 else 8]Vec2, start: usize) struct { lo: Vec2, hi: Vec2 } {
-    const end = (start + 1) % 4;
-    var lo = @min(projected[start], projected[end]);
-    var hi = @max(projected[start], projected[end]);
-    if (N != 4) {
-        lo = @min(lo, projected[start + 4]);
-        hi = @max(hi, projected[start + 4]);
-    }
-    return .{ .lo = lo, .hi = hi };
-}
-
 test "strong perspective keeps an injective plane on the single-root path" {
     const gk = @import("geometrykernels.zig");
     inline for (.{ 4, 6, 8, 9 }) |N| {
@@ -357,15 +277,6 @@ test "Tri6 perspective fold and uncertified depth select the general path" {
     try std.testing.expectEqual(Facing.uncertain, classify(6, buildControls(6, x, y, z), 1e-12));
 }
 
-test "quad opposite boundary AABB overlap is inconclusive" {
-    // A thin rectangle rotated 45 degrees. Its long edges are disjoint
-    // but their projected AABBs overlap.
-    const x = [4]F{ -3, 1, 3, -1 };
-    const y = [4]F{ -1, 3, 1, -3 };
-    const z: [4]F = @splat(1);
-    try std.testing.expectEqual(Facing.uncertain, classify(4, buildControls(4, x, y, z), 1e-12));
-}
-
 test "biquadratic coefficients certify a sign when tangent bounds overlap zero" {
     const nodes = comptime @import("geometrykernels.zig").parentNodeCoords(9);
     var x: [9]F = undefined;
@@ -382,4 +293,19 @@ test "biquadratic coefficients certify a sign when tangent bounds overlap zero" 
     var points: [9]Vec3 = undefined;
     for (&points, 0..) |*point, ii| point.* = .{ controls.x[ii], controls.y[ii], controls.z[ii] };
     try std.testing.expectEqual(Facing.front, classifyBiquadratic(&points, 1e-12));
+}
+
+test "front-facing quads classify independently of raster rotation" {
+    const gk = @import("geometrykernels.zig");
+    inline for (.{ 4, 8, 9 }) |N| {
+        const nodes = comptime gk.parentNodeCoords(N);
+        var x: [N]F = undefined;
+        var y: [N]F = undefined;
+        const z: [N]F = @splat(1);
+        for (nodes, 0..) |uv, ii| {
+            x[ii] = 2 * uv[0] - uv[1];
+            y[ii] = -2 * uv[0] - uv[1];
+        }
+        try std.testing.expectEqual(Facing.front, classify(N, buildControls(N, x, y, z), 1e-12));
+    }
 }
