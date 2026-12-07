@@ -165,7 +165,6 @@ pub const HullTol = struct {
 pub const CullingTol = struct {
     behind_camera_z: Scal = 1e-3,
     projected_jacobian_abs: Scal = 1e-3,
-    projected_jacobian_rel: Scal = 1e-6,
     tri3_signed_area: Scal = 1e-6,
     projective_z_min: Scal = 1e-12,
 };
@@ -252,7 +251,6 @@ pub const tol_f32 = Tol{
     .culling = .{
         .behind_camera_z = 1e-3,
         .projected_jacobian_abs = 1e-3,
-        .projected_jacobian_rel = 1e-4,
         .tri3_signed_area = 1e-5,
         .projective_z_min = 1e-9,
     },

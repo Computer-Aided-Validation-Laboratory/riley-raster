@@ -221,7 +221,7 @@ pub const Geometry = struct {
         var on_screen: usize = 0;
         for (0..elems) |ee| {
             const nodes = frontend.gatherElemNodeCoords(N, &coords_nodes, &connect, ee);
-            const facing = frontend.classifyElemFacing(.tri6, cam, &coords_nodes, &connect, ee);
+            const facing = frontend.classifyHighOrdFacing(N, nodes);
             // Backfaces stay in the one-root bin for timed rejection.
             root_classes[ee] = facing orelse .one_root;
             has_multiroot = has_multiroot or facing == .multi_root;
@@ -384,13 +384,12 @@ pub const Evaluation = struct {
                         const overlaps = geometry.tiling.overlaps[range.start .. range.start + range.count];
                         for (overlaps) |overlap| {
                             const nodes = try frontend.loadElemVec3Slices(N, F, &geometry.coords, overlap.elem_idx);
-                            var raster_nodes: frontend.RasterCoords2D(N) = undefined;
-                            const offsets = eval.cam.calcRasterOffsets();
-                            for (0..N) |nn| {
-                                raster_nodes.x[nn] = nodes.x[nn] / nodes.z[nn] + offsets.x_off;
-                                raster_nodes.y[nn] = nodes.y[nn] / nodes.z[nn] + offsets.y_off;
-                            }
-                            if (frontend.classifyHighOrdFacing(N, raster_nodes) == null) {
+                            const coords: frontend.ElemCoords(N) = .{
+                                .x = nodes.x[0..N].*,
+                                .y = nodes.y[0..N].*,
+                                .z = nodes.z[0..N].*,
+                            };
+                            if (frontend.classifyHighOrdFacing(N, coords) == null) {
                                 worker.backface_rejections += 1;
                                 continue;
                             }

@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const bernstein = @import("bernstein.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cameraprojops = @import("cameraprojops.zig");
@@ -42,9 +43,18 @@ pub fn buildPointsFromClip(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
 ) Points {
-    const controls = controlNet(N, coords);
-    const K = controls.x.len;
+    return buildPointsFromControls(bernstein.controlCount(N), camera, .{
+        .x = bernstein.controlAxis(F, N, coords.x),
+        .y = bernstein.controlAxis(F, N, coords.y),
+        .z = bernstein.controlAxis(F, N, coords.z),
+    });
+}
 
+pub fn buildPointsFromControls(
+    comptime K: usize,
+    camera: *const cameraprojops.CameraPrepared,
+    controls: rasterfrontend.ElemCoords(K),
+) Points {
     const offsets = camera.calcRasterOffsets();
 
     var points: [K]vecstack.Vec2F = undefined;
@@ -274,77 +284,6 @@ fn rectHull(bounds: distortbounds.DistortBounds) Points {
     };
 }
 
-fn controlNet(
-    comptime N: usize,
-    coords: rasterfrontend.ElemCoords(N),
-) rasterfrontend.ElemCoords(if (N == 8) 9 else N) {
-    const K = if (N == 8) 9 else N;
-
-    var controls: rasterfrontend.ElemCoords(K) = undefined;
-    if (comptime N == 4) {
-        controls = coords;
-        return controls;
-    }
-
-    if (comptime N == 6) {
-        controls = coords;
-        const edges = [3][3]usize{
-            .{ 0, 1, 3 }, .{ 1, 2, 4 }, .{ 2, 0, 5 },
-        };
-
-        inline for (edges) |edge| {
-            const a = edge[0];
-            const b = edge[1];
-            const mid = edge[2];
-
-            controls.x[mid] = 2 * coords.x[mid] -
-                0.5 * (coords.x[a] + coords.x[b]);
-            controls.y[mid] = 2 * coords.y[mid] -
-                0.5 * (coords.y[a] + coords.y[b]);
-            controls.z[mid] = 2 * coords.z[mid] -
-                0.5 * (coords.z[a] + coords.z[b]);
-        }
-
-        return controls;
-    }
-
-    var nodes: rasterfrontend.ElemCoords(9) = undefined;
-    for (0..N) |nn| {
-        nodes.x[nn] = coords.x[nn];
-        nodes.y[nn] = coords.y[nn];
-        nodes.z[nn] = coords.z[nn];
-    }
-
-    if (comptime N == 8) {
-        inline for (.{ "x", "y", "z" }) |field| {
-            const src = &@field(nodes, field);
-            src[8] = 0.5 * (src[4] + src[5] + src[6] + src[7]) -
-                0.25 * (src[0] + src[1] + src[2] + src[3]);
-        }
-    }
-
-    const grid = [3][3]usize{ .{ 0, 4, 1 }, .{ 7, 8, 5 }, .{ 3, 6, 2 } };
-    inline for (.{ "x", "y", "z" }) |field| {
-        const src = @field(nodes, field);
-        const dst = &@field(controls, field);
-
-        const row0 = 2 * src[4] - 0.5 * (src[0] + src[1]);
-        const row1 = 2 * src[8] - 0.5 * (src[7] + src[5]);
-        const row2 = 2 * src[6] - 0.5 * (src[3] + src[2]);
-
-        dst[grid[0][0]] = src[0];
-        dst[grid[0][1]] = row0;
-        dst[grid[0][2]] = src[1];
-        dst[grid[1][0]] = 2 * src[7] - 0.5 * (src[0] + src[3]);
-        dst[grid[1][1]] = 2 * row1 - 0.5 * (row0 + row2);
-        dst[grid[1][2]] = 2 * src[5] - 0.5 * (src[1] + src[2]);
-        dst[grid[2][0]] = src[3];
-        dst[grid[2][1]] = row2;
-        dst[grid[2][2]] = src[2];
-    }
-
-    return controls;
-}
 pub const BezierLeafPreCalc = struct {
     poly: HullPolyPreCalc = .{},
     bbox: [4]F = undefined,
@@ -610,7 +549,11 @@ test "quad control net matches the tensor transform" {
             coords.y[ii] = 0.25 * v * v + v;
             coords.z[ii] = 1 + 0.125 * v;
         }
-        const actual = controlNet(N, coords);
+        const actual = rasterfrontend.ElemCoords(9){
+            .x = bernstein.controlAxis(F, N, coords.x),
+            .y = bernstein.controlAxis(F, N, coords.y),
+            .z = bernstein.controlAxis(F, N, coords.z),
+        };
         var nodes: rasterfrontend.ElemCoords(9) = undefined;
         for (0..N) |ii| {
             nodes.x[ii] = coords.x[ii];

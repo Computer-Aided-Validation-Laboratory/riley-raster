@@ -268,15 +268,11 @@ fn makeMesh(
         var clip: [N][3]F = undefined;
         fillClipCoords(N, ee, group_idx, args, &clip);
         if (args.scene == .one_root) {
-            var raster = frontend.RasterCoords2D(N){
-                .x = undefined,
-                .y = undefined,
-            };
-            for (0..N) |nn| {
-                raster.x[nn] = clip[nn][0] / clip[nn][2];
-                raster.y[nn] = clip[nn][1] / clip[nn][2];
+            var coords: frontend.ElemCoords(N) = undefined;
+            for (clip, 0..) |node, nn| {
+                coords.x[nn], coords.y[nn], coords.z[nn] = node;
             }
-            if (frontend.classifyHighOrdFacing(N, raster) != .one_root) {
+            if (frontend.classifyHighOrdFacing(N, coords) != .one_root) {
                 return error.BaselineNotOneRoot;
             }
         }

@@ -218,12 +218,7 @@ fn solve(comptime element: gk.MeshType, request: Request, writer: *std.Io.Writer
     };
     const seed = Kernel.initSeed(.centroid, null);
     const slices: frontend.Vec3Slices(F) = .{ .x = &x, .y = &y, .z = &z };
-    var projected: frontend.RasterCoords2D(N) = undefined;
-    for (0..N) |i| {
-        projected.x[i] = cam.principal[0] + x[i] / z[i];
-        projected.y[i] = cam.principal[1] + y[i] / z[i];
-    }
-    const classified: F = if (frontend.classifyHighOrdFacing(N, projected)) |root_class|
+    const classified: F = if (frontend.classifyHighOrdFacing(N, .{ .x = x, .y = y, .z = z })) |root_class|
         (if (root_class == .multi_root) 2 else 1)
     else
         0;

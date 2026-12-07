@@ -777,18 +777,15 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     const xi_nodes = [_]F{ -1, 1, 1, -1, 0, 1, 0, -1, 0 };
     const eta_nodes = [_]F{ -1, -1, 1, 1, -1, 0, 1, 0, 0 };
     var coords: frontend.ElemCoords(9) = undefined;
-    var projected: frontend.RasterCoords2D(9) = undefined;
     for (0..9) |nn| {
         const xi = xi_nodes[nn];
         coords.x[nn] = 100 * (xi - 0.8 * xi * xi);
         coords.y[nn] = -100 * eta_nodes[nn];
         coords.z[nn] = 1 + 0.2 * xi;
-        projected.x[nn] = coords.x[nn] / coords.z[nn] + 50;
-        projected.y[nn] = coords.y[nn] / coords.z[nn] + 50;
     }
     try std.testing.expectEqual(
         frontend.ElemRootClass.multi_root,
-        frontend.classifyHighOrdFacing(9, projected).?,
+        frontend.classifyHighOrdFacing(9, coords).?,
     );
 
     const target_x: F = 0.2;
@@ -893,7 +890,6 @@ fn checkFoldedMatrix(
             const s = @sin(angle);
             for ([_]F{ -1, 1 }) |polarity| {
                 var coords: frontend.ElemCoords(N) = undefined;
-                var projected: frontend.RasterCoords2D(N) = undefined;
                 for (parents, 0..) |parent, nn| {
                     const u = parent[0];
                     const v = parent[1];
@@ -905,12 +901,10 @@ fn checkFoldedMatrix(
                     coords.x[nn] = c * x - s * y;
                     coords.y[nn] = s * x + c * y;
                     coords.z[nn] = 1 + (if (N == 4) @as(F, 0.1) else 0.2) * u;
-                    projected.x[nn] = coords.x[nn] / coords.z[nn] + 50;
-                    projected.y[nn] = coords.y[nn] / coords.z[nn] + 50;
                 }
                 try std.testing.expectEqual(
                     frontend.ElemRootClass.multi_root,
-                    frontend.classifyHighOrdFacing(N, projected).?,
+                    frontend.classifyHighOrdFacing(N, coords).?,
                 );
                 const candidate = HullMultiRoot.buildPointsFromClip(N, camera, coords);
                 var mutable_coords = coords;
@@ -1043,7 +1037,6 @@ fn checkOutwardCurvedMatrix(
                 const ct = @cos(secondary);
                 const st = @sin(secondary);
                 var coords: frontend.ElemCoords(N) = undefined;
-                var projected: frontend.RasterCoords2D(N) = undefined;
                 for (parents, 0..) |parent, nn| {
                     const u = if (N == 6) parent[0] - 1.0 / 3.0 else parent[0];
                     const v = if (N == 6) parent[1] - 1.0 / 3.0 else parent[1];
@@ -1064,10 +1057,8 @@ fn checkOutwardCurvedMatrix(
                     coords.x[nn] = image_scale * (c * sphere_x - s * local_y);
                     coords.y[nn] = image_scale * (s * sphere_x + c * local_y);
                     coords.z[nn] = center_z + local_z;
-                    projected.x[nn] = coords.x[nn] / coords.z[nn] + 50;
-                    projected.y[nn] = coords.y[nn] / coords.z[nn] + 50;
                 }
-                if (frontend.classifyHighOrdFacing(N, projected) != .multi_root) {
+                if (frontend.classifyHighOrdFacing(N, coords) != .multi_root) {
                     continue;
                 }
                 const candidate = HullMultiRoot.buildPointsFromClip(
@@ -1155,7 +1146,6 @@ fn checkThreeRootMatrix(
                     const c = @cos(angle);
                     const s = @sin(angle);
                     var coords: frontend.ElemCoords(8) = undefined;
-                    var projected: frontend.RasterCoords2D(8) = undefined;
                     for (parents, 0..) |parent, nn| {
                         const u = 1 + 0.2 * parent[0];
                         const v = 1 + 0.2 * parent[1];
@@ -1166,12 +1156,10 @@ fn checkThreeRootMatrix(
                         coords.x[nn] = c * x - s * y;
                         coords.y[nn] = s * x + c * y;
                         coords.z[nn] = u + depth_scale * q;
-                        projected.x[nn] = coords.x[nn] / coords.z[nn] + 50;
-                        projected.y[nn] = coords.y[nn] / coords.z[nn] + 50;
                     }
                     try std.testing.expectEqual(
                         frontend.ElemRootClass.multi_root,
-                        frontend.classifyHighOrdFacing(8, projected).?,
+                        frontend.classifyHighOrdFacing(8, coords).?,
                     );
                     const px = 20 * (c - s * polarity) + 50;
                     const py = 20 * (s + c * polarity) + 50;

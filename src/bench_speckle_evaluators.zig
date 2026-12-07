@@ -774,13 +774,12 @@ test "speckle benchmark root bins preserve production facing and multi-root slot
             const range = tile.bins[@backingInt(bin)];
             for (fixture.geometry.tiling.overlaps[range.start .. range.start + range.count]) |overlap| {
                 const nodes = try frontend.loadElemVec3Slices(6, F, &fixture.geometry.coords, overlap.elem_idx);
-                var projected: frontend.RasterCoords2D(6) = undefined;
-                const offsets = fixture.cam.calcRasterOffsets();
-                for (0..6) |nn| {
-                    projected.x[nn] = nodes.x[nn] / nodes.z[nn] + offsets.x_off;
-                    projected.y[nn] = nodes.y[nn] / nodes.z[nn] + offsets.y_off;
-                }
-                const facing = frontend.classifyHighOrdFacing(6, projected);
+                const coords: frontend.ElemCoords(6) = .{
+                    .x = nodes.x[0..6].*,
+                    .y = nodes.y[0..6].*,
+                    .z = nodes.z[0..6].*,
+                };
+                const facing = frontend.classifyHighOrdFacing(6, coords);
                 try std.testing.expectEqual(bins.binRootClass(bin), facing orelse .one_root);
                 if (comptime bin == .tri6_multi_root) {
                     const hulls = fixture.geometry.multiroot_hulls orelse return error.MissingMultiRootData;
