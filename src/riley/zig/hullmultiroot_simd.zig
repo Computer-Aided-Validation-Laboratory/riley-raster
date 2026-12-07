@@ -291,14 +291,12 @@ test "multi-root SIMD child masks match scalar with inactive lanes" {
         leaves_pre[ii] = .{
             .poly = .{ .count = 4 },
             .bbox = .{ inset, 100 - inset, inset, 100 - inset },
-            .parameter_seed = .{ 0, 0 },
         };
         prepareEdgesSIMD(&x, &y, leaves_pre[ii].poly.edges[0..4]);
 
         leaves_fly[ii] = .{
             .poly = .{ .count = 4 },
             .bbox = .{ inset, 100 - inset, inset, 100 - inset },
-            .parameter_seed = .{ 0, 0 },
         };
         @memcpy(leaves_fly[ii].poly.x[0..4], &x);
         @memcpy(leaves_fly[ii].poly.y[0..4], &y);

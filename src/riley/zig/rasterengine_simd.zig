@@ -47,7 +47,6 @@ pub const SubpxScratchBuffs = struct {
     filter_tmp: matslice.MatSlice(F),
     simd_chunks: []SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
-    multi_root_child_masks: []u8,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -158,10 +157,6 @@ pub fn initSubpxScratch(
         .simd_chunks = subpx_simd_chunks,
         .multi_root_candidate_indices = try arena_alloc.alloc(
             u32,
-            subpx_tile_total_padded,
-        ),
-        .multi_root_child_masks = try arena_alloc.alloc(
-            u8,
             subpx_tile_total_padded,
         ),
         .mask = subpx_mask_scratch,
@@ -681,13 +676,7 @@ fn rasterNewtonMultiSIMDImpl(
     else
         &.{};
 
-    var seeds: [4][2]F = undefined;
-    inline for (0..4) |ii| {
-        seeds[ii] = if (edge_fun_mode == .pre_calc)
-            leaves_pre_calc[ii].parameter_seed
-        else
-            leaves_on_the_fly[ii].parameter_seed;
-    }
+    const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
 
     const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
@@ -755,8 +744,6 @@ fn rasterNewtonMultiSIMDImpl(
 
                 const sample_idx = idx + lane;
                 if (child_masks[lane] != 0) {
-                    subpx_scratch.multi_root_child_masks[sample_idx] =
-                        child_masks[lane];
                     subpx_scratch.multi_root_candidate_indices[candidates_count] =
                         @intCast(sample_idx);
                     candidates_count += 1;
@@ -767,15 +754,9 @@ fn rasterNewtonMultiSIMDImpl(
         }
     }
 
-    for (0..4) |leaf_idx| {
-        const bit = @as(u8, 1) << @as(u3, @intCast(leaf_idx));
-        const seed = seeds[leaf_idx];
-
-        for (subpx_scratch.multi_root_candidate_indices[0..candidates_count]) |idx| {
-            if ((subpx_scratch.multi_root_child_masks[idx] & bit) == 0) {
-                continue;
-            }
-
+    const candidates = subpx_scratch.multi_root_candidate_indices[0..candidates_count];
+    for (seeds) |seed| {
+        for (candidates) |idx| {
             const ll = chunk.count;
             chunk.scratch_x_u[ll] = idx % subpx_dom.tile_size;
             chunk.scratch_y_u[ll] = idx / subpx_dom.tile_size;
@@ -807,68 +788,6 @@ fn rasterNewtonMultiSIMDImpl(
             &chunk,
             subpx_scratch,
         );
-    }
-
-    if (ctx_rast.config.advanced.solver.multiroot.mode == .robust) {
-        var unresolved_count: usize = 0;
-
-        for (subpx_scratch.multi_root_candidate_indices[0..candidates_count]) |idx_u32| {
-            const idx: usize = idx_u32;
-            if (!subpx_scratch.mask[idx]) {
-                subpx_scratch.multi_root_candidate_indices[
-                    unresolved_count
-                ] = idx_u32;
-                unresolved_count += 1;
-            }
-        }
-
-        if (unresolved_count > 0) {
-            const seed_count = hull_multiroot.valid_depth.get(slot);
-            const fallback_seeds = hull_multiroot.indices.getSlice(
-                slot,
-            )[0..seed_count];
-            for (fallback_seeds) |seed_idx| {
-                const seed = geometrykernels.multiRootSeedCoords(N, seed_idx);
-                const unresolved_slice =
-                    subpx_scratch.multi_root_candidate_indices[0..unresolved_count];
-                for (unresolved_slice) |idx_u32| {
-                    const idx: usize = idx_u32;
-                    const scratch_x = idx % subpx_dom.tile_size;
-                    const scratch_y = idx / subpx_dom.tile_size;
-                    const ll = chunk.count;
-
-                    chunk.scratch_x_u[ll] = scratch_x;
-                    chunk.scratch_y_u[ll] = scratch_y;
-                    chunk.px_f[ll] = ideal_x_plane[idx];
-                    chunk.py_f[ll] = ideal_y_plane[idx];
-                    chunk.seed_xi[ll] = seed[0];
-                    chunk.seed_eta[ll] = seed[1];
-                    chunk.count += 1;
-
-                    if (chunk.count == S) solveMultiRootChunk(
-                        ScratchBuffs,
-                        GeomKern,
-                        report_mode,
-                        ctx_report,
-                        subpx_dom,
-                        nodes_coords,
-                        &chunk,
-                        subpx_scratch,
-                    );
-                }
-
-                solveMultiRootChunk(
-                    ScratchBuffs,
-                    GeomKern,
-                    report_mode,
-                    ctx_report,
-                    subpx_dom,
-                    nodes_coords,
-                    &chunk,
-                    subpx_scratch,
-                );
-            }
-        }
     }
 
     return shadeNewtonWinnersSIMD(
@@ -965,6 +884,7 @@ fn solveMultiRootChunk(
         v_lane_idx < @as(VecSU, @splat(chunk.count));
 
     const result = GeomKern.solveWeightsNewtonSIMD(
+        buildconfig.config.multiroot_newton_iter_max,
         nodes_coords,
         v_px,
         v_py,
@@ -980,7 +900,7 @@ fn solveMultiRootChunk(
         result.v_iters,
         @as(VecSU8, @splat(0)),
     );
-    ctx_report.recordSolverIters(@intCast(@reduce(.Add, v_solver_iters)));
+    ctx_report.recordSolverIters(@intCast(@reduce(.Add, @as(@Vector(S, u16), v_solver_iters))));
     ctx_report.recordSolverCalls(chunk.count);
 
     const v_fail_mask = v_chunk_mask & !result.v_mask &
@@ -1301,6 +1221,7 @@ fn rasterNewtonSIMDImpl(
             v_lane_idx < @as(VecSU, @splat(subpx_simd_chunk.count));
 
         const result = GeomKern.solveWeightsNewtonSIMD(
+            buildconfig.config.raster_newton_iter_max,
             nodes_coords,
             v_targ_x_f,
             v_targ_y_f,

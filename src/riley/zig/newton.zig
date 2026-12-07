@@ -17,6 +17,7 @@ const newton_simd = @import("newton_simd.zig");
 
 pub fn solveScal(
     comptime N: usize,
+    comptime iter_max: comptime_int,
     targ_x: buildconfig.F,
     targ_y: buildconfig.F,
     elem_node_x: []const buildconfig.F,
@@ -32,6 +33,7 @@ else
     if (comptime buildconfig.config.newton_solver_mode == .robust) {
         return newton_scalar.solveRobustScal(
             N,
+            iter_max,
             targ_x,
             targ_y,
             elem_node_x,
@@ -45,6 +47,7 @@ else
 
     return newton_scalar.solveFastScal(
         N,
+        iter_max,
         targ_x,
         targ_y,
         elem_node_x,
@@ -58,6 +61,7 @@ else
 
 pub fn solveSIMD(
     comptime N: usize,
+    comptime iter_max: comptime_int,
     v_targ_x: buildconfig.VecSF,
     v_targ_y: buildconfig.VecSF,
     elem_node_x: []const buildconfig.F,
@@ -73,6 +77,7 @@ else
     if (comptime buildconfig.config.newton_solver_mode == .robust) {
         return newton_simd.solveRobustSIMD(
             N,
+            iter_max,
             v_targ_x,
             v_targ_y,
             elem_node_x,
@@ -86,6 +91,7 @@ else
 
     return newton_simd.solveFastSIMD(
         N,
+        iter_max,
         v_targ_x,
         v_targ_y,
         elem_node_x,

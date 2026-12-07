@@ -16,7 +16,6 @@ const newton_common = @import("newton_common.zig");
 const VecSB = buildconfig.VecSB;
 const VecSF = buildconfig.VecSF;
 const VecSU8 = buildconfig.VecSU8;
-const iter_max = cfg.raster_newton_iter_max;
 const tol = cfg.tol;
 
 // --------------------------------------------------------------------------------------
@@ -25,6 +24,7 @@ const tol = cfg.tol;
 
 pub fn solveFastSIMD(
     comptime N: usize,
+    comptime iter_max: comptime_int,
     v_targ_x: VecSF,
     v_targ_y: VecSF,
     elem_node_x: []const F,
@@ -206,6 +206,7 @@ pub fn solveFastSIMD(
 
 pub fn solveRobustSIMD(
     comptime N: usize,
+    comptime iter_max: comptime_int,
     v_targ_x: VecSF,
     v_targ_y: VecSF,
     elem_node_x: []const F,

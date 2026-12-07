@@ -428,6 +428,7 @@ pub fn Tri6Kernel() type {
         }
 
         pub inline fn solveWeightsNewton(
+            comptime iter_max: comptime_int,
             nodes: rasterfrontend.Vec3Slices(F),
             pixel_x: F,
             pixel_y: F,
@@ -442,6 +443,7 @@ pub fn Tri6Kernel() type {
             var node_vals: [nodes_num]F = undefined;
             const result = newton.solveScal(
                 nodes_num,
+                iter_max,
                 targ_x,
                 targ_y,
                 nodes.x,
@@ -503,6 +505,7 @@ pub fn Tri6Kernel() type {
         }
 
         pub inline fn solveWeightsNewtonSIMD(
+            comptime iter_max: comptime_int,
             nodes: rasterfrontend.Vec3Slices(F),
             v_pixel_x: VecSF,
             v_pixel_y: VecSF,
@@ -517,6 +520,7 @@ pub fn Tri6Kernel() type {
             var v_weights: [nodes_num]VecSF = undefined;
             const res = newton.solveSIMD(
                 nodes_num,
+                iter_max,
                 v_targ_x,
                 v_targ_y,
                 nodes.x,
@@ -634,6 +638,7 @@ pub fn Quad4Kernel() type {
         }
 
         pub inline fn solveWeightsNewton(
+            comptime iter_max: comptime_int,
             nodes: rasterfrontend.Vec3Slices(F),
             pixel_x: F,
             pixel_y: F,
@@ -648,6 +653,7 @@ pub fn Quad4Kernel() type {
             var node_vals: [nodes_num]F = undefined;
             const result = newton.solveScal(
                 nodes_num,
+                iter_max,
                 targ_x,
                 targ_y,
                 nodes.x,
@@ -710,6 +716,7 @@ pub fn Quad4Kernel() type {
         }
 
         pub inline fn solveWeightsNewtonSIMD(
+            comptime iter_max: comptime_int,
             nodes: rasterfrontend.Vec3Slices(F),
             v_pixel_x: VecSF,
             v_pixel_y: VecSF,
@@ -724,6 +731,7 @@ pub fn Quad4Kernel() type {
             var v_weights: [nodes_num]VecSF = undefined;
             const res = newton.solveSIMD(
                 nodes_num,
+                iter_max,
                 v_targ_x,
                 v_targ_y,
                 nodes.x,
@@ -841,6 +849,7 @@ pub fn Quad89Kernel(comptime N: usize) type {
         }
 
         pub inline fn solveWeightsNewton(
+            comptime iter_max: comptime_int,
             nodes: rasterfrontend.Vec3Slices(F),
             pixel_x: F,
             pixel_y: F,
@@ -855,6 +864,7 @@ pub fn Quad89Kernel(comptime N: usize) type {
             var node_vals: [nodes_num]F = undefined;
             const result = newton.solveScal(
                 nodes_num,
+                iter_max,
                 targ_x,
                 targ_y,
                 nodes.x,
@@ -916,6 +926,7 @@ pub fn Quad89Kernel(comptime N: usize) type {
         }
 
         pub inline fn solveWeightsNewtonSIMD(
+            comptime iter_max: comptime_int,
             nodes: rasterfrontend.Vec3Slices(F),
             v_pixel_x: VecSF,
             v_pixel_y: VecSF,
@@ -930,6 +941,7 @@ pub fn Quad89Kernel(comptime N: usize) type {
             var v_weights: [nodes_num]VecSF = undefined;
             const res = newton.solveSIMD(
                 nodes_num,
+                iter_max,
                 v_targ_x,
                 v_targ_y,
                 nodes.x,

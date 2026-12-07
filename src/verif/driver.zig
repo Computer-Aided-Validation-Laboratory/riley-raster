@@ -223,14 +223,14 @@ fn solve(comptime element: gk.MeshType, request: Request, writer: *std.Io.Writer
     else
         0;
     for (request.targets) |target| {
-        const result = Kernel.solveWeightsNewton(.{ .x = &x, .y = &y, .z = &z }, target[0], target[1], cam.principal[0], cam.principal[1], seed.xi, seed.eta);
+        const result = Kernel.solveWeightsNewton(buildconfig.config.raster_newton_iter_max, .{ .x = &x, .y = &y, .z = &z }, target[0], target[1], cam.principal[0], cam.principal[1], seed.xi, seed.eta);
         if (request.diagnose) {
             const nan = std.math.nan(F);
             var found = [2][3]F{ .{ nan, nan, std.math.inf(F) }, .{ nan, nan, std.math.inf(F) } };
             const seed_count = gk.multiRootSeedCount(N);
             for (0..seed_count) |i| {
                 const uv = gk.multiRootSeedCoords(N, @intCast(i));
-                const candidate = Kernel.solveWeightsNewton(slices, target[0], target[1], cam.principal[0], cam.principal[1], uv[0], uv[1]);
+                const candidate = Kernel.solveWeightsNewton(buildconfig.config.raster_newton_iter_max, slices, target[0], target[1], cam.principal[0], cam.principal[1], uv[0], uv[1]);
                 const weights = candidate.weights orelse continue;
                 const a = candidate.xi_out;
                 const b = candidate.eta_out;

@@ -107,39 +107,9 @@ pub const EdgeFunMode = enum {
     pre_calc,
 };
 
-/// Controls the solver used for elements classified as potentially multi-root
-/// under camera projection.
-///
-/// Both modes use the same fixed four-child Bézier patch hierarchy:
-///
-/// 1. test the whole-element conservative projected hull;
-/// 2. test the four conservative projected child-patch hulls;
-/// 3. for each candidate child, start Newton from that child's parent-space
-///    centre;
-/// 4. retain the nearest accepted front-facing root.
-///
-/// `.fast`
-///     Uses only the fixed4 child-centre solves.
-///
-///     This is the default and preferred engineering mode. It provides the
-///     best measured throughput/accuracy tradeoff for Riley's supported
-///     geometry while keeping work bounded and simple. Some difficult
-///     saddle/multi-root rays may be missed when the child-centre seed lies
-///     outside the desired Newton basin.
-///
-/// `.robust`
-///     Runs the same fixed4 child-centre path first. If no candidate child
-///     yields an accepted front-facing root, Riley performs one additional
-///     bounded fallback using the front-facing, camera-depth-ordered seed bank
-///     with depth 3.
-///
-///     This improves recovery on difficult multi-root/saddle cases at higher
-///     computational cost. The fallback is sample-wide and runs only after
-///     all fixed4 child-centre attempts fail.
-///
-/// Neither mode attempts exhaustive global root finding. Riley intentionally
-/// uses bounded engineering strategies rather than unbounded or full-bank
-/// searches.
+/// Both modes use the same bounded search while the v2 baseline is evaluated.
+/// A sample admitted by a child hull tries the centroid and the distinct child
+/// centres, keeping the nearest accepted front-facing root.
 pub const MultirootSolverMode = enum {
     fast,
     robust,

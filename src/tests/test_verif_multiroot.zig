@@ -13,103 +13,32 @@ const cam = @import("../riley/zig/cameraprojops.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
 const HullMultiRoot = @import("../riley/zig/hullmultiroot.zig").HullMultiRoot;
 const newton = @import("../riley/zig/newton.zig");
-const rasterconfig = @import("../riley/zig/rasterconfig.zig");
 const frontend = @import("../riley/zig/rasterfrontend.zig");
 const rotation = @import("../riley/zig/rotation.zig");
 const shapefun = @import("../riley/zig/shapefun.zig");
 
-pub const CaseStats = struct {
+const CaseStats = struct {
     oracle_rays: usize = 0,
-    fast_hits: usize = 0,
-    fast_nearest: usize = 0,
-    robust_hits: usize = 0,
-    robust_nearest: usize = 0,
+    hits: usize = 0,
+    nearest: usize = 0,
 
-    pub fn record(
-        self: *CaseStats,
-        exact_depth: ?F,
-        fast_depth: ?F,
-        robust_depth: ?F,
-    ) void {
-        if (exact_depth) |oracle_z| {
-            if (oracle_z > 0) {
-                self.oracle_rays += 1;
-                if (fast_depth) |fd| {
-                    if (fd > 0) {
-                        self.fast_hits += 1;
-                        if (@abs(fd - oracle_z) <= 1e-6 * @max(1.0, oracle_z)) {
-                            self.fast_nearest += 1;
-                        }
-                    }
-                }
-                if (robust_depth) |rd| {
-                    if (rd > 0) {
-                        self.robust_hits += 1;
-                        if (@abs(rd - oracle_z) <= 1e-6 * @max(1.0, oracle_z)) {
-                            self.robust_nearest += 1;
-                        }
-                    }
-                }
-            }
+    fn record(self: *CaseStats, oracle_z: F, depth: ?F) void {
+        if (oracle_z <= 0) return;
+        self.oracle_rays += 1;
+        const hit_z = depth orelse return;
+        self.hits += 1;
+        if (@abs(hit_z - oracle_z) <= 1e-6 * @max(1.0, oracle_z)) {
+            self.nearest += 1;
         }
     }
 
-    pub fn verify(
-        self: *const CaseStats,
-        label: []const u8,
-        min_fast_hits: usize,
-        min_robust_hits: usize,
-    ) !void {
+    fn verify(self: *const CaseStats, label: []const u8, min_nearest: usize) !void {
         std.debug.print(
-            "[{s}] oracle_rays={d}\n" ++
-                "  fast:   hits={d} (expected>={d}) nearest={d}\n" ++
-                "  robust: hits={d} (expected>={d}) nearest={d}\n",
-            .{
-                label,
-                self.oracle_rays,
-                self.fast_hits,
-                min_fast_hits,
-                self.fast_nearest,
-                self.robust_hits,
-                min_robust_hits,
-                self.robust_nearest,
-            },
+            "[{s}] oracle_rays={d} hits={d} nearest={d} (expected>={d})\n",
+            .{ label, self.oracle_rays, self.hits, self.nearest, min_nearest },
         );
-        if (self.oracle_rays == 0) {
-            std.debug.print(
-                "ERROR: [{s}] no oracle rays found\n",
-                .{label},
-            );
-            return error.NoOracleRays;
-        }
-        if (self.fast_hits < min_fast_hits) {
-            std.debug.print(
-                "ERROR: [{s}] fast solver hit regression: got {d}, expected >= {d}\n",
-                .{ label, self.fast_hits, min_fast_hits },
-            );
-            return error.FastSolverHitRegression;
-        }
-        if (self.robust_hits < min_robust_hits) {
-            std.debug.print(
-                "ERROR: [{s}] robust solver hit regression: got {d}, expected >= {d}\n",
-                .{ label, self.robust_hits, min_robust_hits },
-            );
-            return error.RobustSolverHitRegression;
-        }
-        if (self.robust_hits < self.fast_hits) {
-            std.debug.print(
-                "ERROR: [{s}] robust hits ({d}) < fast hits ({d})\n",
-                .{ label, self.robust_hits, self.fast_hits },
-            );
-            return error.RobustHitsLessThanFast;
-        }
-        if (self.robust_nearest < self.fast_nearest) {
-            std.debug.print(
-                "ERROR: [{s}] robust nearest ({d}) < fast nearest ({d})\n",
-                .{ label, self.robust_nearest, self.fast_nearest },
-            );
-            return error.RobustNearestLessThanFast;
-        }
+        if (self.oracle_rays == 0) return error.NoOracleRays;
+        if (self.nearest < min_nearest) return error.NearestRootRegression;
     }
 };
 
@@ -172,92 +101,8 @@ fn validateNewtonHit(
     return inv_z;
 }
 
-const SeedZ = struct {
-    z: F,
-    index: u8,
-};
-
-fn getFallbackSeeds(
-    comptime N: usize,
-    nodes: frontend.Vec3Slices(F),
-    coords: frontend.ElemCoords(N),
-    fallback_uvs: *[3][2]F,
-) usize {
-    const count = gk.multiRootSeedCount(N);
-    var seeds: [32]SeedZ = undefined;
-    var available: usize = 0;
-    for (0..count) |seed_idx| {
-        const uv = gk.multiRootSeedCoords(N, @intCast(seed_idx));
-        var weights: [N]F = undefined;
-        var du: [N]F = undefined;
-        var dv: [N]F = undefined;
-        shapefun.shapeFunc(N, uv[0], uv[1], &weights, &du, &dv);
-        var seed_z: F = 0;
-        for (0..N) |nn| seed_z += weights[nn] * coords.z[nn];
-        if (std.math.isFinite(seed_z) and seed_z > 0) {
-            seeds[available] = .{
-                .z = seed_z,
-                .index = @intCast(seed_idx),
-            };
-            available += 1;
-        }
-    }
-    for (1..available) |ii| {
-        const seed = seeds[ii];
-        var jj = ii;
-        while (jj > 0 and (seeds[jj - 1].z > seed.z or
-            (seeds[jj - 1].z == seed.z and
-                seeds[jj - 1].index > seed.index)))
-        {
-            seeds[jj] = seeds[jj - 1];
-            jj -= 1;
-        }
-        seeds[jj] = seed;
-    }
-    var tier: [32]SeedZ = undefined;
-    var tier_len: usize = 0;
-    for (seeds[0..available]) |seed| {
-        const uv = gk.multiRootSeedCoords(N, seed.index);
-        const facing = frontend.projectedJacDetPhysical(N, nodes, uv[0], uv[1]);
-        const front = std.math.isFinite(facing) and
-            facing < -buildconfig.config.tol.culling.projected_jacobian_abs;
-        if (front) {
-            tier[tier_len] = seed;
-            tier_len += 1;
-        }
-    }
-    var ordered: [32]SeedZ = undefined;
-    var length: usize = 0;
-    var used: [32]bool = @splat(false);
-    for (0..tier_len) |ii| {
-        const remaining = tier_len - ii;
-        const rank = switch (ii % 3) {
-            0 => @as(usize, 0),
-            1 => remaining / 2,
-            else => remaining - 1,
-        };
-        var seen: usize = 0;
-        for (0..tier_len) |jj| {
-            if (used[jj]) continue;
-            if (seen == rank) {
-                ordered[length] = tier[jj];
-                length += 1;
-                used[jj] = true;
-                break;
-            }
-            seen += 1;
-        }
-    }
-    const fallback_count = @min(3, length);
-    for (0..fallback_count) |ii| {
-        fallback_uvs[ii] = gk.multiRootSeedCoords(N, ordered[ii].index);
-    }
-    return fallback_count;
-}
-
 fn solveMultirootPoint(
     comptime N: usize,
-    mode: rasterconfig.MultirootSolverMode,
     camera: *const cam.CameraPrepared,
     coords: frontend.ElemCoords(N),
     px: F,
@@ -283,46 +128,22 @@ fn solveMultirootPoint(
         gk.Quad89Kernel(N);
 
     var best_inv_z: F = -std.math.inf(F);
-    var had_candidate_child = false;
+    if (HullMultiRoot.childMaskOnTheFlyScalar(&leaves, px, py) == 0) return null;
 
-    const child_mask = HullMultiRoot.childMaskOnTheFlyScalar(
-        &leaves,
-        px,
-        py,
-    );
-    for (&leaves, 0..) |*leaf, leaf_idx| {
-        if ((child_mask & (@as(u8, 1) << @as(u3, @intCast(leaf_idx)))) == 0) continue;
-        had_candidate_child = true;
+    const seeds = comptime HullMultiRoot.initialSeeds(N);
+    for (seeds) |seed| {
         const result = GK.solveWeightsNewton(
+            buildconfig.config.multiroot_newton_iter_max,
             nodes,
             px,
             py,
             50,
             50,
-            leaf.parameter_seed[0],
-            leaf.parameter_seed[1],
+            seed[0],
+            seed[1],
         );
         if (validateNewtonHit(N, nodes, px, py, result)) |inv_z| {
             best_inv_z = @max(best_inv_z, inv_z);
-        }
-    }
-
-    if (best_inv_z <= 0 and had_candidate_child and mode == .robust) {
-        var fallback_uvs: [3][2]F = undefined;
-        const fallback_count = getFallbackSeeds(N, nodes, coords, &fallback_uvs);
-        for (fallback_uvs[0..fallback_count]) |seed_uv| {
-            const result = GK.solveWeightsNewton(
-                nodes,
-                px,
-                py,
-                50,
-                50,
-                seed_uv[0],
-                seed_uv[1],
-            );
-            if (validateNewtonHit(N, nodes, px, py, result)) |inv_z| {
-                best_inv_z = @max(best_inv_z, inv_z);
-            }
         }
     }
 
@@ -799,6 +620,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     };
     const GK = gk.Quad89Kernel(9);
     const near = GK.solveWeightsNewton(
+        buildconfig.config.raster_newton_iter_max,
         nodes,
         50 + 100 * target_x,
         50,
@@ -808,6 +630,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
         0,
     );
     const far = GK.solveWeightsNewton(
+        buildconfig.config.raster_newton_iter_max,
         nodes,
         50 + 100 * target_x,
         50,
@@ -847,24 +670,24 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     inline for (.{ 4, 6, 8, 9 }) |N| {
         try checkFoldedMatrix(N, &camera, &folded_stats);
     }
-    try folded_stats.verify("folded", 1010, 1026);
+    try folded_stats.verify("folded", 1026);
 
     var saddle_stats = CaseStats{};
     inline for (.{ 8, 9 }) |N| {
         try checkQuadraticSaddle(N, &camera, &saddle_stats);
     }
-    try saddle_stats.verify("saddle", 108, 112);
+    try saddle_stats.verify("saddle", 112);
 
     var curved_stats = CaseStats{};
     inline for (.{ 6, 8, 9 }) |N| {
         try checkOutwardCurvedMatrix(N, false, &camera, &curved_stats);
         try checkOutwardCurvedMatrix(N, true, &camera, &curved_stats);
     }
-    try curved_stats.verify("curved", 12620, 13172);
+    try curved_stats.verify("curved", 13172);
 
     var threeroot_stats = CaseStats{};
     try checkThreeRootMatrix(&camera, &threeroot_stats);
-    try threeroot_stats.verify("threeroot", 36, 68);
+    try threeroot_stats.verify("threeroot", 68);
 }
 
 fn checkFoldedMatrix(
@@ -926,23 +749,8 @@ fn checkFoldedMatrix(
                         if (!candidate.contains(px, py)) continue;
                         const oracle_z = analyticFoldDepth(N, params, nodes, px, py);
                         if (oracle_z <= 0) continue;
-                        const fast_z = solveMultirootPoint(
-                            N,
-                            .fast,
-                            camera,
-                            coords,
-                            px,
-                            py,
-                        );
-                        const robust_z = solveMultirootPoint(
-                            N,
-                            .robust,
-                            camera,
-                            coords,
-                            px,
-                            py,
-                        );
-                        stats.record(oracle_z, fast_z, robust_z);
+                        const depth = solveMultirootPoint(N, camera, coords, px, py);
+                        stats.record(oracle_z, depth);
                     }
                 }
             }
@@ -987,23 +795,8 @@ fn checkQuadraticSaddle(
                     if (!candidate.contains(px, py)) continue;
                     const oracle_z = oracleFeDepth(N, surface, nodes, px, py);
                     if (oracle_z <= 0) continue;
-                    const fast_z = solveMultirootPoint(
-                        N,
-                        .fast,
-                        camera,
-                        coords,
-                        px,
-                        py,
-                    );
-                    const robust_z = solveMultirootPoint(
-                        N,
-                        .robust,
-                        camera,
-                        coords,
-                        px,
-                        py,
-                    );
-                    stats.record(oracle_z, fast_z, robust_z);
+                    const depth = solveMultirootPoint(N, camera, coords, px, py);
+                    stats.record(oracle_z, depth);
                 }
             }
         }
@@ -1099,23 +892,8 @@ fn checkOutwardCurvedMatrix(
                         if (!candidate.contains(px, py)) continue;
                         const oracle_z = oracleFeDepth(N, surface, nodes, px, py);
                         if (oracle_z <= 0) continue;
-                        const fast_z = solveMultirootPoint(
-                            N,
-                            .fast,
-                            camera,
-                            coords,
-                            px,
-                            py,
-                        );
-                        const robust_z = solveMultirootPoint(
-                            N,
-                            .robust,
-                            camera,
-                            coords,
-                            px,
-                            py,
-                        );
-                        stats.record(oracle_z, fast_z, robust_z);
+                        const depth = solveMultirootPoint(N, camera, coords, px, py);
+                        stats.record(oracle_z, depth);
                     }
                 }
             }
@@ -1190,23 +968,8 @@ fn checkThreeRootMatrix(
                         }
                     }
                     const oracle_z = oracle_best orelse continue;
-                    const fast_z = solveMultirootPoint(
-                        8,
-                        .fast,
-                        camera,
-                        coords,
-                        px,
-                        py,
-                    );
-                    const robust_z = solveMultirootPoint(
-                        8,
-                        .robust,
-                        camera,
-                        coords,
-                        px,
-                        py,
-                    );
-                    stats.record(oracle_z, fast_z, robust_z);
+                    const depth = solveMultirootPoint(8, camera, coords, px, py);
+                    stats.record(oracle_z, depth);
                 }
             }
         }

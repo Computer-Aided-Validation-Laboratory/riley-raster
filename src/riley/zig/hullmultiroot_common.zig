@@ -287,13 +287,11 @@ fn rectHull(bounds: distortbounds.DistortBounds) Points {
 pub const BezierLeafPreCalc = struct {
     poly: HullPolyPreCalc = .{},
     bbox: [4]F = undefined,
-    parameter_seed: [2]F = undefined,
 };
 
 pub const BezierLeafOnTheFly = struct {
     poly: HullPolyOnTheFly = .{},
     bbox: [4]F = undefined,
-    parameter_seed: [2]F = undefined,
 };
 
 const BezierPatchRegion = struct {
@@ -349,6 +347,17 @@ fn fixedChildRegion(
         .axis_u = .{ 0.5, 0 },
         .axis_v = .{ 0, 0.5 },
     };
+}
+
+pub fn initialSeeds(comptime N: usize) [if (N == 6) 4 else 5][2]F {
+    const centroid: [2]F = if (N == 6) .{ 1.0 / 3.0, 1.0 / 3.0 } else .{ 0, 0 };
+    var seeds: [if (N == 6) 4 else 5][2]F = undefined;
+    seeds[0] = centroid;
+    // The central child of the midpoint triangle split shares the centroid.
+    for (seeds[1..], 0..) |*seed, ii| {
+        seed.* = mapPointToParentRegion(fixedChildRegion(N, ii), centroid);
+    }
+    return seeds;
 }
 
 fn projectChildPoints(
@@ -425,10 +434,6 @@ fn prepareBezierLeafPreCalc(
     var leaf = BezierLeafPreCalc{
         .poly = .{ .count = projected.count },
         .bbox = calcChildBBox(&projected, tol_edge[0..projected.count]),
-        .parameter_seed = mapPointToParentRegion(
-            region,
-            if (N == 6) .{ 1.0 / 3.0, 1.0 / 3.0 } else .{ 0, 0 },
-        ),
     };
 
     prepare_edges(
@@ -449,10 +454,6 @@ fn prepareBezierLeafOnTheFly(
     const projected = projectChildPoints(N, camera, coords, region);
     var leaf = BezierLeafOnTheFly{
         .poly = .{ .count = projected.count },
-        .parameter_seed = mapPointToParentRegion(
-            region,
-            if (N == 6) .{ 1.0 / 3.0, 1.0 / 3.0 } else .{ 0, 0 },
-        ),
     };
 
     @memcpy(leaf.poly.x[0..projected.count], projected.x[0..projected.count]);

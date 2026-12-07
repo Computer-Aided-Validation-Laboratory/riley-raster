@@ -37,6 +37,7 @@ pub const BuildConfig = struct {
     max_nodal_fields: comptime_int = 8,
     max_image_channels: comptime_int = 8,
     raster_newton_iter_max: comptime_int = 10,
+    multiroot_newton_iter_max: comptime_int = 32,
     distort_newton_iter_max: comptime_int = 15,
     interp_lut_size: comptime_int = 1024,
     save_frame_buff_count: comptime_int = 3,

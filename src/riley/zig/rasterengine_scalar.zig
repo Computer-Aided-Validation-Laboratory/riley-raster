@@ -589,6 +589,7 @@ fn rasterNewtonImpl(
                     seed_state,
                 );
                 break :blk GeomKern.solveWeightsNewton(
+                    buildconfig.config.raster_newton_iter_max,
                     nodes_coords,
                     ideal_x_pix,
                     ideal_y_pix,
@@ -681,6 +682,7 @@ fn solveMultiRootSeedScal(
     ctx_report.recordSolverCalls(1);
 
     const result = GeomKern.solveWeightsNewton(
+        buildconfig.config.multiroot_newton_iter_max,
         nodes_coords,
         ideal_x,
         ideal_y,
@@ -769,14 +771,6 @@ fn rasterNewtonMultiImpl(
     if (slot == std.math.maxInt(u32)) return error.MissingMultiRootData;
     const edge_fun_mode = ctx_rast.config.advanced.solver.multiroot.edge_fun_mode;
 
-    const fallback_seed_count = hull_multiroot.valid_depth.get(slot);
-    const fallback_seeds =
-        hull_multiroot.indices.getSlice(slot)[0..fallback_seed_count];
-    var fallback_seed_uvs: [3][2]F = undefined;
-    for (fallback_seeds, 0..) |seed_idx, ii| {
-        fallback_seed_uvs[ii] = geometrykernels.multiRootSeedCoords(N, seed_idx);
-    }
-
     const sub_samp: usize = @intCast(ctx_rast.camera.sub_sample);
     const fields_num: u8 = @intCast(subpx_scratch.image.rows_num);
     const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(subpx_scratch.ideal_pix_cent);
@@ -784,7 +778,6 @@ fn rasterNewtonMultiImpl(
     var nodes_inv_z: [N]F = undefined;
     inline for (0..N) |nn| nodes_inv_z[nn] = 1.0 / nodes_coords.z[nn];
     var shaded_px: u64 = 0;
-    const is_robust = ctx_rast.config.advanced.solver.multiroot.mode == .robust;
     const leaf_offset = @as(usize, slot) * 4;
     const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
         hull_multiroot.leaves_pre_calc[leaf_offset .. leaf_offset + 4]
@@ -795,13 +788,7 @@ fn rasterNewtonMultiImpl(
     else
         &.{};
 
-    var seeds: [4][2]F = undefined;
-    inline for (0..4) |ii| {
-        seeds[ii] = if (edge_fun_mode == .pre_calc)
-            leaves_pre_calc[ii].parameter_seed
-        else
-            leaves_on_the_fly[ii].parameter_seed;
-    }
+    const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row_offset = scratch_y * subpx_dom.tile_size;
@@ -835,13 +822,7 @@ fn rasterNewtonMultiImpl(
             var best_weights: ?[N]F = null;
             var best_xi: F = 0;
             var best_eta: F = 0;
-            var had_candidate_child = false;
-
-            for (0..4) |leaf_idx| {
-                const bit = @as(u8, 1) << @as(u3, @intCast(leaf_idx));
-                if ((child_mask & bit) == 0) continue;
-                had_candidate_child = true;
-                const seed = seeds[leaf_idx];
+            for (seeds) |seed| {
                 if (solveMultiRootSeedScal(
                     GeomKern,
                     report_mode,
@@ -858,29 +839,6 @@ fn rasterNewtonMultiImpl(
                         best_weights = hit.weights;
                         best_xi = hit.xi;
                         best_eta = hit.eta;
-                    }
-                }
-            }
-
-            if (best_weights == null and had_candidate_child and is_robust) {
-                for (fallback_seed_uvs[0..fallback_seed_count]) |seed_uv| {
-                    if (solveMultiRootSeedScal(
-                        GeomKern,
-                        report_mode,
-                        ctx_report,
-                        nodes_coords,
-                        ideal_x,
-                        ideal_y,
-                        subpx_dom.x_off,
-                        subpx_dom.y_off,
-                        seed_uv,
-                    )) |hit| {
-                        if (hit.inv_z > best_inv_z) {
-                            best_inv_z = hit.inv_z;
-                            best_weights = hit.weights;
-                            best_xi = hit.xi;
-                            best_eta = hit.eta;
-                        }
                     }
                 }
             }
