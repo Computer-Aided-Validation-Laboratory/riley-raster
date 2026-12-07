@@ -670,14 +670,16 @@ fn rasterNewtonMultiSIMDImpl(
     if (slot == std.math.maxInt(u32)) return error.MissingMultiRootData;
 
     const edge_fun_mode = ctx_rast.config.advanced.solver.multiroot.edge_fun_mode;
-    const leaf_start: usize = slot * 4;
+    const leaf_count = hull_multiroot.leaf_count;
+    const refined = leaf_count == 16;
+    const leaf_start: usize = slot * leaf_count;
 
     const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
-        hull_multiroot.leaves_pre_calc[leaf_start .. leaf_start + 4]
+        hull_multiroot.leaves_pre_calc[leaf_start .. leaf_start + leaf_count]
     else
         &.{};
     const leaves_on_the_fly = if (edge_fun_mode == .on_the_fly)
-        hull_multiroot.leaves_on_the_fly[leaf_start .. leaf_start + 4]
+        hull_multiroot.leaves_on_the_fly[leaf_start .. leaf_start + leaf_count]
     else
         &.{};
 
@@ -687,7 +689,7 @@ fn rasterNewtonMultiSIMDImpl(
         hullmultiroot_common.uniqueChildMask(leaves_on_the_fly);
 
     const depth_bounds = if (hull_multiroot.depth_bounds.len != 0)
-        &hull_multiroot.depth_bounds[slot]
+        hull_multiroot.depth_bounds[leaf_start .. leaf_start + leaf_count]
     else
         null;
 
@@ -695,7 +697,13 @@ fn rasterNewtonMultiSIMDImpl(
     const child_seeds = comptime hullmultiroot_common.childSeeds(N);
     const seed_mode = ctx_rast.config.advanced.solver.multiroot.fastSeedOrder();
     const seed_data = if (hull_multiroot.seed_order.len != 0) &hull_multiroot.seed_order[slot] else null;
-    const attempts = if (seed_mode == .s0) seeds.len else child_seeds.len;
+    const base_attempts = if (seed_mode == .s0) seeds.len else child_seeds.len;
+    const fine_seeds = comptime hullmultiroot_common.refinedSeeds(N);
+    const fine_attempts = if (ctx_rast.config.advanced.solver.multiroot.robustPartition() == .four_by_four_with_seeds)
+        fine_seeds.len
+    else
+        0;
+    const attempts = base_attempts + fine_attempts;
     const per_ray = seed_mode == .s3 or seed_mode == .s4 or seed_mode == .s5;
     const fixed_order = if (per_ray) seedorder.canonical else seedorder.forRay(seed_mode, seed_data, 0, 0, 0);
 
@@ -769,11 +777,11 @@ fn rasterNewtonMultiSIMDImpl(
                         @intCast(sample_idx);
                     if (unique_children != 0 or per_ray) {
                         const order = if (per_ray)
-                            seedorder.forRay(seed_mode, seed_data, child_masks[lane], ideal_x_plane[sample_idx], ideal_y_plane[sample_idx])
+                            seedorder.forRay(seed_mode, seed_data, @truncate(child_masks[lane]), ideal_x_plane[sample_idx], ideal_y_plane[sample_idx])
                         else
                             seedorder.canonical;
                         subpx_scratch.multi_root_remaining[sample_idx] =
-                            @as(u16, order) << 8 | child_masks[lane];
+                            (if (per_ray) @as(u16, order) << 8 else 0) | child_masks[lane];
                     }
                     candidates_count += 1;
                     ctx_report.recordTessPasses(1);
@@ -785,7 +793,9 @@ fn rasterNewtonMultiSIMDImpl(
 
     const candidates = subpx_scratch.multi_root_candidate_indices;
     for (0..attempts) |seed_idx| {
-        const fixed_seed = if (seed_mode == .s0)
+        const fixed_seed = if (seed_idx >= base_attempts)
+            fine_seeds[seed_idx - base_attempts]
+        else if (seed_mode == .s0)
             seeds[seed_idx]
         else
             child_seeds[seedorder.childAt(fixed_order, seed_idx)];
@@ -812,6 +822,7 @@ fn rasterNewtonMultiSIMDImpl(
                 subpx_dom,
                 nodes_coords,
                 unique,
+                refined,
                 depth_bounds,
                 &chunk,
                 subpx_scratch,
@@ -826,6 +837,7 @@ fn rasterNewtonMultiSIMDImpl(
             subpx_dom,
             nodes_coords,
             unique,
+            refined,
             depth_bounds,
             &chunk,
             subpx_scratch,
@@ -833,7 +845,8 @@ fn rasterNewtonMultiSIMDImpl(
         if (unique != 0) {
             var remaining_count: usize = 0;
             for (candidates[0..candidates_count]) |idx| {
-                if (@as(u8, @truncate(subpx_scratch.multi_root_remaining[idx])) == 0) continue;
+                const state = subpx_scratch.multi_root_remaining[idx];
+                if (state & (if (refined) @as(u16, 0xffff) else 0xff) == 0) continue;
                 candidates[remaining_count] = idx;
                 remaining_count += 1;
             }
@@ -917,8 +930,9 @@ fn solveMultiRootChunk(
     ctx_report: report.ReportContext(report_mode),
     subpx_dom: rasterengine_common.SubpxDom,
     nodes_coords: rasterfrontend.Vec3Slices(F),
-    unique: u8,
-    depth_bounds: ?*const [4]patchcertificate.DepthBounds,
+    unique: u16,
+    refined: bool,
+    depth_bounds: ?[]const patchcertificate.DepthBounds,
     chunk: *SubpxSimdChunk,
     subpx_scratch: *ScratchBuffs,
 ) void {
@@ -1037,7 +1051,8 @@ fn solveMultiRootChunk(
             const remaining = &subpx_scratch.multi_root_remaining[scratch_idx];
             const unresolved = patchcertificate.resolve(
                 N,
-                @truncate(remaining.*),
+                if (refined) remaining.* else remaining.* & 0xff,
+                refined,
                 unique,
                 depth_bounds,
                 .{ chunk.px_f[ll] - subpx_dom.x_off, chunk.py_f[ll] - subpx_dom.y_off },
@@ -1045,7 +1060,7 @@ fn solveMultiRootChunk(
                 eta,
                 state.norm_resid_mag,
             );
-            remaining.* = (remaining.* & 0xff00) | unresolved;
+            remaining.* = (if (refined) 0 else remaining.* & 0xff00) | unresolved;
         }
 
         if (subpx_scratch.mask[scratch_idx]) {

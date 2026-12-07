@@ -149,8 +149,9 @@ pub const MeshStatic = struct {
 };
 
 pub const MultiRootHulls = struct {
+    leaf_count: usize = 4,
     seed_order: []@import("multirootseedorder.zig").Prepared = &.{},
-    depth_bounds: [][4]@import("patchcertificate.zig").DepthBounds = &.{},
+    depth_bounds: []@import("patchcertificate.zig").DepthBounds = &.{},
     /// Maps a visible-element index to its multi-root slot, or `maxInt(u32)`.
     slot_by_visible_elem: vecslice.VecSlice(u32),
     leaves_pre_calc: []hullmultiroot.HullMultiRoot.BezierLeafPreCalc = &.{},

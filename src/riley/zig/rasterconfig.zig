@@ -101,10 +101,26 @@ pub const SolverTuningMultiroot = struct {
     edge_fun_mode: EdgeFunMode = .pre_calc,
     patch_certificate: MultirootPatchCertificate = .bernstein,
     depth_pruning: MultirootDepthPruning = .off,
-    seed_order: MultirootSeedOrder = .s0,
+    seed_order: MultirootSeedOrder = .s3,
+    robust_partition: MultirootRobustPartition = .two_by_two,
+
+    pub fn robustPartition(self: SolverTuningMultiroot) MultirootRobustPartition {
+        return if (self.mode == .robust) self.robust_partition else .two_by_two;
+    }
 
     pub fn fastSeedOrder(self: SolverTuningMultiroot) MultirootSeedOrder {
         return if (F == f64 and self.mode == .fast) self.seed_order else .s0;
+    }
+};
+
+/// Robust partition and optional fine child-centre recovery bank.
+pub const MultirootRobustPartition = enum {
+    two_by_two,
+    four_by_four,
+    four_by_four_with_seeds,
+
+    pub fn leafCount(self: MultirootRobustPartition) usize {
+        return if (self == .two_by_two) 4 else 16;
     }
 };
 
@@ -123,9 +139,8 @@ pub const EdgeFunMode = enum {
     pre_calc,
 };
 
-/// Both modes use the same bounded search while the v2 baseline is evaluated.
-/// A sample admitted by a child hull tries the centroid and the distinct child
-/// centres, keeping the nearest accepted front-facing root.
+/// In f64, fast defaults to hull-first S3. Robust uses the centroid-first order.
+/// Both modes keep the nearest accepted front-facing root.
 pub const MultirootSolverMode = enum {
     fast,
     robust,

@@ -116,8 +116,8 @@ pub fn childMaskPreCalcSIMD(
     v_px: VecSF,
     v_py: VecSF,
     valid_mask: VecSB,
-) [S]u8 {
-    var masks: @Vector(S, u8) = @splat(0);
+) [S]u16 {
+    var masks: @Vector(S, u16) = @splat(0);
     for (leaves, 0..) |*leaf, ii| {
         if (leaf.poly.count < 3) continue;
         const min_x: VecSF = @splat(leaf.bbox[0]);
@@ -136,8 +136,8 @@ pub fn childMaskPreCalcSIMD(
             bbox_mask,
         );
 
-        const bit: @Vector(S, u8) = @splat(@as(u8, 1) << @as(u3, @intCast(ii)));
-        masks |= @select(u8, hit, bit, @as(@Vector(S, u8), @splat(0)));
+        const bit: @Vector(S, u16) = @splat(@as(u16, 1) << @as(u4, @intCast(ii)));
+        masks |= @select(u16, hit, bit, @as(@Vector(S, u16), @splat(0)));
     }
     return masks;
 }
@@ -147,8 +147,8 @@ pub fn childMaskOnTheFlySIMD(
     v_px: VecSF,
     v_py: VecSF,
     valid_mask: VecSB,
-) [S]u8 {
-    var masks: @Vector(S, u8) = @splat(0);
+) [S]u16 {
+    var masks: @Vector(S, u16) = @splat(0);
     for (leaves, 0..) |*leaf, ii| {
         if (leaf.poly.count < 3) continue;
         const min_x: VecSF = @splat(leaf.bbox[0]);
@@ -167,8 +167,8 @@ pub fn childMaskOnTheFlySIMD(
             bbox_mask,
         );
 
-        const bit: @Vector(S, u8) = @splat(@as(u8, 1) << @as(u3, @intCast(ii)));
-        masks |= @select(u8, hit, bit, @as(@Vector(S, u8), @splat(0)));
+        const bit: @Vector(S, u16) = @splat(@as(u16, 1) << @as(u4, @intCast(ii)));
+        masks |= @select(u16, hit, bit, @as(@Vector(S, u16), @splat(0)));
     }
     return masks;
 }
@@ -334,7 +334,7 @@ test "multi-root SIMD child masks match scalar with inactive lanes" {
 
     const masks_pre = childMaskPreCalcSIMD(&leaves_pre, v_px, v_py, v_valid);
     for (0..S) |lane| {
-        const expected: u8 = if (valid[lane])
+        const expected: u16 = if (valid[lane])
             hullmultiroot_common.childMaskPreCalcScalar(&leaves_pre, px[lane], py[lane])
         else
             0;
@@ -343,7 +343,7 @@ test "multi-root SIMD child masks match scalar with inactive lanes" {
 
     const masks_fly = childMaskOnTheFlySIMD(&leaves_fly, v_px, v_py, v_valid);
     for (0..S) |lane| {
-        const expected: u8 = if (valid[lane])
+        const expected: u16 = if (valid[lane])
             hullmultiroot_common.childMaskOnTheFlyScalar(&leaves_fly, px[lane], py[lane])
         else
             0;

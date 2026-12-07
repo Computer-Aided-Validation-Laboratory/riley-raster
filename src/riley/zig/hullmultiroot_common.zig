@@ -190,15 +190,15 @@ pub fn childMaskPreCalcScalar(
     leaves: []const BezierLeafPreCalc,
     px: F,
     py: F,
-) u8 {
-    var mask: u8 = 0;
+) u16 {
+    var mask: u16 = 0;
     for (leaves, 0..) |*leaf, ii| {
         if (leaf.poly.count < 3) continue;
         if (px < leaf.bbox[0] or px > leaf.bbox[1] or
             py < leaf.bbox[2] or py > leaf.bbox[3]) continue;
 
         if (containsPreCalcScalar(&leaf.poly, px, py)) {
-            mask |= @as(u8, 1) << @as(u3, @intCast(ii));
+            mask |= @as(u16, 1) << @as(u4, @intCast(ii));
         }
     }
     return mask;
@@ -208,15 +208,15 @@ pub fn childMaskOnTheFlyScalar(
     leaves: []const BezierLeafOnTheFly,
     px: F,
     py: F,
-) u8 {
-    var mask: u8 = 0;
+) u16 {
+    var mask: u16 = 0;
     for (leaves, 0..) |*leaf, ii| {
         if (leaf.poly.count < 3) continue;
         if (px < leaf.bbox[0] or px > leaf.bbox[1] or
             py < leaf.bbox[2] or py > leaf.bbox[3]) continue;
 
         if (containsOnTheFlyScalar(&leaf.poly, px, py)) {
-            mask |= @as(u8, 1) << @as(u3, @intCast(ii));
+            mask |= @as(u16, 1) << @as(u4, @intCast(ii));
         }
     }
     return mask;
@@ -303,10 +303,10 @@ pub const BezierLeafOnTheFly = struct {
     bbox: [4]F = undefined,
 };
 
-pub fn uniqueChildMask(leaves: anytype) u8 {
-    var mask: u8 = 0;
+pub fn uniqueChildMask(leaves: anytype) u16 {
+    var mask: u16 = 0;
     for (leaves, 0..) |*leaf, ii| {
-        if (leaf.poly.certificate == .injective) mask |= @as(u8, 1) << @as(u3, @intCast(ii));
+        if (leaf.poly.certificate == .injective) mask |= @as(u16, 1) << @as(u4, @intCast(ii));
     }
     return mask;
 }
@@ -364,6 +364,30 @@ fn fixedChildRegion(
         .axis_u = .{ 0.5, 0 },
         .axis_v = .{ 0, 0.5 },
     };
+}
+
+fn refinedChildRegion(comptime N: usize, child_idx: usize) BezierPatchRegion {
+    const parent = fixedChildRegion(N, child_idx / 4);
+    const local = fixedChildRegion(N, child_idx % 4);
+    const u = @as(@Vector(2, F), parent.axis_u);
+    const v = @as(@Vector(2, F), parent.axis_v);
+    return .{
+        .origin = mapPointToParentRegion(parent, local.origin),
+        .axis_u = u * @as(@Vector(2, F), @splat(local.axis_u[0])) +
+            v * @as(@Vector(2, F), @splat(local.axis_u[1])),
+        .axis_v = u * @as(@Vector(2, F), @splat(local.axis_v[0])) +
+            v * @as(@Vector(2, F), @splat(local.axis_v[1])),
+    };
+}
+
+pub fn refinedSeeds(comptime N: usize) [if (N == 6) 15 else 16][2]F {
+    const centroid: [2]F = if (N == 6) .{ 1.0 / 3.0, 1.0 / 3.0 } else .{ 0, 0 };
+    // Tri6's centre child of the centre child shares the element centroid.
+    var seeds: [if (N == 6) 15 else 16][2]F = undefined;
+    for (&seeds, 0..) |*seed, ii| {
+        seed.* = mapPointToParentRegion(refinedChildRegion(N, ii), centroid);
+    }
+    return seeds;
 }
 
 pub fn initialSeeds(comptime N: usize) [if (N == 6) 4 else 5][2]F {
@@ -561,19 +585,20 @@ fn prepareBezierLeafOnTheFly(
     return leaf;
 }
 
-pub fn prepareFourBezierLeavesPreCalc(
+pub fn prepareBezierLeavesPreCalc(
     comptime N: usize,
     comptime prepare_edges: PrepareEdgesFn,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     mode: MultirootPatchCertificate,
-    depth_bounds: ?*[4]patchcertificate.DepthBounds,
+    depth_bounds: ?[]patchcertificate.DepthBounds,
     seed_mode: rasterconfig.MultirootSeedOrder,
     seed_children: ?*[4]seedorder.Child,
-    output: *[4]BezierLeafPreCalc,
+    output: []BezierLeafPreCalc,
 ) void {
-    inline for (0..4) |ii| {
-        const region = fixedChildRegion(N, ii);
+    const refined = output.len == 16;
+    for (0..output.len) |ii| {
+        const region = if (refined) refinedChildRegion(N, ii) else fixedChildRegion(N, ii);
         output[ii] = prepareBezierLeafPreCalc(
             N,
             prepare_edges,
@@ -588,18 +613,19 @@ pub fn prepareFourBezierLeavesPreCalc(
     }
 }
 
-pub fn prepareFourBezierLeavesOnTheFly(
+pub fn prepareBezierLeavesOnTheFly(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     mode: MultirootPatchCertificate,
-    depth_bounds: ?*[4]patchcertificate.DepthBounds,
+    depth_bounds: ?[]patchcertificate.DepthBounds,
     seed_mode: rasterconfig.MultirootSeedOrder,
     seed_children: ?*[4]seedorder.Child,
-    output: *[4]BezierLeafOnTheFly,
+    output: []BezierLeafOnTheFly,
 ) void {
-    inline for (0..4) |ii| {
-        const region = fixedChildRegion(N, ii);
+    const refined = output.len == 16;
+    for (0..output.len) |ii| {
+        const region = if (refined) refinedChildRegion(N, ii) else fixedChildRegion(N, ii);
         output[ii] = prepareBezierLeafOnTheFly(
             N,
             camera,
@@ -611,6 +637,52 @@ pub fn prepareFourBezierLeavesOnTheFly(
             if (seed_children) |children| &children[ii] else null,
         );
     }
+}
+
+pub fn prepareFourBezierLeavesPreCalc(
+    comptime N: usize,
+    comptime prepare_edges: PrepareEdgesFn,
+    camera: *const cameraprojops.CameraPrepared,
+    coords: rasterfrontend.ElemCoords(N),
+    mode: MultirootPatchCertificate,
+    depth_bounds: ?*[4]patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_children: ?*[4]seedorder.Child,
+    output: *[4]BezierLeafPreCalc,
+) void {
+    prepareBezierLeavesPreCalc(
+        N,
+        prepare_edges,
+        camera,
+        coords,
+        mode,
+        if (depth_bounds) |bounds| bounds else null,
+        seed_mode,
+        seed_children,
+        output,
+    );
+}
+
+pub fn prepareFourBezierLeavesOnTheFly(
+    comptime N: usize,
+    camera: *const cameraprojops.CameraPrepared,
+    coords: rasterfrontend.ElemCoords(N),
+    mode: MultirootPatchCertificate,
+    depth_bounds: ?*[4]patchcertificate.DepthBounds,
+    seed_mode: rasterconfig.MultirootSeedOrder,
+    seed_children: ?*[4]seedorder.Child,
+    output: *[4]BezierLeafOnTheFly,
+) void {
+    prepareBezierLeavesOnTheFly(
+        N,
+        camera,
+        coords,
+        mode,
+        if (depth_bounds) |bounds| bounds else null,
+        seed_mode,
+        seed_children,
+        output,
+    );
 }
 
 pub fn prepareFourBezierLeavesPreCalcScalar(
@@ -706,4 +778,34 @@ test "quad control net matches the tensor transform" {
             };
         }
     }
+}
+
+test "refined seed centres resolve the corresponding child bits" {
+    inline for (.{ 4, 6, 8, 9 }) |N| {
+        for (comptime refinedSeeds(N), 0..) |seed, idx| {
+            const bit = @as(u16, 1) << @as(u4, @intCast(idx));
+            try std.testing.expectEqual(0, patchcertificate.resolve(
+                N,
+                bit,
+                true,
+                bit,
+                null,
+                .{ 0, 0 },
+                seed[0],
+                seed[1],
+                0,
+            ));
+        }
+    }
+    try std.testing.expectEqual(0x8000, patchcertificate.resolve(
+        9,
+        0x8000,
+        true,
+        0x8000,
+        null,
+        .{ 0, 0 },
+        0.5,
+        0.75,
+        0,
+    ));
 }

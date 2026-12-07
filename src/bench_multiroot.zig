@@ -43,7 +43,8 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.MultirootSolverMode = .fast,
-    seed_order: rastcfg.MultirootSeedOrder = .s0,
+    robust_partition: rastcfg.MultirootRobustPartition = .two_by_two,
+    seed_order: rastcfg.MultirootSeedOrder = (rastcfg.SolverTuningMultiroot{}).seed_order,
     depth_pruning: rastcfg.MultirootDepthPruning = .off,
     patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
@@ -98,6 +99,9 @@ fn parseArgs(args: anytype) !BenchArgs {
                 rastcfg.MultirootSolverMode,
                 value,
             ) orelse return error.InvalidMode;
+        } else if (std.mem.eql(u8, key, "--robust-partition")) {
+            result.robust_partition = std.meta.stringToEnum(rastcfg.MultirootRobustPartition, value) orelse
+                return error.InvalidMode;
         } else if (std.mem.eql(u8, key, "--seed-order")) {
             result.seed_order = std.meta.stringToEnum(rastcfg.MultirootSeedOrder, value) orelse
                 return error.InvalidMode;
@@ -437,6 +441,7 @@ pub fn main(init: std.process.Init) !void {
                     .patch_certificate = args.patch_certificate,
                     .depth_pruning = args.depth_pruning,
                     .seed_order = args.seed_order,
+                    .robust_partition = args.robust_partition,
                 },
             },
         },

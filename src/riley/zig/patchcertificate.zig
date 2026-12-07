@@ -279,19 +279,19 @@ pub fn boundDepth(
     return .{ .near_inv = (1 + 4 * eps) / min_z, .plane = .{ a, b, c } };
 }
 
-fn excludeFarther(depth: *const [4]DepthBounds, child: u3, ray: [2]F) u8 {
+fn excludeFarther(depth: []const DepthBounds, child: u4, ray: [2]F) u16 {
     @setFloatMode(.strict);
     const plane = depth[child].plane;
     const ax = plane[0] * ray[0];
     const by = plane[1] * ray[1];
     const lower = ax + by + plane[2] -
         16 * std.math.floatEps(F) * (@abs(ax) + @abs(by) + @abs(plane[2]));
-    var mask: u8 = 0;
+    var mask: u16 = 0;
     for (depth, 0..) |other, ii| {
         if (other.near_inv > 0 and
             lower - other.near_inv > buildconfig.config.tol.geometry.depth_buff_inv_z_cmp)
         {
-            mask |= @as(u8, 1) << @as(u3, @intCast(ii));
+            mask |= @as(u16, 1) << @as(u4, @intCast(ii));
         }
     }
     return mask;
@@ -299,35 +299,54 @@ fn excludeFarther(depth: *const [4]DepthBounds, child: u3, ray: [2]F) u8 {
 
 pub fn resolve(
     comptime N: usize,
-    remaining: u8,
-    unique: u8,
-    depth: ?*const [4]DepthBounds,
+    remaining: u16,
+    refined: bool,
+    unique: u16,
+    depth: ?[]const DepthBounds,
     ray: [2]F,
     xi: F,
     eta: F,
     norm_resid: F,
-) u8 {
+) u16 {
     if (remaining & unique == 0 or !(norm_resid <= buildconfig.config.tol.newton.norm_resid * 0.01))
         return remaining;
-    // Experimental ownership guard for approximate Newton roots. Keep seeds
-    // eligible near any outer or shared boundary.
-    const margin = 0.001;
-    const child: u3 = if (N == 6) blk: {
-        if (@min(xi, eta, 1 - xi - eta) <= margin or
-            @min(@abs(xi - 0.5), @abs(eta - 0.5), @abs(xi + eta - 0.5)) <= margin)
-            return remaining;
-        break :blk if (xi > 0.5) 1 else if (eta > 0.5) 2 else if (xi + eta > 0.5) 3 else 0;
-    } else blk: {
-        if (@min(@abs(xi), @abs(eta), 1 - @abs(xi), 1 - @abs(eta)) <= margin)
-            return remaining;
-        break :blk @as(u3, @intFromBool(xi > 0)) + 2 * @as(u3, @intFromBool(eta > 0));
-    };
-    const hit_bit = @as(u8, 1) << child;
+    const coarse = locateChild(N, xi, eta) orelse return remaining;
+    const child: u4 = if (refined) blk: {
+        const local: [2]F = if (N == 6)
+            switch (coarse) {
+                0 => .{ 2 * xi, 2 * eta },
+                1 => .{ 2 * xi - 1, 2 * eta },
+                2 => .{ 2 * xi, 2 * eta - 1 },
+                3 => .{ 2 * (xi + eta) - 1, 1 - 2 * xi },
+                else => unreachable,
+            }
+        else
+            .{ 2 * xi + (if (coarse & 1 == 0) @as(F, 1) else -1), 2 * eta + (if (coarse & 2 == 0) @as(F, 1) else -1) };
+        const fine = locateChild(N, local[0], local[1]) orelse return remaining;
+        break :blk @as(u4, coarse) * 4 + fine;
+    } else coarse;
+    const hit_bit = @as(u16, 1) << child;
     if (remaining & unique & hit_bit == 0) return remaining;
     const unresolved = remaining & ~hit_bit;
     if (unresolved == 0) return 0;
     const farther = if (depth) |bounds| excludeFarther(bounds, child, ray) else 0;
     return unresolved & ~farther;
+}
+
+fn locateChild(comptime N: usize, xi: F, eta: F) ?u3 {
+    // Experimental ownership guard for approximate Newton roots. Keep seeds
+    // eligible near any outer or shared boundary.
+    const margin = 0.001;
+    return if (N == 6) blk: {
+        if (@min(xi, eta, 1 - xi - eta) <= margin or
+            @min(@abs(xi - 0.5), @abs(eta - 0.5), @abs(xi + eta - 0.5)) <= margin)
+            return null;
+        break :blk if (xi > 0.5) 1 else if (eta > 0.5) 2 else if (xi + eta > 0.5) 3 else 0;
+    } else blk: {
+        if (@min(@abs(xi), @abs(eta), 1 - @abs(xi), 1 - @abs(eta)) <= margin)
+            return null;
+        break :blk @as(u3, @intFromBool(xi > 0)) + 2 * @as(u3, @intFromBool(eta > 0));
+    };
 }
 
 test "certificate orientation counts and affine triangle" {
@@ -347,9 +366,9 @@ test "certificate orientation counts and affine triangle" {
 }
 
 test "ownership follows the hit and preserves shared edges" {
-    try std.testing.expectEqual(0b0011, resolve(6, 0b1011, 0b1001, null, .{ 0, 0 }, 0.3, 0.3, 0));
-    try std.testing.expectEqual(0b1011, resolve(6, 0b1011, 0b1001, null, .{ 0, 0 }, 0.25, 0.25, 0));
-    try std.testing.expectEqual(0b0000, resolve(9, 0b0100, 0b0100, null, .{ 0, 0 }, -0.3, 0.3, 0));
+    try std.testing.expectEqual(0b0011, resolve(6, 0b1011, false, 0b1001, null, .{ 0, 0 }, 0.3, 0.3, 0));
+    try std.testing.expectEqual(0b1011, resolve(6, 0b1011, false, 0b1001, null, .{ 0, 0 }, 0.25, 0.25, 0));
+    try std.testing.expectEqual(0b0000, resolve(9, 0b0100, false, 0b0100, null, .{ 0, 0 }, -0.3, 0.3, 0));
 }
 
 test "affine quad and tensor fold certificates" {
@@ -379,9 +398,9 @@ test "ray-specific depth exclusion preserves ties and unknown intervals" {
         .{ .near_inv = 4 },
         .{},
     };
-    try std.testing.expectEqual(0b1100, resolve(9, 0b1111, 0b0001, &depth, .{ 1, 0 }, -0.3, -0.3, 0));
-    try std.testing.expectEqual(0b1110, resolve(9, 0b1111, 0b0001, &depth, .{ 0, 0 }, -0.3, -0.3, 0));
-    try std.testing.expectEqual(0b1111, resolve(9, 0b1111, 0b0001, &depth, .{ 1, 0 }, 0, -0.3, 0));
+    try std.testing.expectEqual(0b1100, resolve(9, 0b1111, false, 0b0001, &depth, .{ 1, 0 }, -0.3, -0.3, 0));
+    try std.testing.expectEqual(0b1110, resolve(9, 0b1111, false, 0b0001, &depth, .{ 0, 0 }, -0.3, -0.3, 0));
+    try std.testing.expectEqual(0b1111, resolve(9, 0b1111, false, 0b0001, &depth, .{ 1, 0 }, 0, -0.3, 0));
 }
 
 test "lifted control plane bounds perspective depth on a planar quad" {

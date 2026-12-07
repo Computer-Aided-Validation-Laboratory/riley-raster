@@ -9,6 +9,7 @@
 const report = @import("report.zig");
 const seedorder = @import("multirootseedorder.zig");
 const patchcertificate = @import("patchcertificate.zig");
+const hullmultiroot_common = @import("hullmultiroot_common.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const shaderfunc = @import("shaderfunc.zig");
 const fieldtypes = @import("fieldtypes.zig");
@@ -1505,30 +1506,33 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                     .z = stage.elem_coords.getSlice(&.{ pp, 2, 0 }, 1)[0..N].*,
                 };
 
-                const leaf_offset = @as(usize, register_ref) * 4;
+                const leaf_count = stage.hulls.leaf_count;
+                const leaf_offset = @as(usize, register_ref) * leaf_count;
+                const leaf_end = leaf_offset + leaf_count;
                 const depth_bounds = if (stage.hulls.depth_bounds.len != 0)
-                    &stage.hulls.depth_bounds[register_ref]
+                    stage.hulls.depth_bounds[leaf_offset..leaf_end]
                 else
                     null;
                 var children: [4]seedorder.Child = @splat(.{});
                 const seed_children = if (stage.hulls.seed_order.len != 0) &children else null;
                 if (stage.edge_fun_mode == .pre_calc) {
                     const leaf_slice =
-                        stage.hulls.leaves_pre_calc[leaf_offset .. leaf_offset + 4];
-                    hullmultiroot.HullMultiRoot.prepareFourBezierLeavesPreCalc(
+                        stage.hulls.leaves_pre_calc[leaf_offset..leaf_end];
+                    hullmultiroot_common.prepareBezierLeavesPreCalc(
                         N,
+                        hullmultiroot.HullMultiRoot.prepareEdges,
                         stage.camera,
                         coords,
                         stage.patch_certificate,
                         depth_bounds,
                         stage.seed_mode,
                         seed_children,
-                        leaf_slice[0..4],
+                        leaf_slice,
                     );
                 } else {
                     const leaf_slice =
-                        stage.hulls.leaves_on_the_fly[leaf_offset .. leaf_offset + 4];
-                    hullmultiroot.HullMultiRoot.prepareFourBezierLeavesOnTheFly(
+                        stage.hulls.leaves_on_the_fly[leaf_offset..leaf_end];
+                    hullmultiroot_common.prepareBezierLeavesOnTheFly(
                         N,
                         stage.camera,
                         coords,
@@ -1536,7 +1540,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                         depth_bounds,
                         stage.seed_mode,
                         seed_children,
-                        leaf_slice[0..4],
+                        leaf_slice,
                     );
                 }
                 if (seed_children) |seeds| {
@@ -1578,7 +1582,10 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             }
 
             const seed_mode = self.multiroot.fastSeedOrder();
+            const leaf_count = self.multiroot.robustPartition().leafCount();
+            const total_leaves = try std.math.mul(usize, multi_count, leaf_count);
             self.mesh_workspace.hull_multiroot = .{
+                .leaf_count = leaf_count,
                 .seed_order = if (seed_mode != .s0 and seed_mode != .s1)
                     try outer_alloc.alloc(seedorder.Prepared, multi_count)
                 else
@@ -1587,20 +1594,20 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .depth_bounds = if (F == f64 and
                     self.multiroot.depth_pruning == .patch_bounds and
                     self.multiroot.patch_certificate != .bernstein)
-                    try outer_alloc.alloc([4]patchcertificate.DepthBounds, multi_count)
+                    try outer_alloc.alloc(patchcertificate.DepthBounds, total_leaves)
                 else
                     &.{},
                 .leaves_pre_calc = if (self.multiroot.edge_fun_mode == .pre_calc)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafPreCalc,
-                        multi_count * 4,
+                        total_leaves,
                     )
                 else
                     &.{},
                 .leaves_on_the_fly = if (self.multiroot.edge_fun_mode == .on_the_fly)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafOnTheFly,
-                        multi_count * 4,
+                        total_leaves,
                     )
                 else
                     &.{},
