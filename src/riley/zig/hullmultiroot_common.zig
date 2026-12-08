@@ -463,6 +463,20 @@ fn prepareChild(
     return .{ .points = buildPointsFromClip(N, camera, child), .injective = injective };
 }
 
+pub fn prepareParentPreCalc(projected: Points, comptime prepare_edges: PrepareEdgesFn) HullPolyPreCalc {
+    var poly = HullPolyPreCalc{ .count = projected.count };
+    prepare_edges(projected.x[0..projected.count], projected.y[0..projected.count], poly.edges[0..projected.count]);
+    return poly;
+}
+
+pub fn prepareParentOnTheFly(projected: Points) HullPolyOnTheFly {
+    var poly = HullPolyOnTheFly{ .count = projected.count };
+    @memcpy(poly.x[0..projected.count], projected.x[0..projected.count]);
+    @memcpy(poly.y[0..projected.count], projected.y[0..projected.count]);
+    calcEdgeTol(poly.x[0..projected.count], poly.y[0..projected.count], poly.tol_edge[0..projected.count]);
+    return poly;
+}
+
 fn calcChildBBox(
     points: *const Points,
     tol_edge: []const F,

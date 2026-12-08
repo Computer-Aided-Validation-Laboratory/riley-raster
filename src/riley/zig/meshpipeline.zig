@@ -1480,6 +1480,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             hulls: *meshtypes.MultiRootHulls,
             edge_fun_mode: rasterconfig.EdgeFunMode,
             patch_certificate: rasterconfig.MultirootPatchCertificate,
+            hull_mode: rasterconfig.MultirootHullMode,
         };
 
         fn runPrepareMultiRootElems(
@@ -1502,6 +1503,15 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                     .z = stage.elem_coords.getSlice(&.{ pp, 2, 0 }, 1)[0..N].*,
                 };
 
+                if (stage.hull_mode == .parent_only) {
+                    const common = @import("hullmultiroot_common.zig");
+                    const points = common.buildPointsFromClip(N, stage.camera, coords);
+                    if (stage.edge_fun_mode == .pre_calc)
+                        stage.hulls.parent_pre_calc[register_ref] = common.prepareParentPreCalc(points, hullmultiroot.HullMultiRoot.prepareEdges)
+                    else
+                        stage.hulls.parent_on_the_fly[register_ref] = common.prepareParentOnTheFly(points);
+                    continue;
+                }
                 const leaf_offset = @as(usize, register_ref) * 4;
                 if (stage.edge_fun_mode == .pre_calc) {
                     const leaf_slice =
@@ -1561,14 +1571,22 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
 
             self.mesh_workspace.hull_multiroot = .{
                 .slot_by_visible_elem = vecslice.VecSlice(u32).init(slot_mem),
-                .leaves_pre_calc = if (self.multiroot.edge_fun_mode == .pre_calc)
+                .parent_pre_calc = if (self.multiroot.hull_mode == .parent_only and self.multiroot.edge_fun_mode == .pre_calc)
+                    try outer_alloc.alloc(hullmultiroot.HullMultiRoot.HullPolyPreCalc, multi_count)
+                else
+                    &.{},
+                .parent_on_the_fly = if (self.multiroot.hull_mode == .parent_only and self.multiroot.edge_fun_mode == .on_the_fly)
+                    try outer_alloc.alloc(hullmultiroot.HullMultiRoot.HullPolyOnTheFly, multi_count)
+                else
+                    &.{},
+                .leaves_pre_calc = if (self.multiroot.hull_mode == .four_children and self.multiroot.edge_fun_mode == .pre_calc)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafPreCalc,
                         multi_count * 4,
                     )
                 else
                     &.{},
-                .leaves_on_the_fly = if (self.multiroot.edge_fun_mode == .on_the_fly)
+                .leaves_on_the_fly = if (self.multiroot.hull_mode == .four_children and self.multiroot.edge_fun_mode == .on_the_fly)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafOnTheFly,
                         multi_count * 4,
@@ -1583,6 +1601,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .hulls = &self.mesh_workspace.hull_multiroot.?,
                 .edge_fun_mode = self.multiroot.edge_fun_mode,
                 .patch_certificate = self.multiroot.patch_certificate,
+                .hull_mode = self.multiroot.hull_mode,
             };
             parachunkexec.runStaticRange(
                 self.chunk_exec,

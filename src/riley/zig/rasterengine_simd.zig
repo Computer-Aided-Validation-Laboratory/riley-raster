@@ -88,6 +88,7 @@ pub fn initSubpxScratch(
     arena_alloc: std.mem.Allocator,
     fields_num: u8,
     subpx_tile_size: usize,
+    child_scratch: bool,
 ) !SubpxScratchBuffs {
     const subpx_tile_total = subpx_tile_size * subpx_tile_size;
     // Rounds up to the nearest multiple of S for align
@@ -157,7 +158,7 @@ pub fn initSubpxScratch(
         .image = subpx_image_scratch,
         .filter_tmp = filter_tmp,
         .simd_chunks = subpx_simd_chunks,
-        .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64) subpx_tile_total_padded else 0),
+        .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
         .multi_root_candidate_indices = try arena_alloc.alloc(
             u32,
             subpx_tile_total_padded,
@@ -389,24 +390,27 @@ pub fn RasterEngine(
             shader_buf: *const ShaderKern.LocalBuff,
             subpx_scratch: *ScratchBuffs,
         ) !u64 {
-            return rasterNewtonMultiSIMDImpl(
-                ScratchBuffs,
-                GeomKern,
-                ShaderKern,
-                ShaderData,
-                report_mode,
-                ctx_rast,
-                ctx_report,
-                tile,
-                overlap,
-                hull_multiroot,
-                subpx_dom,
-                rast_bounds,
-                nodes_coords,
-                shader,
-                shader_buf,
-                subpx_scratch,
-            );
+            return switch (ctx_rast.config.advanced.solver.multiroot.hull_mode) {
+                inline else => |mode| rasterNewtonMultiSIMDImpl(
+                    mode,
+                    ScratchBuffs,
+                    GeomKern,
+                    ShaderKern,
+                    ShaderData,
+                    report_mode,
+                    ctx_rast,
+                    ctx_report,
+                    tile,
+                    overlap,
+                    hull_multiroot,
+                    subpx_dom,
+                    rast_bounds,
+                    nodes_coords,
+                    shader,
+                    shader_buf,
+                    subpx_scratch,
+                ),
+            };
         }
     };
 }
@@ -646,6 +650,7 @@ fn rasterDirectSIMDImpl(
 }
 
 fn rasterNewtonMultiSIMDImpl(
+    comptime hull_mode: rasterconfig.MultirootHullMode,
     comptime ScratchBuffs: type,
     comptime GeomKern: type,
     comptime ShaderKern: type,
@@ -670,16 +675,16 @@ fn rasterNewtonMultiSIMDImpl(
     const edge_fun_mode = ctx_rast.config.advanced.solver.multiroot.edge_fun_mode;
     const leaf_start: usize = slot * 4;
 
-    const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
+    const leaves_pre_calc = if (hull_mode == .four_children and edge_fun_mode == .pre_calc)
         hull_multiroot.leaves_pre_calc[leaf_start .. leaf_start + 4]
     else
         &.{};
-    const leaves_on_the_fly = if (edge_fun_mode == .on_the_fly)
+    const leaves_on_the_fly = if (hull_mode == .four_children and edge_fun_mode == .on_the_fly)
         hull_multiroot.leaves_on_the_fly[leaf_start .. leaf_start + 4]
     else
         &.{};
 
-    const injective_children = if (edge_fun_mode == .pre_calc)
+    const injective_children = if (hull_mode == .parent_only) 0 else if (edge_fun_mode == .pre_calc)
         patchcertificate.injectiveChildMask(leaves_pre_calc)
     else
         patchcertificate.injectiveChildMask(leaves_on_the_fly);
@@ -731,7 +736,7 @@ fn rasterNewtonMultiSIMDImpl(
                 @min(S, rast_bounds.end_x_u - scratch_x),
             );
 
-            const child_masks = if (edge_fun_mode == .pre_calc)
+            const child_masks = if (hull_mode == .parent_only) undefined else if (edge_fun_mode == .pre_calc)
                 hullmultiroot.HullMultiRoot.childMaskPreCalcSIMD(
                     leaves_pre_calc,
                     ideal.x,
@@ -746,16 +751,23 @@ fn rasterNewtonMultiSIMDImpl(
                     valid,
                 );
 
+            const admitted: [S]bool = if (hull_mode == .parent_only)
+                (if (edge_fun_mode == .pre_calc)
+                    hullmultiroot.HullMultiRoot.containsPreCalcSIMD(&hull_multiroot.parent_pre_calc[slot], ideal.x, ideal.y, valid)
+                else
+                    hullmultiroot.HullMultiRoot.containsOnTheFlySIMD(&hull_multiroot.parent_on_the_fly[slot], ideal.x, ideal.y, valid))
+            else
+                undefined;
             const valid_arr: [S]bool = valid;
 
             for (0..S) |lane| {
                 if (!valid_arr[lane]) continue;
 
                 const sample_idx = idx + lane;
-                if (child_masks[lane] != 0) {
+                if (if (hull_mode == .parent_only) admitted[lane] else child_masks[lane] != 0) {
                     subpx_scratch.multi_root_candidate_indices[candidates_count] =
                         @intCast(sample_idx);
-                    if (injective_children != 0)
+                    if (hull_mode == .four_children and injective_children != 0)
                         subpx_scratch.multi_root_remaining[sample_idx] = child_masks[lane];
                     candidates_count += 1;
                     ctx_report.recordTessPasses(1);
@@ -767,7 +779,7 @@ fn rasterNewtonMultiSIMDImpl(
 
     const candidates = subpx_scratch.multi_root_candidate_indices;
     for (seeds, 0..) |seed, seed_idx| {
-        const injective = if (seed_idx + 1 < seeds.len) injective_children else 0;
+        const injective: u8 = if (seed_idx + 1 < seeds.len) injective_children else 0;
         for (candidates[0..candidates_count]) |idx| {
             const ll = chunk.count;
             chunk.scratch_x_u[ll] = idx % subpx_dom.tile_size;
@@ -779,6 +791,7 @@ fn rasterNewtonMultiSIMDImpl(
             chunk.count += 1;
 
             if (chunk.count == S) solveMultiRootChunk(
+                hull_mode,
                 ScratchBuffs,
                 GeomKern,
                 report_mode,
@@ -792,6 +805,7 @@ fn rasterNewtonMultiSIMDImpl(
         }
 
         solveMultiRootChunk(
+            hull_mode,
             ScratchBuffs,
             GeomKern,
             report_mode,
@@ -802,7 +816,7 @@ fn rasterNewtonMultiSIMDImpl(
             &chunk,
             subpx_scratch,
         );
-        if (injective != 0) {
+        if (hull_mode == .four_children and injective != 0) {
             var remaining_count: usize = 0;
             for (candidates[0..candidates_count]) |idx| {
                 if (subpx_scratch.multi_root_remaining[idx] == 0) continue;
@@ -832,6 +846,7 @@ fn rasterNewtonMultiSIMDImpl(
 }
 
 fn solveMultiRootChunk(
+    comptime hull_mode: rasterconfig.MultirootHullMode,
     comptime ScratchBuffs: type,
     comptime GeomKern: type,
     comptime report_mode: rasterconfig.ReportMode,
@@ -943,7 +958,7 @@ fn solveMultiRootChunk(
         const scratch_idx = chunk.scratch_y_u[ll] * subpx_dom.tile_size +
             chunk.scratch_x_u[ll];
 
-        if (injective_children != 0) {
+        if (hull_mode == .four_children and injective_children != 0) {
             const remaining = &subpx_scratch.multi_root_remaining[scratch_idx];
             remaining.* = patchcertificate.resolve(N, remaining.*, injective_children, xi, eta, state.norm_resid_mag);
         }

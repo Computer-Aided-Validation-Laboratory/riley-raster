@@ -158,6 +158,8 @@ fn rasterSceneGlobBuffImpl(
             arena_alloc,
             image_out_arr.dims[0],
             rasterengine_common.tileScratchSubpxSize(ctx_rast),
+            ctx_rast.config.advanced.solver.multiroot.hull_mode == .four_children and
+                ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
         );
         initialized_num += 1;
     }
@@ -232,6 +234,7 @@ pub const GlobalBackendScalar = struct {
         arena_alloc: std.mem.Allocator,
         fields_num: u8,
         subpx_tile_size: usize,
+        _: bool,
     ) !GlobalSubpxBuffsScalar {
         const total = subpx_tile_size * subpx_tile_size;
         const image_mem = try arena_alloc.alloc(F, 0);
@@ -345,6 +348,7 @@ pub const GlobalBackendSIMD = struct {
         arena_alloc: std.mem.Allocator,
         fields_num: u8,
         subpx_tile_size: usize,
+        child_scratch: bool,
     ) !GlobalSubpxBuffsSIMD {
         const subpx_tile_total = subpx_tile_size * subpx_tile_size;
         const subpx_tile_total_padded = std.mem.alignForward(
@@ -401,7 +405,7 @@ pub const GlobalBackendSIMD = struct {
             .image = empty_image,
             .filter_tmp = empty_image,
             .simd_chunks = subpx_simd_chunks,
-            .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64) subpx_tile_total_padded else 0),
+            .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
             .multi_root_candidate_indices = try arena_alloc.alloc(
                 u32,
                 subpx_tile_total_padded,
@@ -492,6 +496,7 @@ fn ThreadState(
             outer_alloc: std.mem.Allocator,
             fields_num: usize,
             subpx_tile_size: usize,
+            child_scratch: bool,
         ) !Self {
             var arena = std.heap.ArenaAllocator.init(outer_alloc);
             errdefer arena.deinit();
@@ -503,6 +508,7 @@ fn ThreadState(
                     arena_alloc,
                     @intCast(fields_num),
                     subpx_tile_size,
+                    child_scratch,
                 ),
                 .log = initThreadReportLog(report_mode),
             };

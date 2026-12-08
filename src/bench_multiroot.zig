@@ -45,6 +45,7 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.MultirootSolverMode = .fast,
+    hull_mode: rastcfg.MultirootHullMode = .four_children,
     patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein_solzhu,
     seed_bank: ?rastcfg.MultirootSeedBank = null,
     seed_contraction: F = 0.95,
@@ -99,6 +100,9 @@ fn parseArgs(args: anytype) !BenchArgs {
                 return error.InvalidShader;
         } else if (std.mem.eql(u8, key, "--flat-scale")) {
             result.flat_scale = try std.fmt.parseFloat(F, value);
+        } else if (std.mem.eql(u8, key, "--hull-mode")) {
+            result.hull_mode = std.meta.stringToEnum(rastcfg.MultirootHullMode, value) orelse
+                return error.InvalidHullMode;
         } else if (std.mem.eql(u8, key, "--patch-certificate")) {
             result.patch_certificate = std.meta.stringToEnum(rastcfg.MultirootPatchCertificate, value) orelse
                 return error.InvalidPatchCertificate;
@@ -446,6 +450,7 @@ pub fn main(init: std.process.Init) !void {
                 .oneroot = .{ .edge_fun_mode = args.one_root_edge_mode },
                 .multiroot = .{
                     .mode = args.mode,
+                    .hull_mode = args.hull_mode,
                     .patch_certificate = args.patch_certificate,
                     .seed_bank = args.seed_bank,
                     .seed_contraction = args.seed_contraction,
@@ -466,7 +471,7 @@ pub fn main(init: std.process.Init) !void {
             "run,elements,width,height,sub_sample," ++
             "visible,shaded,solver_calls,solver_iters,solver_diverged," ++
             "geometry_ms,prepare_ms,raster_ms,active_ms,e2e_ms," ++
-            "melems_s,mpx_s,element_type,patch_certificate\n",
+            "melems_s,mpx_s,element_type,patch_certificate,hull_mode,hull_checks,hull_passes\n",
     );
     for (0..args.warmup + args.runs) |rr| {
         var capture: [1]report.FrameBenchCapture = undefined;
@@ -496,7 +501,7 @@ pub fn main(init: std.process.Init) !void {
         try writer.print(
             "{s},{s},{d:.6},{s},{s},{s},{s},{d},{d},{d},{d},{d}," ++
                 "{d},{d},{d},{d},{d},{d:.6},{d:.6},{d:.6}," ++
-                "{d:.6},{d:.6},{d:.6},{d:.6},{s},{s}\n",
+                "{d:.6},{d:.6},{d:.6},{d:.6},{s},{s},{s},{d},{d}\n",
             .{
                 @tagName(args.scene),
                 @tagName(args.shader),
@@ -524,6 +529,9 @@ pub fn main(init: std.process.Init) !void {
                 mpixels / seconds,
                 @tagName(args.element_mix),
                 @tagName(args.patch_certificate),
+                @tagName(args.hull_mode),
+                log.tess_checks,
+                log.tess_passes,
             },
         );
         std.debug.print(

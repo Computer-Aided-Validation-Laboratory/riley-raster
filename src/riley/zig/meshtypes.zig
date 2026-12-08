@@ -151,6 +151,8 @@ pub const MeshStatic = struct {
 pub const MultiRootHulls = struct {
     /// Maps a visible-element index to its multi-root slot, or `maxInt(u32)`.
     slot_by_visible_elem: vecslice.VecSlice(u32),
+    parent_pre_calc: []hullmultiroot.HullMultiRoot.HullPolyPreCalc = &.{},
+    parent_on_the_fly: []hullmultiroot.HullMultiRoot.HullPolyOnTheFly = &.{},
     leaves_pre_calc: []hullmultiroot.HullMultiRoot.BezierLeafPreCalc = &.{},
     leaves_on_the_fly: []hullmultiroot.HullMultiRoot.BezierLeafOnTheFly = &.{},
 };

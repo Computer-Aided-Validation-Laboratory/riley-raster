@@ -90,6 +90,7 @@ pub const SolverTuningOneRoot = core.SolverTuningOneRoot;
 pub const SolverTuningMultiroot = core.SolverTuningMultiroot;
 pub const MultirootSolverMode = core.MultirootSolverMode;
 pub const MultirootPatchCertificate = core.MultirootPatchCertificate;
+pub const MultirootHullMode = core.MultirootHullMode;
 pub const BufferMode = core.BufferMode;
 pub const SaveStrategy = core.SaveStrategy;
 pub const RenderMode = core.RenderMode;

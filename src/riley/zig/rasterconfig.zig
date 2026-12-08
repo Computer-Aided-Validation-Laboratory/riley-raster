@@ -98,11 +98,14 @@ pub const SolverTuningOneRoot = struct {
 /// Edge-function and search-recovery policies for the potentially multi-root path.
 pub const SolverTuningMultiroot = struct {
     mode: MultirootSolverMode = .fast,
+    hull_mode: MultirootHullMode = .four_children,
     patch_certificate: MultirootPatchCertificate = .bernstein_solzhu,
     seed_bank: ?MultirootSeedBank = null,
     seed_contraction: F = 0.95,
     edge_fun_mode: EdgeFunMode = .pre_calc,
 };
+
+pub const MultirootHullMode = enum { four_children, parent_only };
 
 pub const MultirootSeedBank = enum { s0, s1, s2, s3, s4, s5, s6, s7, s8 };
 

@@ -64,6 +64,7 @@ pub fn initSubpxScratch(
     arena_alloc: std.mem.Allocator,
     fields_num: u8,
     subpx_tile_size: usize,
+    _: bool,
 ) !SubpxScratchBuffs {
     const subpx_tile_total: usize = subpx_tile_size * subpx_tile_size;
     const subpx_inv_z_scratch = try arena_alloc.alloc(F, subpx_tile_total);
@@ -756,6 +757,48 @@ fn rasterNewtonMultiImpl(
     shader_buf: *const ShaderKern.LocalBuff,
     subpx_scratch: *ScratchBuffs,
 ) !u64 {
+    return switch (ctx_rast.config.advanced.solver.multiroot.hull_mode) {
+        inline else => |mode| rasterNewtonMultiKernel(
+            mode,
+            ScratchBuffs,
+            GeomKern,
+            ShaderKern,
+            ShaderData,
+            report_mode,
+            ctx_rast,
+            ctx_report,
+            tile,
+            overlap,
+            hull_multiroot,
+            subpx_dom,
+            rast_bounds,
+            nodes_coords,
+            shader,
+            shader_buf,
+            subpx_scratch,
+        ),
+    };
+}
+
+fn rasterNewtonMultiKernel(
+    comptime hull_mode: rasterconfig.MultirootHullMode,
+    comptime ScratchBuffs: type,
+    comptime GeomKern: type,
+    comptime ShaderKern: type,
+    comptime ShaderData: type,
+    comptime report_mode: rasterconfig.ReportMode,
+    ctx_rast: rasterfrontend.RasterContext,
+    ctx_report: report.ReportContext(report_mode),
+    tile: elemtilebinning.ActiveTile,
+    overlap: elemtilebinning.OverlapBBox,
+    hull_multiroot: *const meshtypes.MultiRootHulls,
+    subpx_dom: rasterengine_common.SubpxDom,
+    rast_bounds: rasterengine_common.RasterBounds,
+    nodes_coords: rasterfrontend.Vec3Slices(F),
+    shader: *const ShaderData,
+    shader_buf: *const ShaderKern.LocalBuff,
+    subpx_scratch: *ScratchBuffs,
+) !u64 {
     const N = GeomKern.nodes_num;
     const slot = hull_multiroot.slot_by_visible_elem.get(overlap.elem_idx);
     if (slot == std.math.maxInt(u32)) return error.MissingMultiRootData;
@@ -769,16 +812,16 @@ fn rasterNewtonMultiImpl(
     inline for (0..N) |nn| nodes_inv_z[nn] = 1.0 / nodes_coords.z[nn];
     var shaded_px: u64 = 0;
     const leaf_offset = @as(usize, slot) * 4;
-    const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
+    const leaves_pre_calc = if (hull_mode == .four_children and edge_fun_mode == .pre_calc)
         hull_multiroot.leaves_pre_calc[leaf_offset .. leaf_offset + 4]
     else
         &.{};
-    const leaves_on_the_fly = if (edge_fun_mode == .on_the_fly)
+    const leaves_on_the_fly = if (hull_mode == .four_children and edge_fun_mode == .on_the_fly)
         hull_multiroot.leaves_on_the_fly[leaf_offset .. leaf_offset + 4]
     else
         &.{};
 
-    const injective_children = if (edge_fun_mode == .pre_calc)
+    const injective_children = if (hull_mode == .parent_only) 0 else if (edge_fun_mode == .pre_calc)
         patchcertificate.injectiveChildMask(leaves_pre_calc)
     else
         patchcertificate.injectiveChildMask(leaves_on_the_fly);
@@ -803,13 +846,20 @@ fn rasterNewtonMultiImpl(
                 scratch_y,
             );
 
-            var child_mask = if (edge_fun_mode == .pre_calc)
+            var child_mask = if (hull_mode == .parent_only) undefined else if (edge_fun_mode == .pre_calc)
                 hullmultiroot.HullMultiRoot.childMaskPreCalcScalar(leaves_pre_calc, ideal_x, ideal_y)
             else
                 hullmultiroot.HullMultiRoot.childMaskOnTheFlyScalar(leaves_on_the_fly, ideal_x, ideal_y);
 
             ctx_report.recordTessChecks(1);
-            if (child_mask == 0) {
+            const admitted = if (hull_mode == .parent_only)
+                (if (edge_fun_mode == .pre_calc)
+                    hullmultiroot.HullMultiRoot.containsPreCalcScalar(&hull_multiroot.parent_pre_calc[slot], ideal_x, ideal_y)
+                else
+                    hullmultiroot.HullMultiRoot.containsOnTheFlyScalar(&hull_multiroot.parent_on_the_fly[slot], ideal_x, ideal_y))
+            else
+                child_mask != 0;
+            if (!admitted) {
                 continue;
             }
             ctx_report.recordTessPasses(1);
@@ -836,7 +886,7 @@ fn rasterNewtonMultiImpl(
                         best_xi = hit.xi;
                         best_eta = hit.eta;
                     }
-                    if (injective_children != 0) {
+                    if (hull_mode == .four_children and injective_children != 0) {
                         child_mask = patchcertificate.resolve(N, child_mask, injective_children, hit.xi, hit.eta, hit.norm_resid);
                         if (child_mask == 0) break;
                     }
