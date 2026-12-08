@@ -477,9 +477,12 @@ test "folded projection speckles shade the nearest geometric root" {
     var config = specklefixture.rasterConfig(.tile_local);
     for ([_]riley.MultirootSolverMode{ .fast, .robust }) |solver| {
         config.advanced.solver.multiroot.mode = solver;
-        const reversed_image = (try render.raster(alloc, std.testing.io, &.{cam_input}, &.{reversed}, config, null)) orelse
-            return error.NoResult;
-        try std.testing.expectApproxEqAbs(nearest, reversed_image.slice[(side / 2) * side + side / 2], tol);
+        for ([_]riley.MultirootPatchCertificate{ .bernstein, .bernstein_solzhu }) |certificate| {
+            config.advanced.solver.multiroot.patch_certificate = certificate;
+            const reversed_image = (try render.raster(alloc, std.testing.io, &.{cam_input}, &.{reversed}, config, null)) orelse
+                return error.NoResult;
+            try std.testing.expectApproxEqAbs(nearest, reversed_image.slice[(side / 2) * side + side / 2], tol);
+        }
     }
 }
 

@@ -8,6 +8,7 @@
 // --------------------------------------------------------------------------------------
 const matslice = @import("matslice.zig");
 const ndarray = @import("ndarray.zig");
+const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const rasterconfig = @import("rasterconfig.zig");
@@ -678,6 +679,7 @@ fn solveMultiRootSeedScal(
     xi: F,
     eta: F,
     inv_z: F,
+    norm_resid: F,
 } {
     ctx_report.recordSolverCalls(1);
 
@@ -732,6 +734,7 @@ fn solveMultiRootSeedScal(
         .xi = result.xi_out,
         .eta = result.eta_out,
         .inv_z = inv_z,
+        .norm_resid = state.norm_resid_mag,
     };
 }
 
@@ -775,7 +778,12 @@ fn rasterNewtonMultiImpl(
     else
         &.{};
 
-    const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
+    const injective_children = if (edge_fun_mode == .pre_calc)
+        patchcertificate.injectiveChildMask(leaves_pre_calc)
+    else
+        patchcertificate.injectiveChildMask(leaves_on_the_fly);
+    const tuning = ctx_rast.config.advanced.solver.multiroot;
+    const seeds = @import("hullmultiroot_common.zig").selectSeeds(N, tuning.seed_bank, tuning.seed_contraction);
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row_offset = scratch_y * subpx_dom.tile_size;
@@ -794,7 +802,7 @@ fn rasterNewtonMultiImpl(
                 scratch_y,
             );
 
-            const child_mask = if (edge_fun_mode == .pre_calc)
+            var child_mask = if (edge_fun_mode == .pre_calc)
                 hullmultiroot.HullMultiRoot.childMaskPreCalcScalar(leaves_pre_calc, ideal_x, ideal_y)
             else
                 hullmultiroot.HullMultiRoot.childMaskOnTheFlyScalar(leaves_on_the_fly, ideal_x, ideal_y);
@@ -826,6 +834,10 @@ fn rasterNewtonMultiImpl(
                         best_weights = hit.weights;
                         best_xi = hit.xi;
                         best_eta = hit.eta;
+                    }
+                    if (injective_children != 0) {
+                        child_mask = patchcertificate.resolve(N, child_mask, injective_children, hit.xi, hit.eta, hit.norm_resid);
+                        if (child_mask == 0) break;
                     }
                 }
             }

@@ -713,7 +713,7 @@ pub fn prepMeshFrame(
                 mesh_static,
                 frame_idx,
                 config.advanced.solver.oneroot.hull,
-                config.advanced.solver.multiroot.edge_fun_mode,
+                config.advanced.solver.multiroot,
                 config.advanced.distortion.edge_spacing_px,
                 chunk_exec,
                 workers_num,
@@ -880,7 +880,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
         mesh_static: *const meshtypes.MeshStatic,
         frame_idx: usize,
         hull: rasterconfig.SingleRootHullConfig,
-        multiroot_edge_fun_mode: rasterconfig.EdgeFunMode,
+        multiroot: rasterconfig.SolverTuningMultiroot,
         edge_spacing_px: F,
         chunk_exec: *parachunkexec.ParaChunkExecutor,
         workers_num: usize,
@@ -899,7 +899,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             mesh_static: *const meshtypes.MeshStatic,
             frame_idx: usize,
             hull: rasterconfig.SingleRootHullConfig,
-            multiroot_edge_fun_mode: rasterconfig.EdgeFunMode,
+            multiroot: rasterconfig.SolverTuningMultiroot,
             edge_spacing_px: F,
             chunk_exec: *parachunkexec.ParaChunkExecutor,
             workers_num: usize,
@@ -920,7 +920,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .mesh_static = mesh_static,
                 .frame_idx = frame_idx,
                 .hull = hull,
-                .multiroot_edge_fun_mode = multiroot_edge_fun_mode,
+                .multiroot = multiroot,
                 .edge_spacing_px = edge_spacing_px,
 
                 .chunk_exec = chunk_exec,
@@ -1479,6 +1479,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             elem_coords: *const ndarray.NDArray(F),
             hulls: *meshtypes.MultiRootHulls,
             edge_fun_mode: rasterconfig.EdgeFunMode,
+            patch_certificate: rasterconfig.MultirootPatchCertificate,
         };
 
         fn runPrepareMultiRootElems(
@@ -1509,6 +1510,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                         N,
                         stage.camera,
                         coords,
+                        stage.patch_certificate,
                         leaf_slice[0..4],
                     );
                 } else {
@@ -1518,6 +1520,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                         N,
                         stage.camera,
                         coords,
+                        stage.patch_certificate,
                         leaf_slice[0..4],
                     );
                 }
@@ -1558,14 +1561,14 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
 
             self.mesh_workspace.hull_multiroot = .{
                 .slot_by_visible_elem = vecslice.VecSlice(u32).init(slot_mem),
-                .leaves_pre_calc = if (self.multiroot_edge_fun_mode == .pre_calc)
+                .leaves_pre_calc = if (self.multiroot.edge_fun_mode == .pre_calc)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafPreCalc,
                         multi_count * 4,
                     )
                 else
                     &.{},
-                .leaves_on_the_fly = if (self.multiroot_edge_fun_mode == .on_the_fly)
+                .leaves_on_the_fly = if (self.multiroot.edge_fun_mode == .on_the_fly)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafOnTheFly,
                         multi_count * 4,
@@ -1578,7 +1581,8 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .camera = self.camera,
                 .elem_coords = elem_coords,
                 .hulls = &self.mesh_workspace.hull_multiroot.?,
-                .edge_fun_mode = self.multiroot_edge_fun_mode,
+                .edge_fun_mode = self.multiroot.edge_fun_mode,
+                .patch_certificate = self.multiroot.patch_certificate,
             };
             parachunkexec.runStaticRange(
                 self.chunk_exec,

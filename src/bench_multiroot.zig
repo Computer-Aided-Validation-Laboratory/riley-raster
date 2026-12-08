@@ -45,6 +45,10 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.MultirootSolverMode = .fast,
+    patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein,
+    seed_bank: rastcfg.MultirootSeedBank = .s0,
+    seed_contraction: rastcfg.MultirootSeedContraction = .p0,
+    save_image: bool = false,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     multi_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     buffer_mode: rastcfg.BufferMode = .tile_local,
@@ -95,6 +99,17 @@ fn parseArgs(args: anytype) !BenchArgs {
                 return error.InvalidShader;
         } else if (std.mem.eql(u8, key, "--flat-scale")) {
             result.flat_scale = try std.fmt.parseFloat(F, value);
+        } else if (std.mem.eql(u8, key, "--patch-certificate")) {
+            result.patch_certificate = std.meta.stringToEnum(rastcfg.MultirootPatchCertificate, value) orelse
+                return error.InvalidPatchCertificate;
+        } else if (std.mem.eql(u8, key, "--seed-bank")) {
+            result.seed_bank = std.meta.stringToEnum(rastcfg.MultirootSeedBank, value) orelse
+                return error.InvalidSeedBank;
+        } else if (std.mem.eql(u8, key, "--seed-contraction")) {
+            result.seed_contraction = std.meta.stringToEnum(rastcfg.MultirootSeedContraction, value) orelse
+                return error.InvalidSeedContraction;
+        } else if (std.mem.eql(u8, key, "--save-image")) {
+            result.save_image = try parseBool(value);
         } else if (std.mem.eql(u8, key, "--mode")) {
             result.mode = std.meta.stringToEnum(
                 rastcfg.MultirootSolverMode,
@@ -432,6 +447,9 @@ pub fn main(init: std.process.Init) !void {
                 .oneroot = .{ .edge_fun_mode = args.one_root_edge_mode },
                 .multiroot = .{
                     .mode = args.mode,
+                    .patch_certificate = args.patch_certificate,
+                    .seed_bank = args.seed_bank,
+                    .seed_contraction = args.seed_contraction,
                     .edge_fun_mode = args.multi_root_edge_mode,
                 },
             },
@@ -449,7 +467,7 @@ pub fn main(init: std.process.Init) !void {
             "run,elements,width,height,sub_sample," ++
             "visible,shaded,solver_calls,solver_iters,solver_diverged," ++
             "geometry_ms,prepare_ms,raster_ms,active_ms,e2e_ms," ++
-            "melems_s,mpx_s,element_type\n",
+            "melems_s,mpx_s,element_type,patch_certificate\n",
     );
     for (0..args.warmup + args.runs) |rr| {
         var capture: [1]report.FrameBenchCapture = undefined;
@@ -479,7 +497,7 @@ pub fn main(init: std.process.Init) !void {
         try writer.print(
             "{s},{s},{d:.6},{s},{s},{s},{s},{d},{d},{d},{d},{d}," ++
                 "{d},{d},{d},{d},{d},{d:.6},{d:.6},{d:.6}," ++
-                "{d:.6},{d:.6},{d:.6},{d:.6},{s}\n",
+                "{d:.6},{d:.6},{d:.6},{d:.6},{s},{s}\n",
             .{
                 @tagName(args.scene),
                 @tagName(args.shader),
@@ -506,6 +524,7 @@ pub fn main(init: std.process.Init) !void {
                 @as(F, @floatFromInt(log.total_elems)) / seconds / 1e6,
                 mpixels / seconds,
                 @tagName(args.element_mix),
+                @tagName(args.patch_certificate),
             },
         );
         std.debug.print(
@@ -522,4 +541,17 @@ pub fn main(init: std.process.Init) !void {
         );
     }
     try buffered.flush();
+
+    if (args.save_image) {
+        var image_config = config;
+        image_config.save_strategy = .memory;
+        image_config.report_perf = .off;
+        var image = (try riley.raster(outer_alloc, io, &.{camera}, meshes, image_config, null)) orelse
+            return error.MissingBenchmarkImage;
+        defer image.deinit(outer_alloc);
+        defer outer_alloc.free(image.slice);
+        var image_file = try out_dir.createFile(io, "render.bin", .{});
+        defer image_file.close(io);
+        try image_file.writeStreamingAll(io, std.mem.sliceAsBytes(image.slice));
+    }
 }

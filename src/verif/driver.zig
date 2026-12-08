@@ -82,6 +82,9 @@ const Request = struct {
     diagnose: bool = false,
     threads: u16 = 1,
     robust: bool = false,
+    patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein,
+    seed_bank: rasterconfig.MultirootSeedBank = .s0,
+    seed_contraction: rasterconfig.MultirootSeedContraction = .p0,
     hull: rasterconfig.SingleRootHullConfig = .{},
 };
 
@@ -176,7 +179,12 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
         .save_strategy = .memory,
         .advanced = .{ .solver = .{
             .oneroot = .{ .hull = request.hull },
-            .multiroot = .{ .mode = if (request.robust) .robust else .fast },
+            .multiroot = .{
+                .mode = if (request.robust) .robust else .fast,
+                .patch_certificate = request.patch_certificate,
+                .seed_bank = request.seed_bank,
+                .seed_contraction = request.seed_contraction,
+            },
         } },
     }, null)).?;
     defer images.deinit(alloc);

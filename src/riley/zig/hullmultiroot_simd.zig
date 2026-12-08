@@ -175,6 +175,7 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: @import("rasterconfig.zig").MultirootPatchCertificate,
     output: *[4]hullmultiroot_common.BezierLeafPreCalc,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesPreCalc(
@@ -182,6 +183,7 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
         prepareEdgesSIMD,
         camera,
         coords,
+        certificate,
         output,
     );
 }
@@ -190,12 +192,14 @@ pub fn prepareFourBezierLeavesOnTheFlySIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: @import("rasterconfig.zig").MultirootPatchCertificate,
     output: *[4]hullmultiroot_common.BezierLeafOnTheFly,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesOnTheFly(
         N,
         camera,
         coords,
+        certificate,
         output,
     );
 }

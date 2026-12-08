@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const elemfacing = @import("elemfacing.zig");
 const bernstein = @import("bernstein.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
@@ -15,6 +16,9 @@ const distortbounds = @import("distortbounds.zig");
 const geometrykernels = @import("geometrykernels.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const hulledge = @import("hulledge.zig");
+const patchcertificate = @import("patchcertificate.zig");
+const rasterconfig = @import("rasterconfig.zig");
+const MultirootPatchCertificate = rasterconfig.MultirootPatchCertificate;
 const shapefun = @import("shapefun.zig");
 const tol = buildconfig.config.tol;
 const vecstack = @import("vecstack.zig");
@@ -285,11 +289,13 @@ fn rectHull(bounds: distortbounds.DistortBounds) Points {
 }
 
 pub const BezierLeafPreCalc = struct {
+    injective: bool = false,
     poly: HullPolyPreCalc = .{},
     bbox: [4]F = undefined,
 };
 
 pub const BezierLeafOnTheFly = struct {
+    injective: bool = false,
     poly: HullPolyOnTheFly = .{},
     bbox: [4]F = undefined,
 };
@@ -360,12 +366,74 @@ pub fn initialSeeds(comptime N: usize) [if (N == 6) 4 else 5][2]F {
     return seeds;
 }
 
-fn projectChildPoints(
+pub fn selectSeeds(
+    comptime N: usize,
+    bank: rasterconfig.MultirootSeedBank,
+    contraction: rasterconfig.MultirootSeedContraction,
+) []const [2]F {
+    const baseline = comptime initialSeeds(N);
+    if (N == 4 or bank == .s0) return &baseline;
+
+    const tables = comptime blk: {
+        const banks = std.enums.values(rasterconfig.MultirootSeedBank);
+        const alphas = [_]F{ 0.95, 0.99, 0.90, 0.75 };
+        var result: [alphas.len][banks.len]SeedBank = undefined;
+        for (alphas, 0..) |alpha, pp| {
+            for (banks, 0..) |placement, ss| result[pp][ss] = buildSeedBank(N, placement, alpha);
+        }
+        break :blk result;
+    };
+    const selected = &tables[@backingInt(contraction)][@backingInt(bank)];
+    return selected.points[0..selected.count];
+}
+
+const SeedBank = struct {
+    points: [9][2]F = @splat(.{ 0, 0 }),
+    count: usize = 0,
+};
+
+fn buildSeedBank(comptime N: usize, bank: rasterconfig.MultirootSeedBank, alpha: F) SeedBank {
+    const baseline = initialSeeds(N);
+    const centroid = baseline[0];
+    const corners = if (N == 6) 3 else 4;
+    const parents = geometrykernels.parentNodeCoords(N);
+    var result: SeedBank = .{};
+    if (bank == .s0 or bank == .s4 or bank == .s5 or bank == .s6 or
+        (N == 6 and (bank == .s1 or bank == .s7 or bank == .s8)))
+    {
+        result.points[0] = centroid;
+        result.count = 1;
+    }
+    if (bank == .s0 or bank == .s1 or bank == .s7 or bank == .s8) {
+        for (baseline[1..]) |point| {
+            result.points[result.count] = point;
+            result.count += 1;
+        }
+    }
+    const first_node: usize = if (bank == .s8) corners else 0;
+    const end_node: usize = switch (bank) {
+        .s2, .s4, .s7 => corners,
+        .s3, .s5, .s8 => 2 * corners,
+        else => 0,
+    };
+    for (parents[first_node..end_node]) |node| {
+        result.points[result.count] = .{
+            centroid[0] + alpha * (node[0] - centroid[0]),
+            centroid[1] + alpha * (node[1] - centroid[1]),
+        };
+        result.count += 1;
+    }
+    return result;
+}
+
+fn prepareChild(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
-) Points {
+    certificate: MultirootPatchCertificate,
+) struct { points: Points, injective: bool } {
+    @setFloatMode(.strict);
     const parents = comptime geometrykernels.parentNodeCoords(N);
 
     var child: rasterfrontend.ElemCoords(N) = undefined;
@@ -388,7 +456,15 @@ fn projectChildPoints(
         }
     }
 
-    return buildPointsFromClip(N, camera, child);
+    const injective = if (F == f64 and certificate == .bernstein_solzhu) blk: {
+        var scale: @Vector(3, f64) = @splat(0x1p-100);
+        for (0..N) |ii| {
+            scale = @max(scale, @abs(@as(@Vector(3, f64), .{ coords.x[ii], coords.y[ii], coords.z[ii] })));
+        }
+        const controls = elemfacing.buildControls(N, child.x, child.y, child.z);
+        break :blk patchcertificate.isInjective(N, controls, scale);
+    } else false;
+    return .{ .points = buildPointsFromClip(N, camera, child), .injective = injective };
 }
 
 fn calcChildBBox(
@@ -422,8 +498,10 @@ fn prepareBezierLeafPreCalc(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
+    certificate: MultirootPatchCertificate,
 ) BezierLeafPreCalc {
-    const projected = projectChildPoints(N, camera, coords, region);
+    const child = prepareChild(N, camera, coords, region, certificate);
+    const projected = child.points;
     var tol_edge: [9]F = undefined;
     calcEdgeTol(
         projected.x[0..projected.count],
@@ -432,6 +510,7 @@ fn prepareBezierLeafPreCalc(
     );
 
     var leaf = BezierLeafPreCalc{
+        .injective = child.injective,
         .poly = .{ .count = projected.count },
         .bbox = calcChildBBox(&projected, tol_edge[0..projected.count]),
     };
@@ -450,9 +529,12 @@ fn prepareBezierLeafOnTheFly(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
+    certificate: MultirootPatchCertificate,
 ) BezierLeafOnTheFly {
-    const projected = projectChildPoints(N, camera, coords, region);
+    const child = prepareChild(N, camera, coords, region, certificate);
+    const projected = child.points;
     var leaf = BezierLeafOnTheFly{
+        .injective = child.injective,
         .poly = .{ .count = projected.count },
     };
 
@@ -473,6 +555,7 @@ pub fn prepareFourBezierLeavesPreCalc(
     comptime prepare_edges: PrepareEdgesFn,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
 ) void {
     inline for (0..4) |ii| {
@@ -483,6 +566,7 @@ pub fn prepareFourBezierLeavesPreCalc(
             camera,
             coords,
             region,
+            certificate,
         );
     }
 }
@@ -491,6 +575,7 @@ pub fn prepareFourBezierLeavesOnTheFly(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,
 ) void {
     inline for (0..4) |ii| {
@@ -500,6 +585,7 @@ pub fn prepareFourBezierLeavesOnTheFly(
             camera,
             coords,
             region,
+            certificate,
         );
     }
 }
@@ -508,6 +594,7 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
 ) void {
     prepareFourBezierLeavesPreCalc(
@@ -515,6 +602,7 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
         prepareEdgesScalar,
         camera,
         coords,
+        certificate,
         output,
     );
 }
@@ -523,12 +611,14 @@ pub fn prepareFourBezierLeavesOnTheFlyScalar(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,
 ) void {
     prepareFourBezierLeavesOnTheFly(
         N,
         camera,
         coords,
+        certificate,
         output,
     );
 }
@@ -581,4 +671,18 @@ test "quad control net matches the tensor transform" {
             };
         }
     }
+}
+
+test "experimental seed bank sizes and Tri6 centroid deduplication" {
+    const banks = std.enums.values(rasterconfig.MultirootSeedBank);
+    const triangle_counts = [_]usize{ 4, 4, 3, 6, 4, 7, 1, 7, 7 };
+    const quad_counts = [_]usize{ 5, 4, 4, 8, 5, 9, 1, 8, 8 };
+    for (banks, triangle_counts, quad_counts) |bank, triangle_count, quad_count| {
+        try std.testing.expectEqual(triangle_count, selectSeeds(6, bank, .p0).len);
+        try std.testing.expectEqual(quad_count, selectSeeds(8, bank, .p0).len);
+        try std.testing.expectEqual(quad_count, selectSeeds(9, bank, .p0).len);
+    }
+    try std.testing.expectEqualSlices([2]F, selectSeeds(6, .s0, .p0), selectSeeds(6, .s1, .p0));
+    try std.testing.expectEqual([2]F{ -0.95, -0.95 }, selectSeeds(8, .s2, .p0)[0]);
+    try std.testing.expectEqual([2]F{ -0.99, -0.99 }, selectSeeds(8, .s2, .p1)[0]);
 }
