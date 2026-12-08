@@ -101,7 +101,7 @@ fn solveMultirootPoint(
     if (!candidate.contains(px, py)) return null;
 
     var leaves: [4]HullMultiRoot.BezierLeafOnTheFly = undefined;
-    HullMultiRoot.prepareFourBezierLeavesOnTheFly(N, camera, coords, .bernstein, null, .s0, null, &leaves);
+    HullMultiRoot.prepareFourBezierLeavesOnTheFly(N, camera, coords, &leaves);
 
     var mutable_coords = coords;
     const nodes = frontend.Vec3Slices(F){
@@ -1020,7 +1020,7 @@ fn checkParentOnlyHierarchyMisses(camera: *const cam.CameraPrepared) !void {
     }
     const parent_hull = HullMultiRoot.buildPointsFromClip(9, camera, coords);
     var leaves: [4]HullMultiRoot.BezierLeafOnTheFly = undefined;
-    HullMultiRoot.prepareFourBezierLeavesOnTheFly(9, camera, coords, .bernstein, null, .s0, null, &leaves);
+    HullMultiRoot.prepareFourBezierLeavesOnTheFly(9, camera, coords, &leaves);
     var rejected_misses: usize = 0;
     for (0..100) |yy| {
         const py: F = @as(F, @floatFromInt(yy)) + 0.5;

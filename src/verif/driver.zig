@@ -82,11 +82,6 @@ const Request = struct {
     diagnose: bool = false,
     threads: u16 = 1,
     robust: bool = false,
-    multiroot_backface: rasterconfig.MultirootBackface = .visible,
-    robust_partition: rasterconfig.MultirootRobustPartition = .two_by_two,
-    seed_order: rasterconfig.MultirootSeedOrder = (rasterconfig.SolverTuningMultiroot{}).seed_order,
-    depth_pruning: @import("../riley/zig/rasterconfig.zig").MultirootDepthPruning = .off,
-    patch_certificate: @import("../riley/zig/rasterconfig.zig").MultirootPatchCertificate = .bernstein,
     hull: rasterconfig.SingleRootHullConfig = .{},
 };
 
@@ -181,14 +176,7 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
         .save_strategy = .memory,
         .advanced = .{ .solver = .{
             .oneroot = .{ .hull = request.hull },
-            .multiroot = .{
-                .mode = if (request.robust) .robust else .fast,
-                .multiroot_backface = request.multiroot_backface,
-                .patch_certificate = request.patch_certificate,
-                .depth_pruning = request.depth_pruning,
-                .seed_order = request.seed_order,
-                .robust_partition = request.robust_partition,
-            },
+            .multiroot = .{ .mode = if (request.robust) .robust else .fast },
         } },
     }, null)).?;
     defer images.deinit(alloc);

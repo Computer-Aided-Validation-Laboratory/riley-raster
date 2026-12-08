@@ -99,46 +99,7 @@ pub const SolverTuningOneRoot = struct {
 pub const SolverTuningMultiroot = struct {
     mode: MultirootSolverMode = .fast,
     edge_fun_mode: EdgeFunMode = .pre_calc,
-    patch_certificate: MultirootPatchCertificate = .bernstein,
-    depth_pruning: MultirootDepthPruning = .off,
-    multiroot_backface: MultirootBackface = .visible,
-    seed_order: MultirootSeedOrder = .s3,
-    robust_partition: MultirootRobustPartition = .two_by_two,
-
-    pub fn robustPartition(self: SolverTuningMultiroot) MultirootRobustPartition {
-        if (self.mode != .robust) return .two_by_two;
-        if (F != f64 and self.robust_partition == .four_by_four_adaptive) return .four_by_four;
-        return self.robust_partition;
-    }
-
-    pub fn fastSeedOrder(self: SolverTuningMultiroot) MultirootSeedOrder {
-        return if (F == f64 and self.mode == .fast) self.seed_order else .s0;
-    }
 };
-
-/// Robust partition and optional fine child-centre recovery bank.
-pub const MultirootRobustPartition = enum {
-    two_by_two,
-    four_by_four,
-    four_by_four_with_seeds,
-    four_by_four_adaptive,
-
-    pub fn leafCount(self: MultirootRobustPartition) usize {
-        return if (self == .two_by_two) 4 else 16;
-    }
-};
-
-/// Fast multiroot seed experiments. Robust always uses the S0 order.
-pub const MultirootSeedOrder = enum { s0, s1, s2, s3, s4, s5 };
-
-/// Element-local depth pruning after a hit in an injective child.
-pub const MultirootDepthPruning = enum { off, patch_bounds };
-
-/// Visibility of the nearest geometric root on a multiroot element.
-pub const MultirootBackface = enum { invisible, visible };
-
-/// Element facing uses Bernstein bounds. Child patches optionally certify injectivity.
-pub const MultirootPatchCertificate = enum { bernstein, bernstein_solzhu, bernstein_jac };
 
 /// Selects whether edge functions are evaluated on demand or precomputed.
 pub const EdgeFunMode = enum {
@@ -146,8 +107,9 @@ pub const EdgeFunMode = enum {
     pre_calc,
 };
 
-/// In f64, fast defaults to hull-first S3. Robust uses the centroid-first order.
-/// Both modes select the nearest geometric root before applying backface visibility.
+/// Both modes use the same bounded search while the v2 baseline is evaluated.
+/// A sample admitted by a child hull tries the centroid and the distinct child
+/// centres, keeping the nearest accepted front-facing root.
 pub const MultirootSolverMode = enum {
     fast,
     robust,

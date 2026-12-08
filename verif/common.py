@@ -219,7 +219,7 @@ class Case:
                                    + run.stderr.decode(errors="replace")[-3000:])
         return np.frombuffer(run.stdout, dtype=np.float64)
 
-    def render(self, meshes, cameras, fields=False, threads=p.RENDER_THREADS, robust=False, depth=False, multiroot_backface=None):
+    def render(self, meshes, cameras, fields=False, threads=p.RENDER_THREADS, robust=False, depth=False):
         width, height = cameras[0]["size"]
         channels = 4 if depth else 3 if fields else 1
         shape = (channels,) if cameras[0]["pixel"] is not None else (channels, height, width)
@@ -228,9 +228,8 @@ class Case:
         limit = max(1, min(p.RENDER_BATCH, (p.MAX_BATCH_BYTES-worker_reserve)//per_camera))
         for index in range(0, len(cameras), limit):
             batch = cameras[index:index+limit]
-            visibility = {} if multiroot_backface is None else dict(multiroot_backface=multiroot_backface)
             data = self.native("render", batch, meshes=meshes, fields=fields,
-                               threads=min(threads, max(1, len(batch) * 4)), robust=robust, depth=depth, **visibility)
+                               threads=min(threads, max(1, len(batch) * 4)), robust=robust, depth=depth)
             yield from data.reshape(len(batch), *shape)
 
     def image(self, meshes, camera_input, fields=False):

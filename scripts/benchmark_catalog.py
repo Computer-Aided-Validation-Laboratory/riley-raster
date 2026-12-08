@@ -35,6 +35,11 @@ EXPERIMENTS = {
     if name not in ("multiroot", "buffer_psf", "dist_psf")
 }
 EXPERIMENTS["multiroot"] = {
+    "scene_sizes": tuple(
+        ("--elements-per-type", str(elements // 4), "--scene", scene)
+        for elements in (96, 960, 9600, 96000)
+        for scene in ("one_root", "multi_root")
+    ),
     "solver": (("--mode", "fast"), ("--mode", "robust")),
     "shaders": tuple(("--shader", shader) for shader in ("checker", "nodal", "texture", "pipe")),
 }

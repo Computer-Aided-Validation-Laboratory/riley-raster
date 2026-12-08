@@ -40,7 +40,6 @@ pub const BenchArgs = struct {
     geom_scheduling_mode: rastcfg.GeometrySchedulingMode,
     max_raster_workers_per_job: u16,
     hull: rastcfg.SingleRootHullConfig,
-    patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein,
     subpixel_center_map: cameratypes.SubPixelCenterMap,
     save_strategy: rastcfg.SaveStrategy,
     disk_save_overlap: bool,
@@ -103,7 +102,6 @@ pub fn defaultBenchArgs(
         .geom_scheduling_mode = .auto,
         .max_raster_workers_per_job = 1,
         .hull = raster_config.advanced.solver.oneroot.hull,
-        .patch_certificate = raster_config.advanced.solver.multiroot.patch_certificate,
         .subpixel_center_map = .per_tile,
         .save_strategy = .memory,
         .disk_save_overlap = raster_config.output.disk_save_overlap,
@@ -190,8 +188,6 @@ pub fn parseArgsWithDefaults(
                 max_raster_workers_per_job_overridden = true;
             } else if (std.mem.eql(u8, arg, "--hull-mode")) {
                 try parseHullMode(&bench_args.hull, value);
-            } else if (std.mem.eql(u8, arg, "--patch-certificate")) {
-                bench_args.patch_certificate = try parseEnum(rastcfg.MultirootPatchCertificate, value);
             } else if (std.mem.eql(u8, arg, "--hull-fallback")) {
                 bench_args.hull.fallback = try parseEnum(rastcfg.AdaptiveHullFallback, value);
             } else if (std.mem.eql(u8, arg, "--nodal-bbox-padding-fraction")) {
@@ -280,7 +276,6 @@ pub fn applyRasterConfig(
     raster_config.render_mode = bench_args.render_mode;
     raster_config.parallel = .{ .threads = bench_args.total_threads };
     raster_config.advanced.solver.oneroot.hull = bench_args.hull;
-    raster_config.advanced.solver.multiroot.patch_certificate = bench_args.patch_certificate;
     raster_config.save_strategy = bench_args.save_strategy;
     raster_config.output.disk_save_overlap = bench_args.disk_save_overlap;
     return raster_config;

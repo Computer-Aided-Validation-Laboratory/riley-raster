@@ -28,11 +28,13 @@ const fieldtypes = @import("riley/zig/fieldtypes.zig");
 const ndarray = @import("riley/zig/ndarray.zig");
 
 const SceneKind = enum { multi_root, one_root };
+const ElementMix = enum { mixed, quad4, tri6, quad8, quad9 };
 const ShaderCase = enum { checker, nodal, texture, pipe };
 
 const BenchArgs = struct {
     out_dir: []const u8 = "out/bench_stats_multiroot",
     elements_per_type: usize = 24,
+    element_mix: ElementMix = .mixed,
     width: u32 = 512,
     height: u32 = 512,
     runs: usize = 5,
@@ -43,11 +45,6 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.MultirootSolverMode = .fast,
-    multiroot_backface: rastcfg.MultirootBackface = .visible,
-    robust_partition: rastcfg.MultirootRobustPartition = .two_by_two,
-    seed_order: rastcfg.MultirootSeedOrder = (rastcfg.SolverTuningMultiroot{}).seed_order,
-    depth_pruning: rastcfg.MultirootDepthPruning = .off,
-    patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     multi_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     buffer_mode: rastcfg.BufferMode = .tile_local,
@@ -75,6 +72,9 @@ fn parseArgs(args: anytype) !BenchArgs {
             result.out_dir = value;
         } else if (std.mem.eql(u8, key, "--elements-per-type")) {
             result.elements_per_type = try std.fmt.parseInt(usize, value, 10);
+        } else if (std.mem.eql(u8, key, "--element-type")) {
+            result.element_mix = std.meta.stringToEnum(ElementMix, value) orelse
+                return error.InvalidElementType;
         } else if (std.mem.eql(u8, key, "--width")) {
             result.width = try std.fmt.parseInt(u32, value, 10);
         } else if (std.mem.eql(u8, key, "--height")) {
@@ -98,25 +98,6 @@ fn parseArgs(args: anytype) !BenchArgs {
         } else if (std.mem.eql(u8, key, "--mode")) {
             result.mode = std.meta.stringToEnum(
                 rastcfg.MultirootSolverMode,
-                value,
-            ) orelse return error.InvalidMode;
-        } else if (std.mem.eql(u8, key, "--multiroot-backface")) {
-            result.multiroot_backface = std.meta.stringToEnum(rastcfg.MultirootBackface, value) orelse
-                return error.InvalidMode;
-        } else if (std.mem.eql(u8, key, "--robust-partition")) {
-            result.robust_partition = std.meta.stringToEnum(rastcfg.MultirootRobustPartition, value) orelse
-                return error.InvalidMode;
-        } else if (std.mem.eql(u8, key, "--seed-order")) {
-            result.seed_order = std.meta.stringToEnum(rastcfg.MultirootSeedOrder, value) orelse
-                return error.InvalidMode;
-        } else if (std.mem.eql(u8, key, "--depth-pruning")) {
-            result.depth_pruning = std.meta.stringToEnum(
-                rastcfg.MultirootDepthPruning,
-                value,
-            ) orelse return error.InvalidMode;
-        } else if (std.mem.eql(u8, key, "--patch-certificate")) {
-            result.patch_certificate = std.meta.stringToEnum(
-                rastcfg.MultirootPatchCertificate,
                 value,
             ) orelse return error.InvalidMode;
         } else if (std.mem.eql(u8, key, "--one-root-edge-mode")) {
@@ -191,7 +172,7 @@ fn fillClipCoords(
         element_idx % 3
     else
         element_idx % 2;
-    const total_elems = 4 * args.elements_per_type;
+    const total_elems = if (args.element_mix == .mixed) 4 * args.elements_per_type else args.elements_per_type;
     const aspect = @as(F, @floatFromInt(args.width)) /
         @as(F, @floatFromInt(args.height));
     const cells_x: usize = @intFromFloat(@ceil(@sqrt(
@@ -416,12 +397,22 @@ pub fn main(init: std.process.Init) !void {
     defer arena.deinit();
     const local_alloc = arena.allocator();
 
-    const meshes = [_]meshtypes.MeshInput{
-        try makeMesh(4, local_alloc, .quad4, 0, args),
-        try makeMesh(6, local_alloc, .tri6, 1, args),
-        try makeMesh(8, local_alloc, .quad8, 2, args),
-        try makeMesh(9, local_alloc, .quad9, 3, args),
-    };
+    const all_types = [_]ElementMix{ .quad4, .tri6, .quad8, .quad9 };
+    const selected_types: []const ElementMix = if (args.element_mix == .mixed)
+        &all_types
+    else
+        &.{args.element_mix};
+    var mesh_storage: [all_types.len]meshtypes.MeshInput = undefined;
+    const meshes = mesh_storage[0..selected_types.len];
+    for (selected_types, meshes, 0..) |element_type, *mesh, group_idx| {
+        mesh.* = switch (element_type) {
+            .quad4 => try makeMesh(4, local_alloc, .quad4, group_idx, args),
+            .tri6 => try makeMesh(6, local_alloc, .tri6, group_idx, args),
+            .quad8 => try makeMesh(8, local_alloc, .quad8, group_idx, args),
+            .quad9 => try makeMesh(9, local_alloc, .quad9, group_idx, args),
+            .mixed => unreachable,
+        };
+    }
     const camera = cameratypes.CameraInput{
         .pixels_num = .{ args.width, args.height },
         .pixels_size = .{ 1, 1 },
@@ -442,11 +433,6 @@ pub fn main(init: std.process.Init) !void {
                 .multiroot = .{
                     .mode = args.mode,
                     .edge_fun_mode = args.multi_root_edge_mode,
-                    .patch_certificate = args.patch_certificate,
-                    .depth_pruning = args.depth_pruning,
-                    .seed_order = args.seed_order,
-                    .robust_partition = args.robust_partition,
-                    .multiroot_backface = args.multiroot_backface,
                 },
             },
         },
@@ -463,7 +449,7 @@ pub fn main(init: std.process.Init) !void {
             "run,elements,width,height,sub_sample," ++
             "visible,shaded,solver_calls,solver_iters,solver_diverged," ++
             "geometry_ms,prepare_ms,raster_ms,active_ms,e2e_ms," ++
-            "melems_s,mpx_s\n",
+            "melems_s,mpx_s,element_type\n",
     );
     for (0..args.warmup + args.runs) |rr| {
         var capture: [1]report.FrameBenchCapture = undefined;
@@ -472,7 +458,7 @@ pub fn main(init: std.process.Init) !void {
             outer_alloc,
             io,
             &.{camera},
-            &meshes,
+            meshes,
             config,
             null,
             null,
@@ -493,7 +479,7 @@ pub fn main(init: std.process.Init) !void {
         try writer.print(
             "{s},{s},{d:.6},{s},{s},{s},{s},{d},{d},{d},{d},{d}," ++
                 "{d},{d},{d},{d},{d},{d:.6},{d:.6},{d:.6}," ++
-                "{d:.6},{d:.6},{d:.6},{d:.6}\n",
+                "{d:.6},{d:.6},{d:.6},{d:.6},{s}\n",
             .{
                 @tagName(args.scene),
                 @tagName(args.shader),
@@ -519,6 +505,7 @@ pub fn main(init: std.process.Init) !void {
                 e2e_ms,
                 @as(F, @floatFromInt(log.total_elems)) / seconds / 1e6,
                 mpixels / seconds,
+                @tagName(args.element_mix),
             },
         );
         std.debug.print(

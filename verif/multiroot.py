@@ -208,12 +208,9 @@ def production(case,element,nodes,geo,base):
     raster=FOCAL_PX*rays+base["principal"]
     targets=[camera(size=p.D_CROP, principal=centred+.5-FOCAL_PX*q, pixel=centred) for q in rays]
     out={}
-    for visibility in ("visible", "invisible"):
-        prefix="auto" if visibility=="visible" else "invisible"
-        for robust in (False,True):
-            mode=prefix+("_robust" if robust else "_fast")
-            out[mode]=np.stack(list(case.render(
-                [mesh],targets,threads=1,robust=robust,depth=True,multiroot_backface=visibility)))
+    for robust in (False, True):
+        mode = "auto_robust" if robust else "auto_fast"
+        out[mode] = np.stack(list(case.render([mesh], targets, threads=1, robust=robust, depth=True)))
     if element!="tri3":
         out["isolated"]=case.native("solve",[base],meshes=[mesh],targets=raster,
                                      diagnose=True).reshape(-1,10)
@@ -253,12 +250,10 @@ def results(case, geo, values, base):
             continue
         classified = values["isolated"][n,3] if "isolated" in values else 1
         nearest = answer["nearest_root_index"]
-        nearest_visible = nearest if nearest >= 0 and roots[nearest]["front_facing"] else -1
-        measurement["nearest_geometric_front_facing"] = nearest == nearest_visible if nearest >= 0 else None
+        nearest_if_front = nearest if nearest >= 0 and roots[nearest]["front_facing"] else -1
+        measurement["nearest_geometric_front_facing"] = nearest == nearest_if_front if nearest >= 0 else None
         modes = [
-            (mode, value[n],
-             (nearest_visible if mode.startswith("invisible") else nearest)
-             if classified == 2 else answer["nearest_front_root_index"])
+            (mode, value[n], nearest if classified == 2 else answer["nearest_front_root_index"])
             for mode,value in values.items() if mode!="isolated"
         ]
         if "isolated" in values:
@@ -266,7 +261,7 @@ def results(case, geo, values, base):
             single,any_root,front=diagnostic_values(element,nodes,isolated)
             modes.extend((("forced_single",single,answer["nearest_root_index"]),
                           ("forced_multi_unculled",any_root,answer["nearest_root_index"]),
-                          ("forced_multi_culled",front,nearest_visible)))
+                          ("forced_multi_culled",front,nearest_if_front)))
             measurement["classifier"]=("backface","single","multi")[int(isolated[3])]
             measurement["classifier_multiroot_miss"]=len(roots)>1 and isolated[3]!=2
         for mode,result,wanted in modes:
@@ -277,12 +272,11 @@ def results(case, geo, values, base):
                      **measurement,**details)
             if not ok and not negative:
                 arrays=dict(expected_roots=encode(roots),returned=np.asarray(result),ray=ray)
-                if mode.startswith(("auto", "invisible")) and case.can_save_artifact():
+                if mode.startswith("auto") and case.can_save_artifact():
                     centre=np.asarray(p.D_CROP)//2
                     cam=camera(size=p.D_CROP,principal=centre+.5-FOCAL_PX*ray)
                     arrays["image"]=next(case.render([scene_mesh(element,nodes)],[cam],depth=True,
-                                                    robust=mode.endswith("_robust"),
-                                                    multiroot_backface="invisible" if mode.startswith("invisible") else "visible"))
+                                                    robust=mode.endswith("_robust")))
                 case.artifact(f"{idx}_{n}_{mode}",**arrays)
 
 

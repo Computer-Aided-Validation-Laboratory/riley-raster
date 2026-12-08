@@ -8,10 +8,6 @@
 // --------------------------------------------------------------------------------------
 const matslice = @import("matslice.zig");
 const ndarray = @import("ndarray.zig");
-const hullmultiroot_common = @import("hullmultiroot_common.zig");
-const seedorder = @import("multirootseedorder.zig");
-const multirootpolish = @import("multirootpolish.zig");
-const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const meshtypes = @import("meshtypes.zig");
@@ -51,7 +47,6 @@ pub const SubpxScratchBuffs = struct {
     filter_tmp: matslice.MatSlice(F),
     simd_chunks: []SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
-    multi_root_remaining: []u16,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -160,7 +155,6 @@ pub fn initSubpxScratch(
         .image = subpx_image_scratch,
         .filter_tmp = filter_tmp,
         .simd_chunks = subpx_simd_chunks,
-        .multi_root_remaining = try arena_alloc.alloc(u16, if (F == f64) subpx_tile_total_padded else 0),
         .multi_root_candidate_indices = try arena_alloc.alloc(
             u32,
             subpx_tile_total_padded,
@@ -671,43 +665,18 @@ fn rasterNewtonMultiSIMDImpl(
     if (slot == std.math.maxInt(u32)) return error.MissingMultiRootData;
 
     const edge_fun_mode = ctx_rast.config.advanced.solver.multiroot.edge_fun_mode;
-    const leaf_count = hull_multiroot.leaf_count;
-    const refined = leaf_count == 16;
-    const leaf_start, const leaf_end = hull_multiroot.leafRange(slot);
+    const leaf_start: usize = slot * 4;
 
     const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
-        hull_multiroot.leaves_pre_calc[leaf_start..leaf_end]
+        hull_multiroot.leaves_pre_calc[leaf_start .. leaf_start + 4]
     else
         &.{};
     const leaves_on_the_fly = if (edge_fun_mode == .on_the_fly)
-        hull_multiroot.leaves_on_the_fly[leaf_start..leaf_end]
+        hull_multiroot.leaves_on_the_fly[leaf_start .. leaf_start + 4]
     else
         &.{};
 
-    const unique_children = if (edge_fun_mode == .pre_calc)
-        hullmultiroot_common.uniqueChildMask(leaves_pre_calc)
-    else
-        hullmultiroot_common.uniqueChildMask(leaves_on_the_fly);
-
-    const depth_bounds = if (hull_multiroot.depth_bounds.len != 0)
-        hull_multiroot.depth_bounds[leaf_start..leaf_end]
-    else
-        null;
-
-    const plan = if (hull_multiroot.adaptive_plans.len != 0) hull_multiroot.adaptive_plans[slot] else null;
     const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
-    const child_seeds = comptime hullmultiroot_common.childSeeds(N);
-    const seed_mode = ctx_rast.config.advanced.solver.multiroot.fastSeedOrder();
-    const seed_data = if (hull_multiroot.seed_order.len != 0) &hull_multiroot.seed_order[slot] else null;
-    const base_attempts = if (seed_mode == .s0) seeds.len else child_seeds.len;
-    const fine_seeds = comptime hullmultiroot_common.refinedSeeds(N);
-    const fine_attempts = if (ctx_rast.config.advanced.solver.multiroot.robustPartition() == .four_by_four_with_seeds)
-        fine_seeds.len
-    else
-        0;
-    const attempts = base_attempts + fine_attempts;
-    const per_ray = seed_mode == .s3 or seed_mode == .s4 or seed_mode == .s5;
-    const fixed_order = if (per_ray) seedorder.canonical else seedorder.forRay(seed_mode, seed_data, 0, 0, 0);
 
     const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
@@ -777,14 +746,6 @@ fn rasterNewtonMultiSIMDImpl(
                 if (child_masks[lane] != 0) {
                     subpx_scratch.multi_root_candidate_indices[candidates_count] =
                         @intCast(sample_idx);
-                    if (unique_children != 0 or per_ray) {
-                        const order = if (per_ray)
-                            seedorder.forRay(seed_mode, seed_data, @truncate(child_masks[lane]), ideal_x_plane[sample_idx], ideal_y_plane[sample_idx])
-                        else
-                            seedorder.canonical;
-                        subpx_scratch.multi_root_remaining[sample_idx] =
-                            (if (per_ray) @as(u16, order) << 8 else 0) | child_masks[lane];
-                    }
                     candidates_count += 1;
                     ctx_report.recordTessPasses(1);
                 }
@@ -793,25 +754,14 @@ fn rasterNewtonMultiSIMDImpl(
         }
     }
 
-    const candidates = subpx_scratch.multi_root_candidate_indices;
-    for (0..attempts) |seed_idx| {
-        const fixed_seed = if (seed_idx >= base_attempts)
-            fine_seeds[seed_idx - base_attempts]
-        else if (seed_mode == .s0)
-            seeds[seed_idx]
-        else
-            child_seeds[seedorder.childAt(fixed_order, seed_idx)];
-        const unique = if (seed_idx + 1 < attempts) unique_children else 0;
-        for (candidates[0..candidates_count]) |idx| {
+    const candidates = subpx_scratch.multi_root_candidate_indices[0..candidates_count];
+    for (seeds) |seed| {
+        for (candidates) |idx| {
             const ll = chunk.count;
             chunk.scratch_x_u[ll] = idx % subpx_dom.tile_size;
             chunk.scratch_y_u[ll] = idx / subpx_dom.tile_size;
             chunk.px_f[ll] = ideal_x_plane[idx];
             chunk.py_f[ll] = ideal_y_plane[idx];
-            const seed = if (per_ray)
-                child_seeds[seedorder.childAt(@truncate(subpx_scratch.multi_root_remaining[idx] >> 8), seed_idx)]
-            else
-                fixed_seed;
             chunk.seed_xi[ll] = seed[0];
             chunk.seed_eta[ll] = seed[1];
             chunk.count += 1;
@@ -823,10 +773,6 @@ fn rasterNewtonMultiSIMDImpl(
                 ctx_report,
                 subpx_dom,
                 nodes_coords,
-                unique,
-                refined,
-                plan,
-                depth_bounds,
                 &chunk,
                 subpx_scratch,
             );
@@ -839,24 +785,9 @@ fn rasterNewtonMultiSIMDImpl(
             ctx_report,
             subpx_dom,
             nodes_coords,
-            unique,
-            refined,
-            plan,
-            depth_bounds,
             &chunk,
             subpx_scratch,
         );
-        if (unique != 0) {
-            var remaining_count: usize = 0;
-            for (candidates[0..candidates_count]) |idx| {
-                const state = subpx_scratch.multi_root_remaining[idx];
-                if (state & (if (refined) @as(u16, 0xffff) else 0xff) == 0) continue;
-                candidates[remaining_count] = idx;
-                remaining_count += 1;
-            }
-            candidates_count = remaining_count;
-            if (candidates_count == 0) break;
-        }
     }
 
     return shadeNewtonWinnersSIMD(
@@ -864,7 +795,6 @@ fn rasterNewtonMultiSIMDImpl(
         GeomKern,
         ShaderKern,
         ShaderData,
-        true,
         ctx_rast,
         tile,
         overlap,
@@ -877,51 +807,6 @@ fn rasterNewtonMultiSIMDImpl(
     );
 }
 
-fn projectedJacDetPhysicalSIMD(
-    comptime N: usize,
-    nodes: rasterfrontend.Vec3Slices(F),
-    v_weights: *const [N]VecSF,
-    v_dNu: *const [N]VecSF,
-    v_dNv: *const [N]VecSF,
-) VecSF {
-    var v_x: VecSF = @splat(0.0);
-    var v_y: VecSF = @splat(0.0);
-    var v_z: VecSF = @splat(0.0);
-    var v_x_xi: VecSF = @splat(0.0);
-    var v_x_eta: VecSF = @splat(0.0);
-    var v_y_xi: VecSF = @splat(0.0);
-    var v_y_eta: VecSF = @splat(0.0);
-    var v_z_xi: VecSF = @splat(0.0);
-    var v_z_eta: VecSF = @splat(0.0);
-
-    inline for (0..N) |nn| {
-        const v_node_x: VecSF = @splat(nodes.x[nn]);
-        const v_node_y: VecSF = @splat(nodes.y[nn]);
-        const v_node_z: VecSF = @splat(nodes.z[nn]);
-
-        v_x += v_weights[nn] * v_node_x;
-        v_y += v_weights[nn] * v_node_y;
-        v_z += v_weights[nn] * v_node_z;
-
-        v_x_xi += v_dNu[nn] * v_node_x;
-        v_x_eta += v_dNv[nn] * v_node_x;
-        v_y_xi += v_dNu[nn] * v_node_y;
-        v_y_eta += v_dNv[nn] * v_node_y;
-        v_z_xi += v_dNu[nn] * v_node_z;
-        v_z_eta += v_dNv[nn] * v_node_z;
-    }
-
-    const v_dx_xi = v_x_xi * v_z - v_x * v_z_xi;
-    const v_dx_eta = v_x_eta * v_z - v_x * v_z_eta;
-    const v_dy_xi = v_y_xi * v_z - v_y * v_z_xi;
-    const v_dy_eta = v_y_eta * v_z - v_y * v_z_eta;
-
-    const v_z2 = v_z * v_z;
-    const v_z4 = v_z2 * v_z2;
-    const v_num = v_dx_xi * v_dy_eta - v_dx_eta * v_dy_xi;
-    return v_num / v_z4;
-}
-
 fn solveMultiRootChunk(
     comptime ScratchBuffs: type,
     comptime GeomKern: type,
@@ -929,10 +814,6 @@ fn solveMultiRootChunk(
     ctx_report: report.ReportContext(report_mode),
     subpx_dom: rasterengine_common.SubpxDom,
     nodes_coords: rasterfrontend.Vec3Slices(F),
-    unique: u16,
-    refined: bool,
-    plan: ?patchcertificate.RefinementPlan,
-    depth_bounds: ?[]const patchcertificate.DepthBounds,
     chunk: *SubpxSimdChunk,
     subpx_scratch: *ScratchBuffs,
 ) void {
@@ -1000,15 +881,18 @@ fn solveMultiRootChunk(
         &v_dNv,
     );
 
-    var sum_z: VecSF = @splat(0);
+    var v_z: VecSF = @splat(0);
     inline for (0..N) |nn| {
-        sum_z += v_weights[nn] * @as(VecSF, @splat(nodes_coords.z[nn]));
+        v_z += v_weights[nn] * @as(VecSF, @splat(nodes_coords.z[nn]));
     }
-    const active_mask_arr: [S]bool = v_conv_mask &
-        (sum_z > @as(VecSF, @splat(0))) & (sum_z < @as(VecSF, @splat(std.math.inf(F))));
+    const v_inv_z = @as(VecSF, @splat(1)) / v_z;
+    const v_active_mask = v_conv_mask &
+        (v_inv_z > @as(VecSF, @splat(0))) &
+        (v_inv_z < @as(VecSF, @splat(std.math.inf(F))));
+    const active_mask_arr: [S]bool = v_active_mask;
     const xi_arr: [S]F = result.v_xi_out;
     const eta_arr: [S]F = result.v_eta_out;
-    const inv_z_arr: [S]F = @as(VecSF, @splat(1)) / sum_z;
+    const inv_z_arr: [S]F = v_inv_z;
 
     for (0..chunk.count) |ll| {
         if (!active_mask_arr[ll]) continue;
@@ -1029,27 +913,10 @@ fn solveMultiRootChunk(
             eta,
         );
 
-        if (!(state.norm_resid_mag <= tol.newton.norm_resid)) continue;
+        if (state.norm_resid_mag > tol.newton.norm_resid) continue;
 
         const scratch_idx = chunk.scratch_y_u[ll] * subpx_dom.tile_size +
             chunk.scratch_x_u[ll];
-
-        if (unique != 0) {
-            const remaining = &subpx_scratch.multi_root_remaining[scratch_idx];
-            const unresolved = patchcertificate.resolve(
-                N,
-                if (refined) remaining.* else remaining.* & 0xff,
-                refined,
-                plan,
-                unique,
-                depth_bounds,
-                .{ chunk.px_f[ll] - subpx_dom.x_off, chunk.py_f[ll] - subpx_dom.y_off },
-                xi,
-                eta,
-                state.norm_resid_mag,
-            );
-            remaining.* = (if (refined) 0 else remaining.* & 0xff00) | unresolved;
-        }
 
         if (subpx_scratch.mask[scratch_idx]) {
             var old_weights: [N]F = undefined;
@@ -1357,7 +1224,6 @@ fn rasterNewtonSIMDImpl(
         GeomKern,
         ShaderKern,
         ShaderData,
-        false,
         ctx_rast,
         tile,
         overlap,
@@ -1411,7 +1277,6 @@ inline fn shadeNewtonWinnersSIMD(
     comptime GeomKern: type,
     comptime ShaderKern: type,
     comptime ShaderData: type,
-    comptime multiroot: bool,
     ctx_rast: rasterfrontend.RasterContext,
     tile: elemtilebinning.ActiveTile,
     overlap: elemtilebinning.OverlapBBox,
@@ -1449,31 +1314,8 @@ inline fn shadeNewtonWinnersSIMD(
                 subpx_scratch.xi[scratch_idx..],
                 subpx_scratch.eta[scratch_idx..],
             ) orelse continue;
-            var v_xi = winners.xi;
-            var v_eta = winners.eta;
-            if (comptime multiroot and F == f64) {
-                if (ctx_rast.config.advanced.solver.multiroot.mode == .robust) {
-                    const ideal_x = cameraprojops.getIdealXPlaneScratch(subpx_scratch.ideal_pix_cent);
-                    const ideal_y = cameraprojops.getIdealYPlaneScratch(subpx_scratch.ideal_pix_cent);
-                    var xi: [S]F = v_xi;
-                    var eta: [S]F = v_eta;
-                    const active: [S]bool = winners.active;
-                    for (active, 0..) |lane_active, lane| {
-                        if (!lane_active) continue;
-                        const sample = scratch_idx + lane;
-                        if (multirootpolish.polish(
-                            GeomKern,
-                            nodes_coords,
-                            ideal_x[sample] - subpx_dom.x_off,
-                            ideal_y[sample] - subpx_dom.y_off,
-                            xi[lane],
-                            eta[lane],
-                        )) |uv| xi[lane], eta[lane] = uv;
-                    }
-                    v_xi = xi;
-                    v_eta = eta;
-                }
-            }
+            const v_xi = winners.xi;
+            const v_eta = winners.eta;
 
             var v_weights: [N]VecSF = undefined;
             var v_dNu: [N]VecSF = undefined;
@@ -1489,14 +1331,7 @@ inline fn shadeNewtonWinnersSIMD(
                 scratch_idx,
             );
             const v_depth_tol: VecSF = @splat(tol.geometry.depth_buff_inv_z_cmp);
-            var visible = winners.active;
-            if (comptime multiroot) {
-                if (ctx_rast.config.advanced.solver.multiroot.multiroot_backface == .invisible) {
-                    const facing = projectedJacDetPhysicalSIMD(N, nodes_coords, &v_weights, &v_dNu, &v_dNv);
-                    visible &= facing < @as(VecSF, @splat(0));
-                }
-            }
-            const v_depth_mask = visible & (v_inv_z + v_depth_tol >= v_old_inv_z);
+            const v_depth_mask = winners.active & (v_inv_z + v_depth_tol >= v_old_inv_z);
 
             if (!@reduce(.Or, v_depth_mask)) continue;
 

@@ -149,23 +149,10 @@ pub const MeshStatic = struct {
 };
 
 pub const MultiRootHulls = struct {
-    leaf_count: usize = 4,
-    adaptive_offsets: []usize = &.{},
-    adaptive_plans: []@import("patchcertificate.zig").RefinementPlan = &.{},
-
-    seed_order: []@import("multirootseedorder.zig").Prepared = &.{},
-    depth_bounds: []@import("patchcertificate.zig").DepthBounds = &.{},
     /// Maps a visible-element index to its multi-root slot, or `maxInt(u32)`.
     slot_by_visible_elem: vecslice.VecSlice(u32),
     leaves_pre_calc: []hullmultiroot.HullMultiRoot.BezierLeafPreCalc = &.{},
     leaves_on_the_fly: []hullmultiroot.HullMultiRoot.BezierLeafOnTheFly = &.{},
-
-    pub fn leafRange(self: *const MultiRootHulls, slot: usize) [2]usize {
-        return if (self.adaptive_offsets.len == 0)
-            .{ slot * self.leaf_count, (slot + 1) * self.leaf_count }
-        else
-            .{ self.adaptive_offsets[slot], self.adaptive_offsets[slot + 1] };
-    }
 };
 
 pub const MeshHulls = struct {

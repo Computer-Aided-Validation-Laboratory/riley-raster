@@ -116,10 +116,9 @@ pub fn childMaskPreCalcSIMD(
     v_px: VecSF,
     v_py: VecSF,
     valid_mask: VecSB,
-) [S]u16 {
-    var masks: @Vector(S, u16) = @splat(0);
+) [S]u8 {
+    var masks: @Vector(S, u8) = @splat(0);
     for (leaves, 0..) |*leaf, ii| {
-        if (leaf.poly.count < 3) continue;
         const min_x: VecSF = @splat(leaf.bbox[0]);
         const max_x: VecSF = @splat(leaf.bbox[1]);
         const min_y: VecSF = @splat(leaf.bbox[2]);
@@ -136,8 +135,8 @@ pub fn childMaskPreCalcSIMD(
             bbox_mask,
         );
 
-        const bit: @Vector(S, u16) = @splat(@as(u16, 1) << @as(u4, @intCast(ii)));
-        masks |= @select(u16, hit, bit, @as(@Vector(S, u16), @splat(0)));
+        const bit: @Vector(S, u8) = @splat(@as(u8, 1) << @as(u3, @intCast(ii)));
+        masks |= @select(u8, hit, bit, @as(@Vector(S, u8), @splat(0)));
     }
     return masks;
 }
@@ -147,10 +146,9 @@ pub fn childMaskOnTheFlySIMD(
     v_px: VecSF,
     v_py: VecSF,
     valid_mask: VecSB,
-) [S]u16 {
-    var masks: @Vector(S, u16) = @splat(0);
+) [S]u8 {
+    var masks: @Vector(S, u8) = @splat(0);
     for (leaves, 0..) |*leaf, ii| {
-        if (leaf.poly.count < 3) continue;
         const min_x: VecSF = @splat(leaf.bbox[0]);
         const max_x: VecSF = @splat(leaf.bbox[1]);
         const min_y: VecSF = @splat(leaf.bbox[2]);
@@ -167,8 +165,8 @@ pub fn childMaskOnTheFlySIMD(
             bbox_mask,
         );
 
-        const bit: @Vector(S, u16) = @splat(@as(u16, 1) << @as(u4, @intCast(ii)));
-        masks |= @select(u16, hit, bit, @as(@Vector(S, u16), @splat(0)));
+        const bit: @Vector(S, u8) = @splat(@as(u8, 1) << @as(u3, @intCast(ii)));
+        masks |= @select(u8, hit, bit, @as(@Vector(S, u8), @splat(0)));
     }
     return masks;
 }
@@ -177,10 +175,6 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
-    mode: @import("rasterconfig.zig").MultirootPatchCertificate,
-    depth_bounds: ?*[4]@import("patchcertificate.zig").DepthBounds,
-    seed_mode: @import("rasterconfig.zig").MultirootSeedOrder,
-    seed_children: ?*[4]@import("multirootseedorder.zig").Child,
     output: *[4]hullmultiroot_common.BezierLeafPreCalc,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesPreCalc(
@@ -188,10 +182,6 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
         prepareEdgesSIMD,
         camera,
         coords,
-        mode,
-        depth_bounds,
-        seed_mode,
-        seed_children,
         output,
     );
 }
@@ -200,20 +190,12 @@ pub fn prepareFourBezierLeavesOnTheFlySIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
-    mode: @import("rasterconfig.zig").MultirootPatchCertificate,
-    depth_bounds: ?*[4]@import("patchcertificate.zig").DepthBounds,
-    seed_mode: @import("rasterconfig.zig").MultirootSeedOrder,
-    seed_children: ?*[4]@import("multirootseedorder.zig").Child,
     output: *[4]hullmultiroot_common.BezierLeafOnTheFly,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesOnTheFly(
         N,
         camera,
         coords,
-        mode,
-        depth_bounds,
-        seed_mode,
-        seed_children,
         output,
     );
 }
@@ -334,7 +316,7 @@ test "multi-root SIMD child masks match scalar with inactive lanes" {
 
     const masks_pre = childMaskPreCalcSIMD(&leaves_pre, v_px, v_py, v_valid);
     for (0..S) |lane| {
-        const expected: u16 = if (valid[lane])
+        const expected: u8 = if (valid[lane])
             hullmultiroot_common.childMaskPreCalcScalar(&leaves_pre, px[lane], py[lane])
         else
             0;
@@ -343,7 +325,7 @@ test "multi-root SIMD child masks match scalar with inactive lanes" {
 
     const masks_fly = childMaskOnTheFlySIMD(&leaves_fly, v_px, v_py, v_valid);
     for (0..S) |lane| {
-        const expected: u16 = if (valid[lane])
+        const expected: u8 = if (valid[lane])
             hullmultiroot_common.childMaskOnTheFlyScalar(&leaves_fly, px[lane], py[lane])
         else
             0;
