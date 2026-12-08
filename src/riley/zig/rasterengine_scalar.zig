@@ -10,6 +10,8 @@ const matslice = @import("matslice.zig");
 const ndarray = @import("ndarray.zig");
 const hullmultiroot_common = @import("hullmultiroot_common.zig");
 const seedorder = @import("multirootseedorder.zig");
+const multirootpolish = @import("multirootpolish.zig");
+const shapefun = @import("shapefun.zig");
 const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
@@ -888,7 +890,25 @@ fn rasterNewtonMultiImpl(
                 }
             }
 
-            const weights = best_weights orelse continue;
+            var weights = best_weights orelse continue;
+            if (comptime F == f64) {
+                if (ctx_rast.config.advanced.solver.multiroot.mode == .robust) {
+                    if (multirootpolish.polish(
+                        GeomKern,
+                        nodes_coords,
+                        ideal_x - subpx_dom.x_off,
+                        ideal_y - subpx_dom.y_off,
+                        best_xi,
+                        best_eta,
+                    )) |uv| {
+                        best_xi, best_eta = uv;
+                        var d_xi: [N]F = undefined;
+                        var d_eta: [N]F = undefined;
+                        shapefun.shapeFunc(N, best_xi, best_eta, &weights, &d_xi, &d_eta);
+                        best_inv_z = GeomKern.calcInvZ(nodes_coords, weights);
+                    }
+                }
+            }
 
             if (best_inv_z + tol.geometry.depth_buff_inv_z_cmp <
                 subpx_scratch.inv_z[scratch_idx]) continue;

@@ -10,6 +10,7 @@ const matslice = @import("matslice.zig");
 const ndarray = @import("ndarray.zig");
 const hullmultiroot_common = @import("hullmultiroot_common.zig");
 const seedorder = @import("multirootseedorder.zig");
+const multirootpolish = @import("multirootpolish.zig");
 const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
@@ -860,6 +861,7 @@ fn rasterNewtonMultiSIMDImpl(
         GeomKern,
         ShaderKern,
         ShaderData,
+        true,
         ctx_rast,
         tile,
         overlap,
@@ -1369,6 +1371,7 @@ fn rasterNewtonSIMDImpl(
         GeomKern,
         ShaderKern,
         ShaderData,
+        false,
         ctx_rast,
         tile,
         overlap,
@@ -1422,6 +1425,7 @@ inline fn shadeNewtonWinnersSIMD(
     comptime GeomKern: type,
     comptime ShaderKern: type,
     comptime ShaderData: type,
+    comptime multiroot: bool,
     ctx_rast: rasterfrontend.RasterContext,
     tile: elemtilebinning.ActiveTile,
     overlap: elemtilebinning.OverlapBBox,
@@ -1459,8 +1463,31 @@ inline fn shadeNewtonWinnersSIMD(
                 subpx_scratch.xi[scratch_idx..],
                 subpx_scratch.eta[scratch_idx..],
             ) orelse continue;
-            const v_xi = winners.xi;
-            const v_eta = winners.eta;
+            var v_xi = winners.xi;
+            var v_eta = winners.eta;
+            if (comptime multiroot and F == f64) {
+                if (ctx_rast.config.advanced.solver.multiroot.mode == .robust) {
+                    const ideal_x = cameraprojops.getIdealXPlaneScratch(subpx_scratch.ideal_pix_cent);
+                    const ideal_y = cameraprojops.getIdealYPlaneScratch(subpx_scratch.ideal_pix_cent);
+                    var xi: [S]F = v_xi;
+                    var eta: [S]F = v_eta;
+                    const active: [S]bool = winners.active;
+                    for (active, 0..) |lane_active, lane| {
+                        if (!lane_active) continue;
+                        const sample = scratch_idx + lane;
+                        if (multirootpolish.polish(
+                            GeomKern,
+                            nodes_coords,
+                            ideal_x[sample] - subpx_dom.x_off,
+                            ideal_y[sample] - subpx_dom.y_off,
+                            xi[lane],
+                            eta[lane],
+                        )) |uv| xi[lane], eta[lane] = uv;
+                    }
+                    v_xi = xi;
+                    v_eta = eta;
+                }
+            }
 
             var v_weights: [N]VecSF = undefined;
             var v_dNu: [N]VecSF = undefined;
