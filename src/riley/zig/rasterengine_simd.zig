@@ -684,7 +684,8 @@ fn rasterNewtonMultiSIMDImpl(
     else
         patchcertificate.injectiveChildMask(leaves_on_the_fly);
     const tuning = ctx_rast.config.advanced.solver.multiroot;
-    const seeds = @import("hullmultiroot_common.zig").selectSeeds(N, tuning.seed_bank, tuning.seed_contraction);
+    const seed_bank = @import("hullmultiroot_common.zig").selectSeeds(N, tuning);
+    const seeds = seed_bank.points[0..seed_bank.count];
 
     const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,

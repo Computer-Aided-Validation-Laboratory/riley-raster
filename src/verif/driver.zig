@@ -82,9 +82,9 @@ const Request = struct {
     diagnose: bool = false,
     threads: u16 = 1,
     robust: bool = false,
-    patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein,
-    seed_bank: rasterconfig.MultirootSeedBank = .s0,
-    seed_contraction: rasterconfig.MultirootSeedContraction = .p0,
+    patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein_solzhu,
+    seed_bank: ?rasterconfig.MultirootSeedBank = null,
+    seed_contraction: F = 0.95,
     hull: rasterconfig.SingleRootHullConfig = .{},
 };
 

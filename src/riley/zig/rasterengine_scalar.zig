@@ -783,7 +783,8 @@ fn rasterNewtonMultiImpl(
     else
         patchcertificate.injectiveChildMask(leaves_on_the_fly);
     const tuning = ctx_rast.config.advanced.solver.multiroot;
-    const seeds = @import("hullmultiroot_common.zig").selectSeeds(N, tuning.seed_bank, tuning.seed_contraction);
+    const seed_bank = @import("hullmultiroot_common.zig").selectSeeds(N, tuning);
+    const seeds = seed_bank.points[0..seed_bank.count];
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row_offset = scratch_y * subpx_dom.tile_size;

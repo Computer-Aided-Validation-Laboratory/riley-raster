@@ -98,15 +98,13 @@ pub const SolverTuningOneRoot = struct {
 /// Edge-function and search-recovery policies for the potentially multi-root path.
 pub const SolverTuningMultiroot = struct {
     mode: MultirootSolverMode = .fast,
-    patch_certificate: MultirootPatchCertificate = .bernstein,
-    seed_bank: MultirootSeedBank = .s0,
-    seed_contraction: MultirootSeedContraction = .p0,
+    patch_certificate: MultirootPatchCertificate = .bernstein_solzhu,
+    seed_bank: ?MultirootSeedBank = null,
+    seed_contraction: F = 0.95,
     edge_fun_mode: EdgeFunMode = .pre_calc,
 };
 
 pub const MultirootSeedBank = enum { s0, s1, s2, s3, s4, s5, s6, s7, s8 };
-
-pub const MultirootSeedContraction = enum { p0, p1, p2, p3 };
 
 pub const MultirootPatchCertificate = enum {
     bernstein,
@@ -119,9 +117,6 @@ pub const EdgeFunMode = enum {
     pre_calc,
 };
 
-/// Both modes use the same bounded search while the v2 baseline is evaluated.
-/// A sample admitted by a child hull tries the centroid and the distinct child
-/// centres, keeping the nearest accepted front-facing root.
 pub const MultirootSolverMode = enum {
     fast,
     robust,

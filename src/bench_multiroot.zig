@@ -45,9 +45,9 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.MultirootSolverMode = .fast,
-    patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein,
-    seed_bank: rastcfg.MultirootSeedBank = .s0,
-    seed_contraction: rastcfg.MultirootSeedContraction = .p0,
+    patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein_solzhu,
+    seed_bank: ?rastcfg.MultirootSeedBank = null,
+    seed_contraction: F = 0.95,
     save_image: bool = false,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     multi_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
@@ -106,8 +106,7 @@ fn parseArgs(args: anytype) !BenchArgs {
             result.seed_bank = std.meta.stringToEnum(rastcfg.MultirootSeedBank, value) orelse
                 return error.InvalidSeedBank;
         } else if (std.mem.eql(u8, key, "--seed-contraction")) {
-            result.seed_contraction = std.meta.stringToEnum(rastcfg.MultirootSeedContraction, value) orelse
-                return error.InvalidSeedContraction;
+            result.seed_contraction = try std.fmt.parseFloat(F, value);
         } else if (std.mem.eql(u8, key, "--save-image")) {
             result.save_image = try parseBool(value);
         } else if (std.mem.eql(u8, key, "--mode")) {

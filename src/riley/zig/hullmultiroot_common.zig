@@ -366,31 +366,27 @@ pub fn initialSeeds(comptime N: usize) [if (N == 6) 4 else 5][2]F {
     return seeds;
 }
 
-pub fn selectSeeds(
-    comptime N: usize,
-    bank: rasterconfig.MultirootSeedBank,
-    contraction: rasterconfig.MultirootSeedContraction,
-) []const [2]F {
-    const baseline = comptime initialSeeds(N);
-    if (N == 4 or bank == .s0) return &baseline;
-
-    const tables = comptime blk: {
-        const banks = std.enums.values(rasterconfig.MultirootSeedBank);
-        const alphas = [_]F{ 0.95, 0.99, 0.90, 0.75 };
-        var result: [alphas.len][banks.len]SeedBank = undefined;
-        for (alphas, 0..) |alpha, pp| {
-            for (banks, 0..) |placement, ss| result[pp][ss] = buildSeedBank(N, placement, alpha);
-        }
-        break :blk result;
-    };
-    const selected = &tables[@backingInt(contraction)][@backingInt(bank)];
-    return selected.points[0..selected.count];
-}
-
-const SeedBank = struct {
+pub const SeedBank = struct {
     points: [9][2]F = @splat(.{ 0, 0 }),
     count: usize = 0,
 };
+
+pub fn selectSeeds(comptime N: usize, tuning: rasterconfig.SolverTuningMultiroot) SeedBank {
+    if (N == 4) return comptime buildSeedBank(N, .s0, 0.95);
+
+    const bank = tuning.seed_bank orelse switch (tuning.mode) {
+        .fast => rasterconfig.MultirootSeedBank.s2,
+        .robust => rasterconfig.MultirootSeedBank.s7,
+    };
+    const default_banks = comptime blk: {
+        const banks = std.enums.values(rasterconfig.MultirootSeedBank);
+        var result: [banks.len]SeedBank = undefined;
+        for (banks, 0..) |placement, ii| result[ii] = buildSeedBank(N, placement, 0.95);
+        break :blk result;
+    };
+    if (tuning.seed_contraction == 0.95) return default_banks[@backingInt(bank)];
+    return buildSeedBank(N, bank, tuning.seed_contraction);
+}
 
 fn buildSeedBank(comptime N: usize, bank: rasterconfig.MultirootSeedBank, alpha: F) SeedBank {
     const baseline = initialSeeds(N);
@@ -678,11 +674,13 @@ test "experimental seed bank sizes and Tri6 centroid deduplication" {
     const triangle_counts = [_]usize{ 4, 4, 3, 6, 4, 7, 1, 7, 7 };
     const quad_counts = [_]usize{ 5, 4, 4, 8, 5, 9, 1, 8, 8 };
     for (banks, triangle_counts, quad_counts) |bank, triangle_count, quad_count| {
-        try std.testing.expectEqual(triangle_count, selectSeeds(6, bank, .p0).len);
-        try std.testing.expectEqual(quad_count, selectSeeds(8, bank, .p0).len);
-        try std.testing.expectEqual(quad_count, selectSeeds(9, bank, .p0).len);
+        try std.testing.expectEqual(triangle_count, selectSeeds(6, .{ .seed_bank = bank }).count);
+        try std.testing.expectEqual(quad_count, selectSeeds(8, .{ .seed_bank = bank }).count);
+        try std.testing.expectEqual(quad_count, selectSeeds(9, .{ .seed_bank = bank }).count);
     }
-    try std.testing.expectEqualSlices([2]F, selectSeeds(6, .s0, .p0), selectSeeds(6, .s1, .p0));
-    try std.testing.expectEqual([2]F{ -0.95, -0.95 }, selectSeeds(8, .s2, .p0)[0]);
-    try std.testing.expectEqual([2]F{ -0.99, -0.99 }, selectSeeds(8, .s2, .p1)[0]);
+    try std.testing.expectEqualDeep(selectSeeds(6, .{ .seed_bank = .s0 }), selectSeeds(6, .{ .seed_bank = .s1 }));
+    try std.testing.expectEqualDeep(selectSeeds(8, .{ .seed_bank = .s2 }), selectSeeds(8, .{}));
+    try std.testing.expectEqualDeep(selectSeeds(8, .{ .seed_bank = .s7 }), selectSeeds(8, .{ .mode = .robust }));
+    try std.testing.expectEqual([2]F{ -0.95, -0.95 }, selectSeeds(8, .{}).points[0]);
+    try std.testing.expectEqual([2]F{ -0.99, -0.99 }, selectSeeds(8, .{ .seed_contraction = 0.99 }).points[0]);
 }
