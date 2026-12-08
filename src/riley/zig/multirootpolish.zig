@@ -63,7 +63,7 @@ pub fn polish(
     if (!(state.interp_w > 0 and state.norm_resid_mag <= @min(old_residual, tol.newton.norm_resid)))
         return null;
     const facing = rasterfrontend.projectedJacDetPhysical(N, nodes, trial[0], trial[1]);
-    if (!(facing < -tol.culling.projected_jacobian_abs)) return null;
+    if (!(facing * det > 0)) return null;
     return trial;
 }
 

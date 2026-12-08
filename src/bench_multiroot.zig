@@ -43,6 +43,7 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.MultirootSolverMode = .fast,
+    multiroot_backface: rastcfg.MultirootBackface = .visible,
     robust_partition: rastcfg.MultirootRobustPartition = .two_by_two,
     seed_order: rastcfg.MultirootSeedOrder = (rastcfg.SolverTuningMultiroot{}).seed_order,
     depth_pruning: rastcfg.MultirootDepthPruning = .off,
@@ -99,6 +100,9 @@ fn parseArgs(args: anytype) !BenchArgs {
                 rastcfg.MultirootSolverMode,
                 value,
             ) orelse return error.InvalidMode;
+        } else if (std.mem.eql(u8, key, "--multiroot-backface")) {
+            result.multiroot_backface = std.meta.stringToEnum(rastcfg.MultirootBackface, value) orelse
+                return error.InvalidMode;
         } else if (std.mem.eql(u8, key, "--robust-partition")) {
             result.robust_partition = std.meta.stringToEnum(rastcfg.MultirootRobustPartition, value) orelse
                 return error.InvalidMode;
@@ -442,6 +446,7 @@ pub fn main(init: std.process.Init) !void {
                     .depth_pruning = args.depth_pruning,
                     .seed_order = args.seed_order,
                     .robust_partition = args.robust_partition,
+                    .multiroot_backface = args.multiroot_backface,
                 },
             },
         },

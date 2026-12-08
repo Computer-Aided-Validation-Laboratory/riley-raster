@@ -91,6 +91,7 @@ pub const SolverTuningMultiroot = core.SolverTuningMultiroot;
 pub const MultirootRobustPartition = core.MultirootRobustPartition;
 pub const MultirootSeedOrder = core.MultirootSeedOrder;
 pub const MultirootDepthPruning = core.MultirootDepthPruning;
+pub const MultirootBackface = core.MultirootBackface;
 pub const MultirootPatchCertificate = core.MultirootPatchCertificate;
 pub const MultirootSolverMode = core.MultirootSolverMode;
 pub const BufferMode = core.BufferMode;

@@ -123,6 +123,7 @@ pub const SolverTuningMultiroot = @import("../rasterconfig.zig").SolverTuningMul
 pub const MultirootRobustPartition = @import("../rasterconfig.zig").MultirootRobustPartition;
 pub const MultirootSeedOrder = @import("../rasterconfig.zig").MultirootSeedOrder;
 pub const MultirootDepthPruning = @import("../rasterconfig.zig").MultirootDepthPruning;
+pub const MultirootBackface = @import("../rasterconfig.zig").MultirootBackface;
 pub const MultirootPatchCertificate = @import("../rasterconfig.zig").MultirootPatchCertificate;
 pub const MultirootSolverMode = @import("../rasterconfig.zig").MultirootSolverMode;
 pub const BufferMode = @import("../rasterconfig.zig").BufferMode;

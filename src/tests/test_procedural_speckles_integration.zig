@@ -417,7 +417,7 @@ test "tilted triangle speckles use perspective-correct UVs" {
     try std.testing.expect(max_affine_difference > 0.05);
 }
 
-test "folded projection speckles shade the nearest front-facing root" {
+test "folded projection uses the nearest root before applying backface visibility" {
     const side = 33;
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ side, side },
@@ -469,6 +469,27 @@ test "folded projection speckles shade the nearest front-facing root" {
     try std.testing.expect(@min(@abs(nearest - farther), @abs(nearest - back_facing)) > 0.05);
     const tol: F = if (F == f32) 2e-3 else 1e-9;
     try std.testing.expectApproxEqAbs(nearest, image.slice[(side / 2) * side + side / 2], tol);
+
+    // Reflect the reference square to reverse facing without moving its roots.
+    var reversed_nodes = [_]usize{ 0, 3, 2, 1, 7, 6, 5, 4 };
+    var reversed = mesh;
+    reversed.connect = riley.Connect.init(&reversed_nodes, 1, 8);
+    var camera = cam_input;
+    camera.background_value = -1;
+    var config = specklefixture.rasterConfig(.tile_local);
+    const pixel = (side / 2) * side + side / 2;
+    for ([_]riley.MultirootSolverMode{ .fast, .robust }) |solver| {
+        config.advanced.solver.multiroot.mode = solver;
+        config.advanced.solver.multiroot.multiroot_backface = .visible;
+        const visible = (try render.raster(alloc, std.testing.io, &.{camera}, &.{reversed}, config, null)) orelse
+            return error.NoResult;
+        try std.testing.expectApproxEqAbs(nearest, visible.slice[pixel], tol);
+
+        config.advanced.solver.multiroot.multiroot_backface = .invisible;
+        const hidden = (try render.raster(alloc, std.testing.io, &.{camera}, &.{reversed}, config, null)) orelse
+            return error.NoResult;
+        try std.testing.expectEqual(-1, hidden.slice[pixel]);
+    }
 }
 
 test "public physical disk render recovers nominal coverage and reference scale" {

@@ -82,6 +82,7 @@ const Request = struct {
     diagnose: bool = false,
     threads: u16 = 1,
     robust: bool = false,
+    multiroot_backface: rasterconfig.MultirootBackface = .visible,
     robust_partition: rasterconfig.MultirootRobustPartition = .two_by_two,
     seed_order: rasterconfig.MultirootSeedOrder = (rasterconfig.SolverTuningMultiroot{}).seed_order,
     depth_pruning: @import("../riley/zig/rasterconfig.zig").MultirootDepthPruning = .off,
@@ -182,6 +183,7 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
             .oneroot = .{ .hull = request.hull },
             .multiroot = .{
                 .mode = if (request.robust) .robust else .fast,
+                .multiroot_backface = request.multiroot_backface,
                 .patch_certificate = request.patch_certificate,
                 .depth_pruning = request.depth_pruning,
                 .seed_order = request.seed_order,
@@ -249,9 +251,12 @@ fn solve(comptime element: gk.MeshType, request: Request, writer: *std.Io.Writer
                 const inv_z = Kernel.calcInvZ(slices, weights);
                 if (!(inv_z > 0) or !std.math.isFinite(inv_z)) continue;
                 const depth = 1 / inv_z;
-                const front = frontend.projectedJacDetPhysical(N, slices, a, b) < 0;
                 if (depth < found[0][2]) found[0] = .{ a, b, depth };
-                if (front and depth < found[1][2]) found[1] = .{ a, b, depth };
+            }
+            if (std.math.isFinite(found[0][2]) and
+                frontend.projectedJacDetPhysical(N, slices, found[0][0], found[0][1]) < 0)
+            {
+                found[1] = found[0];
             }
             try writeRow(10, writer, .{
                 if (result.weights != null) result.xi_out else nan,

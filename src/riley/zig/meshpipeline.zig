@@ -1486,6 +1486,31 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             seed_mode: rasterconfig.MultirootSeedOrder,
         };
 
+        fn runPlanAdaptiveMultiRoot(
+            ctx_ptr: *anyopaque,
+            chunk_idx: usize,
+            range_start: usize,
+            range_end: usize,
+        ) void {
+            _ = chunk_idx;
+            const stage: *PrepareMultiRootElemsStage = @ptrCast(@alignCast(ctx_ptr));
+            const N = comptime MT.getNodesNum();
+            for (range_start..range_end) |pp| {
+                const slot = stage.hulls.slot_by_visible_elem.get(pp);
+                if (slot == std.math.maxInt(u32)) continue;
+                const coords: rasterfrontend.ElemCoords(N) = .{
+                    .x = stage.elem_coords.getSlice(&.{ pp, 0, 0 }, 1)[0..N].*,
+                    .y = stage.elem_coords.getSlice(&.{ pp, 1, 0 }, 1)[0..N].*,
+                    .z = stage.elem_coords.getSlice(&.{ pp, 2, 0 }, 1)[0..N].*,
+                };
+                stage.hulls.adaptive_plans[slot] = hullmultiroot_common.planRefinement(
+                    N,
+                    coords,
+                    stage.patch_certificate,
+                );
+            }
+        }
+
         fn runPrepareMultiRootElems(
             ctx_ptr: *anyopaque,
             chunk_idx: usize,
@@ -1507,12 +1532,43 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 };
 
                 const leaf_count = stage.hulls.leaf_count;
-                const leaf_offset = @as(usize, register_ref) * leaf_count;
-                const leaf_end = leaf_offset + leaf_count;
+                const leaf_offset, const leaf_end = stage.hulls.leafRange(register_ref);
+                const plan = if (stage.hulls.adaptive_plans.len != 0)
+                    stage.hulls.adaptive_plans[register_ref]
+                else
+                    null;
                 const depth_bounds = if (stage.hulls.depth_bounds.len != 0)
                     stage.hulls.depth_bounds[leaf_offset..leaf_end]
                 else
                     null;
+                if (F == f64 and leaf_count == 16) {
+                    if (stage.edge_fun_mode == .pre_calc) {
+                        hullmultiroot_common.prepareRefinedLeaves(
+                            N,
+                            hullmultiroot.HullMultiRoot.BezierLeafPreCalc,
+                            hullmultiroot.HullMultiRoot.prepareEdges,
+                            stage.camera,
+                            coords,
+                            stage.patch_certificate,
+                            plan,
+                            depth_bounds,
+                            stage.hulls.leaves_pre_calc[leaf_offset..leaf_end],
+                        );
+                    } else {
+                        hullmultiroot_common.prepareRefinedLeaves(
+                            N,
+                            hullmultiroot.HullMultiRoot.BezierLeafOnTheFly,
+                            hullmultiroot.HullMultiRoot.prepareEdges,
+                            stage.camera,
+                            coords,
+                            stage.patch_certificate,
+                            plan,
+                            depth_bounds,
+                            stage.hulls.leaves_on_the_fly[leaf_offset..leaf_end],
+                        );
+                    }
+                    continue;
+                }
                 var children: [4]seedorder.Child = @splat(.{});
                 const seed_children = if (stage.hulls.seed_order.len != 0) &children else null;
                 if (stage.edge_fun_mode == .pre_calc) {
@@ -1582,8 +1638,10 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             }
 
             const seed_mode = self.multiroot.fastSeedOrder();
-            const leaf_count = self.multiroot.robustPartition().leafCount();
-            const total_leaves = try std.math.mul(usize, multi_count, leaf_count);
+            const partition = self.multiroot.robustPartition();
+            const leaf_count = partition.leafCount();
+            const max_leaves = try std.math.mul(usize, multi_count, leaf_count);
+            const adaptive = partition == .four_by_four_adaptive and self.multiroot.patch_certificate != .bernstein;
             self.mesh_workspace.hull_multiroot = .{
                 .leaf_count = leaf_count,
                 .seed_order = if (seed_mode != .s0 and seed_mode != .s1)
@@ -1591,36 +1649,57 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 else
                     &.{},
                 .slot_by_visible_elem = vecslice.VecSlice(u32).init(slot_mem),
-                .depth_bounds = if (F == f64 and
-                    self.multiroot.depth_pruning == .patch_bounds and
-                    self.multiroot.patch_certificate != .bernstein)
-                    try outer_alloc.alloc(patchcertificate.DepthBounds, total_leaves)
+                .adaptive_plans = if (adaptive)
+                    try outer_alloc.alloc(patchcertificate.RefinementPlan, multi_count)
                 else
                     &.{},
-                .leaves_pre_calc = if (self.multiroot.edge_fun_mode == .pre_calc)
-                    try outer_alloc.alloc(
-                        hullmultiroot.HullMultiRoot.BezierLeafPreCalc,
-                        total_leaves,
-                    )
-                else
-                    &.{},
-                .leaves_on_the_fly = if (self.multiroot.edge_fun_mode == .on_the_fly)
-                    try outer_alloc.alloc(
-                        hullmultiroot.HullMultiRoot.BezierLeafOnTheFly,
-                        total_leaves,
-                    )
+                .adaptive_offsets = if (adaptive)
+                    try outer_alloc.alloc(usize, multi_count + 1)
                 else
                     &.{},
             };
 
+            const hulls = &self.mesh_workspace.hull_multiroot.?;
             var stage = PrepareMultiRootElemsStage{
                 .camera = self.camera,
                 .elem_coords = elem_coords,
-                .hulls = &self.mesh_workspace.hull_multiroot.?,
+                .hulls = hulls,
                 .edge_fun_mode = self.multiroot.edge_fun_mode,
                 .patch_certificate = self.multiroot.patch_certificate,
                 .seed_mode = seed_mode,
             };
+            var total_leaves = max_leaves;
+            if (adaptive) {
+                parachunkexec.runStaticRange(
+                    self.chunk_exec,
+                    &stage,
+                    runPlanAdaptiveMultiRoot,
+                    visible_count,
+                    self.vis_chunk_size,
+                );
+                total_leaves = 0;
+                for (hulls.adaptive_plans, 0..) |plan, slot| {
+                    hulls.adaptive_offsets[slot] = total_leaves;
+                    total_leaves += plan.leafCount();
+                }
+                hulls.adaptive_offsets[multi_count] = total_leaves;
+            }
+            if (F == f64 and self.multiroot.depth_pruning == .patch_bounds and
+                self.multiroot.patch_certificate != .bernstein)
+            {
+                hulls.depth_bounds = try outer_alloc.alloc(patchcertificate.DepthBounds, total_leaves);
+            }
+            if (self.multiroot.edge_fun_mode == .pre_calc) {
+                hulls.leaves_pre_calc = try outer_alloc.alloc(
+                    hullmultiroot.HullMultiRoot.BezierLeafPreCalc,
+                    total_leaves,
+                );
+            } else {
+                hulls.leaves_on_the_fly = try outer_alloc.alloc(
+                    hullmultiroot.HullMultiRoot.BezierLeafOnTheFly,
+                    total_leaves,
+                );
+            }
             parachunkexec.runStaticRange(
                 self.chunk_exec,
                 &stage,

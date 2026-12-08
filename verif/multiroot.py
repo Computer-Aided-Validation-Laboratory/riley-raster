@@ -112,18 +112,25 @@ def csv_write(path, element, files, cam):
     tmp.replace(path)
 
 
-def saved_gold(smoke):
+def saved_gold(smoke, *, generate=False):
     settings=gold_settings(smoke)
     fingerprint=hashlib.sha256(encode(settings).encode()).hexdigest()
     root=ROOT / p.GOLD_ROOT / "d_multiroot" / ("smoke" if smoke else "full")
     chunks=root / f"chunks_{fingerprint[:16]}"
-    chunks.mkdir(parents=True,exist_ok=True)
     manifest=root / "manifest.json"
     old=json.loads(manifest.read_text()) if manifest.exists() else {}
-    if old.get("fingerprint")==fingerprint:
+    # The previous scoring policy used the same oracle checkpoints, which
+    # store both the nearest geometric root and the nearest front-facing root.
+    legacy = dict(settings, sources=settings["sources"].copy())
+    legacy["sources"]["multiroot.py"] = "c10ff450ecb9dbb5d5405dcc3e2c8c2b8c219b225f027f9e8546d5282b1189bf"
+    legacy_fingerprint=hashlib.sha256(encode(legacy).encode()).hexdigest()
+    if old.get("fingerprint") in (fingerprint, legacy_fingerprint):
         checks=old["files"]
         if all((root/file).is_file() and digest(root/file)==value for file,value in checks.items()):
             return [root / file for file in old["checkpoints"]]
+    if not generate:
+        raise RuntimeError("Missing or incompatible Case D oracle checkpoints. Run gengold_d_multiroot.py explicitly.")
+    chunks.mkdir(parents=True,exist_ok=True)
     hashes={}
     rejected_by_element={}
     all_files=[]
@@ -201,9 +208,12 @@ def production(case,element,nodes,geo,base):
     raster=FOCAL_PX*rays+base["principal"]
     targets=[camera(size=p.D_CROP, principal=centred+.5-FOCAL_PX*q, pixel=centred) for q in rays]
     out={}
-    for robust in (False,True):
-        out["auto_robust" if robust else "auto_fast"]=np.stack(
-            list(case.render([mesh],targets,threads=1,robust=robust,depth=True)))
+    for visibility in ("visible", "invisible"):
+        prefix="auto" if visibility=="visible" else "invisible"
+        for robust in (False,True):
+            mode=prefix+("_robust" if robust else "_fast")
+            out[mode]=np.stack(list(case.render(
+                [mesh],targets,threads=1,robust=robust,depth=True,multiroot_backface=visibility)))
     if element!="tri3":
         out["isolated"]=case.native("solve",[base],meshes=[mesh],targets=raster,
                                      diagnose=True).reshape(-1,10)
@@ -236,18 +246,27 @@ def results(case, geo, values, base):
         if roots is None:
             case.row(idx,"UNRESOLVED",reason=answer["issues"],**measurement)
             continue
-        measurement.update(root_count=len(roots),eligible_roots=sum(root["front_facing"] for root in roots),
+        measurement.update(root_count=len(roots),front_facing_roots=sum(root["front_facing"] for root in roots),
                            reference_residual_px=max((root["reprojection_error_px"] for root in roots),default=None))
         if answer["issues"]:
             case.row(idx,"SKIP_NOT_APPLICABLE",reason=answer["issues"],**measurement)
             continue
-        modes=[(mode,value[n],answer["nearest_front_root_index"]) for mode,value in values.items() if mode!="isolated"]
+        classified = values["isolated"][n,3] if "isolated" in values else 1
+        nearest = answer["nearest_root_index"]
+        nearest_visible = nearest if nearest >= 0 and roots[nearest]["front_facing"] else -1
+        measurement["nearest_geometric_front_facing"] = nearest == nearest_visible if nearest >= 0 else None
+        modes = [
+            (mode, value[n],
+             (nearest_visible if mode.startswith("invisible") else nearest)
+             if classified == 2 else answer["nearest_front_root_index"])
+            for mode,value in values.items() if mode!="isolated"
+        ]
         if "isolated" in values:
             isolated=values["isolated"][n]
             single,any_root,front=diagnostic_values(element,nodes,isolated)
             modes.extend((("forced_single",single,answer["nearest_root_index"]),
                           ("forced_multi_unculled",any_root,answer["nearest_root_index"]),
-                          ("forced_multi_culled",front,answer["nearest_front_root_index"])))
+                          ("forced_multi_culled",front,nearest_visible)))
             measurement["classifier"]=("backface","single","multi")[int(isolated[3])]
             measurement["classifier_multiroot_miss"]=len(roots)>1 and isolated[3]!=2
         for mode,result,wanted in modes:
@@ -258,11 +277,12 @@ def results(case, geo, values, base):
                      **measurement,**details)
             if not ok and not negative:
                 arrays=dict(expected_roots=encode(roots),returned=np.asarray(result),ray=ray)
-                if mode.startswith("auto") and case.can_save_artifact():
+                if mode.startswith(("auto", "invisible")) and case.can_save_artifact():
                     centre=np.asarray(p.D_CROP)//2
                     cam=camera(size=p.D_CROP,principal=centre+.5-FOCAL_PX*ray)
                     arrays["image"]=next(case.render([scene_mesh(element,nodes)],[cam],depth=True,
-                                                    robust=mode=="auto_robust"))
+                                                    robust=mode.endswith("_robust"),
+                                                    multiroot_backface="invisible" if mode.startswith("invisible") else "visible"))
                 case.artifact(f"{idx}_{n}_{mode}",**arrays)
 
 

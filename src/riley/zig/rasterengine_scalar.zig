@@ -729,19 +729,6 @@ fn solveMultiRootSeedScal(
         return null;
     }
 
-    const facing = rasterfrontend.projectedJacDetPhysical(
-        GeomKern.nodes_num,
-        nodes_coords,
-        result.xi_out,
-        result.eta_out,
-    );
-
-    if (!std.math.isFinite(facing) or
-        facing >= -tol.culling.projected_jacobian_abs)
-    {
-        return null;
-    }
-
     const inv_z = GeomKern.calcInvZ(nodes_coords, weights);
 
     if (!std.math.isFinite(inv_z) or inv_z <= 0) return null;
@@ -787,13 +774,13 @@ fn rasterNewtonMultiImpl(
     var shaded_px: u64 = 0;
     const leaf_count = hull_multiroot.leaf_count;
     const refined = leaf_count == 16;
-    const leaf_offset = @as(usize, slot) * leaf_count;
+    const leaf_offset, const leaf_end = hull_multiroot.leafRange(slot);
     const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
-        hull_multiroot.leaves_pre_calc[leaf_offset .. leaf_offset + leaf_count]
+        hull_multiroot.leaves_pre_calc[leaf_offset..leaf_end]
     else
         &.{};
     const leaves_on_the_fly = if (edge_fun_mode == .on_the_fly)
-        hull_multiroot.leaves_on_the_fly[leaf_offset .. leaf_offset + leaf_count]
+        hull_multiroot.leaves_on_the_fly[leaf_offset..leaf_end]
     else
         &.{};
 
@@ -803,10 +790,11 @@ fn rasterNewtonMultiImpl(
         hullmultiroot_common.uniqueChildMask(leaves_on_the_fly);
 
     const depth_bounds = if (hull_multiroot.depth_bounds.len != 0)
-        hull_multiroot.depth_bounds[leaf_offset .. leaf_offset + leaf_count]
+        hull_multiroot.depth_bounds[leaf_offset..leaf_end]
     else
         null;
 
+    const plan = if (hull_multiroot.adaptive_plans.len != 0) hull_multiroot.adaptive_plans[slot] else null;
     const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
     const child_seeds = comptime hullmultiroot_common.childSeeds(N);
     const seed_mode = ctx_rast.config.advanced.solver.multiroot.fastSeedOrder();
@@ -878,6 +866,7 @@ fn rasterNewtonMultiImpl(
                             N,
                             child_mask,
                             refined,
+                            plan,
                             unique_children,
                             depth_bounds,
                             .{ ideal_x - subpx_dom.x_off, ideal_y - subpx_dom.y_off },
@@ -908,6 +897,11 @@ fn rasterNewtonMultiImpl(
                         best_inv_z = GeomKern.calcInvZ(nodes_coords, weights);
                     }
                 }
+            }
+
+            if (ctx_rast.config.advanced.solver.multiroot.multiroot_backface == .invisible) {
+                const facing = rasterfrontend.projectedJacDetPhysical(N, nodes_coords, best_xi, best_eta);
+                if (!(facing < 0)) continue;
             }
 
             if (best_inv_z + tol.geometry.depth_buff_inv_z_cmp <

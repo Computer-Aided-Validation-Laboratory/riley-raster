@@ -9,7 +9,7 @@ const rasterconfig = @import("rasterconfig.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 
-pub const Certificate = enum(u8) { unknown, back, injective };
+pub const Certificate = enum(u8) { unknown, injective };
 
 const UV = [2]usize;
 const triangle = [6]UV{ .{ 0, 0 }, .{ 2, 0 }, .{ 0, 2 }, .{ 1, 0 }, .{ 1, 1 }, .{ 0, 1 } };
@@ -25,6 +25,7 @@ pub fn classify(
     parent_scale: Vec3,
 ) Certificate {
     @setFloatMode(.strict);
+    if (config == .bernstein) return .unknown;
     const lattice = comptime if (N == 6) triangle else if (N == 4) bilinear else quad;
     var points: [lattice.len]Vec3 = undefined;
     var scale = parent_scale;
@@ -41,10 +42,9 @@ pub fn classify(
     for (points) |point| {
         if (!(point[2] > near + 2 * err[2])) return .unknown;
     }
-    if (elemfacing.classifyWithControlError(N, controls, near, err) == .back) return .back;
 
     const unique = switch (config) {
-        .bernstein => false,
+        .bernstein => unreachable,
         .bernstein_solzhu => compatible(lattice, &points, scale),
         .bernstein_jac => normalisedJacobian(N, lattice, &points, scale, err[2]),
     };
@@ -297,10 +297,26 @@ fn excludeFarther(depth: []const DepthBounds, child: u4, ray: [2]F) u16 {
     return mask;
 }
 
+pub const RefinementPlan = packed struct(u8) {
+    keep: u4 = 0,
+    refine: u4 = 0,
+
+    pub fn leafCount(self: RefinementPlan) usize {
+        return @as(usize, @popCount(self.keep)) + 4 * @as(usize, @popCount(self.refine));
+    }
+
+    fn firstLeaf(self: RefinementPlan, coarse: u3) u4 {
+        const earlier = (@as(u4, 1) << @as(u2, @intCast(coarse))) - 1;
+        return @as(u4, @popCount(self.keep & earlier)) +
+            4 * @as(u4, @popCount(self.refine & earlier));
+    }
+};
+
 pub fn resolve(
     comptime N: usize,
     remaining: u16,
     refined: bool,
+    plan: ?RefinementPlan,
     unique: u16,
     depth: ?[]const DepthBounds,
     ray: [2]F,
@@ -311,7 +327,11 @@ pub fn resolve(
     if (remaining & unique == 0 or !(norm_resid <= buildconfig.config.tol.newton.norm_resid * 0.01))
         return remaining;
     const coarse = locateChild(N, xi, eta) orelse return remaining;
-    const child: u4 = if (refined) blk: {
+    const bit = @as(u4, 1) << @as(u2, @intCast(coarse));
+    const first: u4 = if (plan) |p| p.firstLeaf(coarse) else @as(u4, coarse) * 4;
+    const split = if (plan) |p| p.refine & bit != 0 else refined;
+    if (plan) |p| if ((p.keep | p.refine) & bit == 0) return remaining;
+    const child: u4 = if (split) blk: {
         const local: [2]F = if (N == 6)
             switch (coarse) {
                 0 => .{ 2 * xi, 2 * eta },
@@ -323,8 +343,8 @@ pub fn resolve(
         else
             .{ 2 * xi + (if (coarse & 1 == 0) @as(F, 1) else -1), 2 * eta + (if (coarse & 2 == 0) @as(F, 1) else -1) };
         const fine = locateChild(N, local[0], local[1]) orelse return remaining;
-        break :blk @as(u4, coarse) * 4 + fine;
-    } else coarse;
+        break :blk first + fine;
+    } else if (plan != null) first else coarse;
     const hit_bit = @as(u16, 1) << child;
     if (remaining & unique & hit_bit == 0) return remaining;
     const unresolved = remaining & ~hit_bit;
@@ -366,9 +386,9 @@ test "certificate orientation counts and affine triangle" {
 }
 
 test "ownership follows the hit and preserves shared edges" {
-    try std.testing.expectEqual(0b0011, resolve(6, 0b1011, false, 0b1001, null, .{ 0, 0 }, 0.3, 0.3, 0));
-    try std.testing.expectEqual(0b1011, resolve(6, 0b1011, false, 0b1001, null, .{ 0, 0 }, 0.25, 0.25, 0));
-    try std.testing.expectEqual(0b0000, resolve(9, 0b0100, false, 0b0100, null, .{ 0, 0 }, -0.3, 0.3, 0));
+    try std.testing.expectEqual(0b0011, resolve(6, 0b1011, false, null, 0b1001, null, .{ 0, 0 }, 0.3, 0.3, 0));
+    try std.testing.expectEqual(0b1011, resolve(6, 0b1011, false, null, 0b1001, null, .{ 0, 0 }, 0.25, 0.25, 0));
+    try std.testing.expectEqual(0b0000, resolve(9, 0b0100, false, null, 0b0100, null, .{ 0, 0 }, -0.3, 0.3, 0));
 }
 
 test "affine quad and tensor fold certificates" {
@@ -382,7 +402,7 @@ test "affine quad and tensor fold certificates" {
         try std.testing.expectEqual(.injective, classify(9, mode, controls, .{ 2, 2, 1 }));
         var reflected = controls;
         for (&reflected.x) |*x| x.* = -x.*;
-        try std.testing.expectEqual(.back, classify(9, mode, reflected, .{ 2, 2, 1 }));
+        try std.testing.expectEqual(.injective, classify(9, mode, reflected, .{ 2, 2, 1 }));
         var folded = controls;
         for (quad, &folded.x) |uv, *x| {
             x.* = if (uv[0] == 1) -1 else 1;
@@ -398,9 +418,9 @@ test "ray-specific depth exclusion preserves ties and unknown intervals" {
         .{ .near_inv = 4 },
         .{},
     };
-    try std.testing.expectEqual(0b1100, resolve(9, 0b1111, false, 0b0001, &depth, .{ 1, 0 }, -0.3, -0.3, 0));
-    try std.testing.expectEqual(0b1110, resolve(9, 0b1111, false, 0b0001, &depth, .{ 0, 0 }, -0.3, -0.3, 0));
-    try std.testing.expectEqual(0b1111, resolve(9, 0b1111, false, 0b0001, &depth, .{ 1, 0 }, 0, -0.3, 0));
+    try std.testing.expectEqual(0b1100, resolve(9, 0b1111, false, null, 0b0001, &depth, .{ 1, 0 }, -0.3, -0.3, 0));
+    try std.testing.expectEqual(0b1110, resolve(9, 0b1111, false, null, 0b0001, &depth, .{ 0, 0 }, -0.3, -0.3, 0));
+    try std.testing.expectEqual(0b1111, resolve(9, 0b1111, false, null, 0b0001, &depth, .{ 1, 0 }, 0, -0.3, 0));
 }
 
 test "lifted control plane bounds perspective depth on a planar quad" {

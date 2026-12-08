@@ -673,14 +673,14 @@ fn rasterNewtonMultiSIMDImpl(
     const edge_fun_mode = ctx_rast.config.advanced.solver.multiroot.edge_fun_mode;
     const leaf_count = hull_multiroot.leaf_count;
     const refined = leaf_count == 16;
-    const leaf_start: usize = slot * leaf_count;
+    const leaf_start, const leaf_end = hull_multiroot.leafRange(slot);
 
     const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
-        hull_multiroot.leaves_pre_calc[leaf_start .. leaf_start + leaf_count]
+        hull_multiroot.leaves_pre_calc[leaf_start..leaf_end]
     else
         &.{};
     const leaves_on_the_fly = if (edge_fun_mode == .on_the_fly)
-        hull_multiroot.leaves_on_the_fly[leaf_start .. leaf_start + leaf_count]
+        hull_multiroot.leaves_on_the_fly[leaf_start..leaf_end]
     else
         &.{};
 
@@ -690,10 +690,11 @@ fn rasterNewtonMultiSIMDImpl(
         hullmultiroot_common.uniqueChildMask(leaves_on_the_fly);
 
     const depth_bounds = if (hull_multiroot.depth_bounds.len != 0)
-        hull_multiroot.depth_bounds[leaf_start .. leaf_start + leaf_count]
+        hull_multiroot.depth_bounds[leaf_start..leaf_end]
     else
         null;
 
+    const plan = if (hull_multiroot.adaptive_plans.len != 0) hull_multiroot.adaptive_plans[slot] else null;
     const seeds = comptime hullmultiroot.HullMultiRoot.initialSeeds(N);
     const child_seeds = comptime hullmultiroot_common.childSeeds(N);
     const seed_mode = ctx_rast.config.advanced.solver.multiroot.fastSeedOrder();
@@ -824,6 +825,7 @@ fn rasterNewtonMultiSIMDImpl(
                 nodes_coords,
                 unique,
                 refined,
+                plan,
                 depth_bounds,
                 &chunk,
                 subpx_scratch,
@@ -839,6 +841,7 @@ fn rasterNewtonMultiSIMDImpl(
             nodes_coords,
             unique,
             refined,
+            plan,
             depth_bounds,
             &chunk,
             subpx_scratch,
@@ -880,7 +883,7 @@ fn projectedJacDetPhysicalSIMD(
     v_weights: *const [N]VecSF,
     v_dNu: *const [N]VecSF,
     v_dNv: *const [N]VecSF,
-) struct { v_facing: VecSF, v_inv_z: VecSF } {
+) VecSF {
     var v_x: VecSF = @splat(0.0);
     var v_y: VecSF = @splat(0.0);
     var v_z: VecSF = @splat(0.0);
@@ -916,13 +919,7 @@ fn projectedJacDetPhysicalSIMD(
     const v_z2 = v_z * v_z;
     const v_z4 = v_z2 * v_z2;
     const v_num = v_dx_xi * v_dy_eta - v_dx_eta * v_dy_xi;
-    const v_facing = v_num / v_z4;
-    const v_inv_z = @as(VecSF, @splat(1.0)) / v_z;
-
-    return .{
-        .v_facing = v_facing,
-        .v_inv_z = v_inv_z,
-    };
+    return v_num / v_z4;
 }
 
 fn solveMultiRootChunk(
@@ -934,6 +931,7 @@ fn solveMultiRootChunk(
     nodes_coords: rasterfrontend.Vec3Slices(F),
     unique: u16,
     refined: bool,
+    plan: ?patchcertificate.RefinementPlan,
     depth_bounds: ?[]const patchcertificate.DepthBounds,
     chunk: *SubpxSimdChunk,
     subpx_scratch: *ScratchBuffs,
@@ -1002,28 +1000,15 @@ fn solveMultiRootChunk(
         &v_dNv,
     );
 
-    const facing_res = projectedJacDetPhysicalSIMD(
-        N,
-        nodes_coords,
-        &v_weights,
-        &v_dNu,
-        &v_dNv,
-    );
-
-    const v_facing_tol: VecSF = @splat(-tol.culling.projected_jacobian_abs);
-    const v_facing_mask: VecSB = facing_res.v_facing < v_facing_tol;
-    const v_depth_mask: VecSB = facing_res.v_inv_z > @as(VecSF, @splat(0.0));
-
-    const v_active_mask = v_conv_mask & v_facing_mask & v_depth_mask;
-    if (!@reduce(.Or, v_active_mask)) {
-        chunk.count = 0;
-        return;
+    var sum_z: VecSF = @splat(0);
+    inline for (0..N) |nn| {
+        sum_z += v_weights[nn] * @as(VecSF, @splat(nodes_coords.z[nn]));
     }
-
-    const active_mask_arr: [S]bool = v_active_mask;
+    const active_mask_arr: [S]bool = v_conv_mask &
+        (sum_z > @as(VecSF, @splat(0))) & (sum_z < @as(VecSF, @splat(std.math.inf(F))));
     const xi_arr: [S]F = result.v_xi_out;
     const eta_arr: [S]F = result.v_eta_out;
-    const inv_z_arr: [S]F = facing_res.v_inv_z;
+    const inv_z_arr: [S]F = @as(VecSF, @splat(1)) / sum_z;
 
     for (0..chunk.count) |ll| {
         if (!active_mask_arr[ll]) continue;
@@ -1044,7 +1029,7 @@ fn solveMultiRootChunk(
             eta,
         );
 
-        if (state.norm_resid_mag > tol.newton.norm_resid) continue;
+        if (!(state.norm_resid_mag <= tol.newton.norm_resid)) continue;
 
         const scratch_idx = chunk.scratch_y_u[ll] * subpx_dom.tile_size +
             chunk.scratch_x_u[ll];
@@ -1055,6 +1040,7 @@ fn solveMultiRootChunk(
                 N,
                 if (refined) remaining.* else remaining.* & 0xff,
                 refined,
+                plan,
                 unique,
                 depth_bounds,
                 .{ chunk.px_f[ll] - subpx_dom.x_off, chunk.py_f[ll] - subpx_dom.y_off },
@@ -1503,7 +1489,14 @@ inline fn shadeNewtonWinnersSIMD(
                 scratch_idx,
             );
             const v_depth_tol: VecSF = @splat(tol.geometry.depth_buff_inv_z_cmp);
-            const v_depth_mask = winners.active & (v_inv_z + v_depth_tol >= v_old_inv_z);
+            var visible = winners.active;
+            if (comptime multiroot) {
+                if (ctx_rast.config.advanced.solver.multiroot.multiroot_backface == .invisible) {
+                    const facing = projectedJacDetPhysicalSIMD(N, nodes_coords, &v_weights, &v_dNu, &v_dNv);
+                    visible &= facing < @as(VecSF, @splat(0));
+                }
+            }
+            const v_depth_mask = visible & (v_inv_z + v_depth_tol >= v_old_inv_z);
 
             if (!@reduce(.Or, v_depth_mask)) continue;
 

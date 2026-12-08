@@ -79,17 +79,6 @@ fn validateNewtonHit(
     {
         return null;
     }
-    const facing = frontend.projectedJacDetPhysical(
-        N,
-        nodes,
-        result.xi_out,
-        result.eta_out,
-    );
-    if (!std.math.isFinite(facing) or
-        facing >= -buildconfig.config.tol.culling.projected_jacobian_abs)
-    {
-        return null;
-    }
     const GK = if (N == 6)
         gk.Tri6Kernel()
     else if (N == 4)
@@ -249,7 +238,6 @@ fn analyticUnitRoots(coeffs: [4]F) struct { values: [3]F, len: usize } {
 fn analyticFoldDepth(
     comptime N: usize,
     params: AnalyticFold2D,
-    nodes: frontend.Vec3Slices(F),
     px: F,
     py: F,
 ) F {
@@ -278,12 +266,7 @@ fn analyticFoldDepth(
         const z = 1 + z_slope * u;
         const v = w * z;
         if (z <= 0 or !isInParent(N, u, v)) continue;
-        const facing = frontend.projectedJacDetPhysical(N, nodes, u, v);
-        if (std.math.isFinite(facing) and facing <
-            -buildconfig.config.tol.culling.projected_jacobian_abs)
-        {
-            best = @max(best, 1 / z);
-        }
+        best = @max(best, 1 / z);
     }
     return best;
 }
@@ -469,7 +452,6 @@ fn oracleRealRoots(
 fn oracleFeDepth(
     comptime N: usize,
     surface: OracleSurface,
-    nodes: frontend.Vec3Slices(F),
     px: F,
     py: F,
 ) F {
@@ -537,12 +519,7 @@ fn oracleFeDepth(
                 z += oraclePolyEval(surface[2][vv], 2, u) * v_power;
             }
             if (z <= 0) continue;
-            const facing = frontend.projectedJacDetPhysical(N, nodes, u, v);
-            if (std.math.isFinite(facing) and facing <
-                -buildconfig.config.tol.culling.projected_jacobian_abs)
-            {
-                best = @max(best, 1 / z);
-            }
+            best = @max(best, 1 / z);
         }
     }
     return best;
@@ -730,12 +707,6 @@ fn checkFoldedMatrix(
                     frontend.classifyHighOrdFacing(N, coords).?,
                 );
                 const candidate = HullMultiRoot.buildPointsFromClip(N, camera, coords);
-                var mutable_coords = coords;
-                const nodes = frontend.Vec3Slices(F){
-                    .x = &mutable_coords.x,
-                    .y = &mutable_coords.y,
-                    .z = &mutable_coords.z,
-                };
                 const params = AnalyticFold2D{
                     .ridge = ridge,
                     .c = c,
@@ -747,7 +718,7 @@ fn checkFoldedMatrix(
                     for (0..10) |xx| {
                         const px: F = @as(F, @floatFromInt(xx)) * 10.0 + 5.0;
                         if (!candidate.contains(px, py)) continue;
-                        const oracle_z = analyticFoldDepth(N, params, nodes, px, py);
+                        const oracle_z = analyticFoldDepth(N, params, px, py);
                         if (oracle_z <= 0) continue;
                         const depth = solveMultirootPoint(N, camera, coords, px, py);
                         stats.record(oracle_z, depth);
@@ -782,18 +753,12 @@ fn checkQuadraticSaddle(
             }
             const candidate = HullMultiRoot.buildPointsFromClip(N, camera, coords);
             const surface = oracleSurface(N, coords);
-            var mutable_coords = coords;
-            const nodes = frontend.Vec3Slices(F){
-                .x = &mutable_coords.x,
-                .y = &mutable_coords.y,
-                .z = &mutable_coords.z,
-            };
             for (0..10) |yy| {
                 const py: F = @as(F, @floatFromInt(yy)) * 10.0 + 5.0;
                 for (0..10) |xx| {
                     const px: F = @as(F, @floatFromInt(xx)) * 10.0 + 5.0;
                     if (!candidate.contains(px, py)) continue;
-                    const oracle_z = oracleFeDepth(N, surface, nodes, px, py);
+                    const oracle_z = oracleFeDepth(N, surface, px, py);
                     if (oracle_z <= 0) continue;
                     const depth = solveMultirootPoint(N, camera, coords, px, py);
                     stats.record(oracle_z, depth);
@@ -859,12 +824,6 @@ fn checkOutwardCurvedMatrix(
                     coords,
                 );
                 const surface = oracleSurface(N, coords);
-                var mutable_coords = coords;
-                const nodes = frontend.Vec3Slices(F){
-                    .x = &mutable_coords.x,
-                    .y = &mutable_coords.y,
-                    .z = &mutable_coords.z,
-                };
                 for (0..7) |ui| {
                     for (0..7) |vi| {
                         const u_frac = (@as(F, @floatFromInt(ui)) + 0.5) / 7.0;
@@ -890,7 +849,7 @@ fn checkOutwardCurvedMatrix(
                         const py = image_scale * pos[1] / (center_z + pos[2]) + 50;
                         if (px < 0 or px >= 100 or py < 0 or py >= 100) continue;
                         if (!candidate.contains(px, py)) continue;
-                        const oracle_z = oracleFeDepth(N, surface, nodes, px, py);
+                        const oracle_z = oracleFeDepth(N, surface, px, py);
                         if (oracle_z <= 0) continue;
                         const depth = solveMultirootPoint(N, camera, coords, px, py);
                         stats.record(oracle_z, depth);
@@ -946,28 +905,7 @@ fn checkThreeRootMatrix(
                         coords,
                     );
                     if (!candidate.contains(px, py)) continue;
-                    var mutable_coords = coords;
-                    const nodes = frontend.Vec3Slices(F){
-                        .x = &mutable_coords.x,
-                        .y = &mutable_coords.y,
-                        .z = &mutable_coords.z,
-                    };
-                    var oracle_best: ?F = null;
-                    for ([_]F{ -spread / 0.2, 0, spread / 0.2 }) |root| {
-                        const facing = frontend.projectedJacDetPhysical(
-                            8,
-                            nodes,
-                            root,
-                            root,
-                        );
-                        if (facing <
-                            -buildconfig.config.tol.culling.projected_jacobian_abs)
-                        {
-                            const inv_z = 1 / (1 + 0.2 * root);
-                            oracle_best = @max(oracle_best orelse 0, inv_z);
-                        }
-                    }
-                    const oracle_z = oracle_best orelse continue;
+                    const oracle_z = 1 / (1 - spread);
                     const depth = solveMultirootPoint(8, camera, coords, px, py);
                     stats.record(oracle_z, depth);
                 }

@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const bernsteinsplit = @import("bernsteinsplit.zig");
 const bernstein = @import("bernstein.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
@@ -311,6 +312,8 @@ pub fn uniqueChildMask(leaves: anytype) u16 {
     return mask;
 }
 
+const ChildProjection = struct { points: Points, certificate: patchcertificate.Certificate };
+
 const BezierPatchRegion = struct {
     origin: [2]F,
     axis_u: [2]F,
@@ -415,7 +418,7 @@ fn projectChildPoints(
     depth_bounds: ?*patchcertificate.DepthBounds,
     seed_mode: rasterconfig.MultirootSeedOrder,
     seed_child: ?*seedorder.Child,
-) struct { points: Points, certificate: patchcertificate.Certificate } {
+) ChildProjection {
     @setFloatMode(.strict);
     const parents = comptime geometrykernels.parentNodeCoords(N);
 
@@ -484,10 +487,10 @@ fn projectChildPoints(
         }
     }
     if (depth_bounds) |bounds| {
-        bounds.* = if (certificate == .back) .{} else patchcertificate.boundDepth(N, controls, scale);
+        bounds.* = patchcertificate.boundDepth(N, controls, scale);
     }
     return .{
-        .points = if (certificate == .back) .{} else buildPointsFromControls(
+        .points = buildPointsFromControls(
             bernstein.controlCount(N),
             camera,
             .{ .x = controls.x, .y = controls.y, .z = controls.z },
@@ -533,7 +536,13 @@ fn prepareBezierLeafPreCalc(
     seed_child: ?*seedorder.Child,
 ) BezierLeafPreCalc {
     const child = projectChildPoints(N, camera, coords, region, mode, depth_bounds, seed_mode, seed_child);
-    if (child.certificate == .back) return .{ .poly = .{ .certificate = .back } };
+    return materialisePreCalc(prepare_edges, child);
+}
+
+fn materialisePreCalc(
+    comptime prepare_edges: PrepareEdgesFn,
+    child: ChildProjection,
+) BezierLeafPreCalc {
     const projected = child.points;
     var tol_edge: [9]F = undefined;
     calcEdgeTol(
@@ -567,7 +576,12 @@ fn prepareBezierLeafOnTheFly(
     seed_child: ?*seedorder.Child,
 ) BezierLeafOnTheFly {
     const child = projectChildPoints(N, camera, coords, region, mode, depth_bounds, seed_mode, seed_child);
-    if (child.certificate == .back) return .{ .poly = .{ .certificate = .back } };
+    return materialiseOnTheFly(child);
+}
+
+fn materialiseOnTheFly(
+    child: ChildProjection,
+) BezierLeafOnTheFly {
     const projected = child.points;
     var leaf = BezierLeafOnTheFly{
         .poly = .{ .count = projected.count, .certificate = child.certificate },
@@ -583,6 +597,107 @@ fn prepareBezierLeafOnTheFly(
     leaf.bbox = calcChildBBox(&projected, leaf.poly.tol_edge[0..projected.count]);
 
     return leaf;
+}
+
+fn parentScale(comptime N: usize, coords: rasterfrontend.ElemCoords(N)) @Vector(3, f64) {
+    var scale: @Vector(3, f64) = @splat(0x1p-100);
+    for (0..N) |ii| {
+        scale = @max(scale, @abs(@as(@Vector(3, f64), .{ coords.x[ii], coords.y[ii], coords.z[ii] })));
+    }
+    return scale;
+}
+
+pub fn planRefinement(
+    comptime N: usize,
+    coords: rasterfrontend.ElemCoords(N),
+    mode: MultirootPatchCertificate,
+) patchcertificate.RefinementPlan {
+    const parent = elemfacing.buildControls(N, coords.x, coords.y, coords.z);
+    const coarse = bernsteinsplit.split(N, parent);
+    const scale = parentScale(N, coords);
+    var plan: patchcertificate.RefinementPlan = .{};
+    for (coarse, 0..) |control, ii| {
+        const bit = @as(u4, 1) << @as(u2, @intCast(ii));
+        switch (patchcertificate.classify(N, mode, control, scale)) {
+            .injective => plan.keep |= bit,
+            .unknown => plan.refine |= bit,
+        }
+    }
+    return plan;
+}
+
+fn materialiseControls(
+    comptime N: usize,
+    comptime Leaf: type,
+    comptime prepare_edges: PrepareEdgesFn,
+    camera: *const cameraprojops.CameraPrepared,
+    controls: elemfacing.Controls(bernstein.controlCount(N)),
+    scale: @Vector(3, f64),
+    certificate: patchcertificate.Certificate,
+    depth_bounds: ?*patchcertificate.DepthBounds,
+) Leaf {
+    if (depth_bounds) |bounds| {
+        bounds.* = patchcertificate.boundDepth(N, controls, scale);
+    }
+    const child: ChildProjection = .{
+        .points = buildPointsFromControls(
+            bernstein.controlCount(N),
+            camera,
+            .{ .x = controls.x, .y = controls.y, .z = controls.z },
+        ),
+        .certificate = certificate,
+    };
+    return if (Leaf == BezierLeafPreCalc) materialisePreCalc(prepare_edges, child) else materialiseOnTheFly(child);
+}
+
+pub fn prepareRefinedLeaves(
+    comptime N: usize,
+    comptime Leaf: type,
+    comptime prepare_edges: PrepareEdgesFn,
+    camera: *const cameraprojops.CameraPrepared,
+    coords: rasterfrontend.ElemCoords(N),
+    mode: MultirootPatchCertificate,
+    plan: ?patchcertificate.RefinementPlan,
+    depth_bounds: ?[]patchcertificate.DepthBounds,
+    output: []Leaf,
+) void {
+    const parent = elemfacing.buildControls(N, coords.x, coords.y, coords.z);
+    const coarse = bernsteinsplit.split(N, parent);
+    const scale = parentScale(N, coords);
+    const selection = plan orelse patchcertificate.RefinementPlan{ .refine = 15 };
+    var index: usize = 0;
+    for (coarse, 0..) |control, ii| {
+        const bit = @as(u4, 1) << @as(u2, @intCast(ii));
+        if (selection.keep & bit != 0) {
+            output[index] = materialiseControls(
+                N,
+                Leaf,
+                prepare_edges,
+                camera,
+                control,
+                scale,
+                .injective,
+                if (depth_bounds) |bounds| &bounds[index] else null,
+            );
+            index += 1;
+        }
+        if (selection.refine & bit == 0) continue;
+        for (bernsteinsplit.split(N, control)) |fine| {
+            const certificate = patchcertificate.classify(N, mode, fine, scale);
+            output[index] = materialiseControls(
+                N,
+                Leaf,
+                prepare_edges,
+                camera,
+                fine,
+                scale,
+                certificate,
+                if (depth_bounds) |bounds| &bounds[index] else null,
+            );
+            index += 1;
+        }
+    }
+    std.debug.assert(index == output.len);
 }
 
 pub fn prepareBezierLeavesPreCalc(
@@ -788,6 +903,7 @@ test "refined seed centres resolve the corresponding child bits" {
                 N,
                 bit,
                 true,
+                null,
                 bit,
                 null,
                 .{ 0, 0 },
@@ -801,11 +917,68 @@ test "refined seed centres resolve the corresponding child bits" {
         9,
         0x8000,
         true,
+        null,
         0x8000,
         null,
         .{ 0, 0 },
         0.5,
         0.75,
+        0,
+    ));
+}
+
+test "shared Bernstein subdivision matches direct child restriction" {
+    if (comptime F != f64) return error.SkipZigTest;
+    inline for (.{ 4, 6, 8, 9 }) |N| {
+        var coords: rasterfrontend.ElemCoords(N) = undefined;
+        for (0..N) |ii| {
+            const t: F = @floatFromInt(ii + 1);
+            coords.x[ii] = t * t - 23;
+            coords.y[ii] = 29 - 0.25 * t * t * t;
+            coords.z[ii] = 2 + 0.125 * t;
+        }
+        const parent = elemfacing.buildControls(N, coords.x, coords.y, coords.z);
+        const coarse = bernsteinsplit.split(N, parent);
+        for (0..16) |ii| {
+            const control = bernsteinsplit.split(N, coarse[ii / 4])[ii % 4];
+            const region = refinedChildRegion(N, ii);
+            var direct: rasterfrontend.ElemCoords(N) = undefined;
+            for (geometrykernels.parentNodeCoords(N), 0..) |node, jj| {
+                const uv = mapPointToParentRegion(region, node);
+                var weights: [N]F = undefined;
+                var du: [N]F = undefined;
+                var dv: [N]F = undefined;
+                shapefun.shapeFunc(N, uv[0], uv[1], &weights, &du, &dv);
+                direct.x[jj] = 0;
+                direct.y[jj] = 0;
+                direct.z[jj] = 0;
+                for (weights, 0..) |w, kk| {
+                    direct.x[jj] += w * coords.x[kk];
+                    direct.y[jj] += w * coords.y[kk];
+                    direct.z[jj] += w * coords.z[kk];
+                }
+            }
+            const expected = elemfacing.buildControls(N, direct.x, direct.y, direct.z);
+            try std.testing.expectEqualDeep(expected, control);
+        }
+    }
+}
+
+test "adaptive child ownership addresses packed coarse and refined bits" {
+    const plan: patchcertificate.RefinementPlan = .{ .keep = 1, .refine = 8 };
+    try std.testing.expectEqual(5, plan.leafCount());
+    try std.testing.expectEqual(0, patchcertificate.resolve(6, 1, true, plan, 1, null, .{ 0, 0 }, 0.2, 0.2, 0));
+    const fine_centre = refinedSeeds(6)[14];
+    try std.testing.expectEqual(0, patchcertificate.resolve(
+        6,
+        8,
+        true,
+        plan,
+        8,
+        null,
+        .{ 0, 0 },
+        fine_centre[0],
+        fine_centre[1],
         0,
     ));
 }
