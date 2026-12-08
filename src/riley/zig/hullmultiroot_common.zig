@@ -372,19 +372,24 @@ pub const SeedBank = struct {
 };
 
 pub fn selectSeeds(comptime N: usize, tuning: rasterconfig.SolverTuningMultiroot) SeedBank {
-    if (N == 4) return comptime buildSeedBank(N, .s0, 0.95);
+    const default_contraction = buildconfig.config.multiroot_seed_contraction;
+    if (N == 4) return comptime buildSeedBank(N, .s0, default_contraction);
 
     const bank = tuning.seed_bank orelse switch (tuning.mode) {
         .fast => rasterconfig.MultirootSeedBank.s2,
-        .robust => rasterconfig.MultirootSeedBank.s7,
+        .robust => rasterconfig.MultirootSeedBank.dual_corners,
     };
     const default_banks = comptime blk: {
         const banks = std.enums.values(rasterconfig.MultirootSeedBank);
         var result: [banks.len]SeedBank = undefined;
-        for (banks, 0..) |placement, ii| result[ii] = buildSeedBank(N, placement, 0.95);
+        for (banks, 0..) |placement, ii| result[ii] = buildSeedBank(N, placement, default_contraction);
         break :blk result;
     };
-    if (tuning.seed_contraction == 0.95) return default_banks[@backingInt(bank)];
+    if (bank == .dual_corners or bank == .dual_corners_reversed or
+        tuning.seed_contraction == default_contraction)
+    {
+        return default_banks[@backingInt(bank)];
+    }
     return buildSeedBank(N, bank, tuning.seed_contraction);
 }
 
@@ -394,6 +399,21 @@ fn buildSeedBank(comptime N: usize, bank: rasterconfig.MultirootSeedBank, alpha:
     const corners = if (N == 6) 3 else 4;
     const parents = geometrykernels.parentNodeCoords(N);
     var result: SeedBank = .{};
+    if (bank == .dual_corners or bank == .dual_corners_reversed) {
+        const inner, const outer = buildconfig.config.multiroot_dual_corner_contractions;
+        const contractions = if (bank == .dual_corners) [2]F{ inner, outer } else [2]F{ outer, inner };
+        for (contractions) |contraction| {
+            for (parents[0..corners]) |node| {
+                result.points[result.count] = .{
+                    centroid[0] + contraction * (node[0] - centroid[0]),
+                    centroid[1] + contraction * (node[1] - centroid[1]),
+                };
+                result.count += 1;
+            }
+        }
+        return result;
+    }
+
     if (bank == .s0 or bank == .s4 or bank == .s5 or bank == .s6 or
         (N == 6 and (bank == .s1 or bank == .s7 or bank == .s8)))
     {
@@ -685,8 +705,8 @@ test "quad control net matches the tensor transform" {
 
 test "experimental seed bank sizes and Tri6 centroid deduplication" {
     const banks = std.enums.values(rasterconfig.MultirootSeedBank);
-    const triangle_counts = [_]usize{ 4, 4, 3, 6, 4, 7, 1, 7, 7 };
-    const quad_counts = [_]usize{ 5, 4, 4, 8, 5, 9, 1, 8, 8 };
+    const triangle_counts = [_]usize{ 4, 4, 3, 6, 4, 7, 1, 7, 7, 6, 6 };
+    const quad_counts = [_]usize{ 5, 4, 4, 8, 5, 9, 1, 8, 8, 8, 8 };
     for (banks, triangle_counts, quad_counts) |bank, triangle_count, quad_count| {
         try std.testing.expectEqual(triangle_count, selectSeeds(6, .{ .seed_bank = bank }).count);
         try std.testing.expectEqual(quad_count, selectSeeds(8, .{ .seed_bank = bank }).count);
@@ -694,7 +714,19 @@ test "experimental seed bank sizes and Tri6 centroid deduplication" {
     }
     try std.testing.expectEqualDeep(selectSeeds(6, .{ .seed_bank = .s0 }), selectSeeds(6, .{ .seed_bank = .s1 }));
     try std.testing.expectEqualDeep(selectSeeds(8, .{ .seed_bank = .s2 }), selectSeeds(8, .{}));
-    try std.testing.expectEqualDeep(selectSeeds(8, .{ .seed_bank = .s7 }), selectSeeds(8, .{ .mode = .robust }));
-    try std.testing.expectEqual([2]F{ -0.95, -0.95 }, selectSeeds(8, .{}).points[0]);
+    try std.testing.expectEqualDeep(selectSeeds(8, .{ .seed_bank = .dual_corners }), selectSeeds(8, .{ .mode = .robust }));
+    const alpha = buildconfig.config.multiroot_seed_contraction;
+    try std.testing.expectEqual([2]F{ -alpha, -alpha }, selectSeeds(8, .{}).points[0]);
     try std.testing.expectEqual([2]F{ -0.99, -0.99 }, selectSeeds(8, .{ .seed_contraction = 0.99 }).points[0]);
+    inline for (.{ 6, 8, 9 }) |N| {
+        const inner_alpha, const outer_alpha = buildconfig.config.multiroot_dual_corner_contractions;
+        const inner = selectSeeds(N, .{ .seed_bank = .s2, .seed_contraction = inner_alpha });
+        const outer = selectSeeds(N, .{ .seed_bank = .s2, .seed_contraction = outer_alpha });
+        const dual = selectSeeds(N, .{ .seed_bank = .dual_corners });
+        const reversed = selectSeeds(N, .{ .seed_bank = .dual_corners_reversed });
+        try std.testing.expectEqualSlices([2]F, outer.points[0..outer.count], reversed.points[0..outer.count]);
+        try std.testing.expectEqualSlices([2]F, inner.points[0..inner.count], reversed.points[outer.count..reversed.count]);
+        try std.testing.expectEqualSlices([2]F, inner.points[0..inner.count], dual.points[0..inner.count]);
+        try std.testing.expectEqualSlices([2]F, outer.points[0..outer.count], dual.points[inner.count..dual.count]);
+    }
 }

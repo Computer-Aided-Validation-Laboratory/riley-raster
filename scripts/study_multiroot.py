@@ -51,7 +51,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--elements-per-type", type=int, default=24)
     parser.add_argument("--width", type=int, default=512)
     parser.add_argument("--height", type=int, default=512)
-    parser.add_argument("--sub-sample", type=int, default=1)
+    parser.add_argument("--sub-sample", type=int, default=4)
     parser.add_argument(
         "--typical",
         action="store_true",

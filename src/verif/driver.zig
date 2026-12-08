@@ -84,7 +84,7 @@ const Request = struct {
     robust: bool = false,
     patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein_solzhu,
     seed_bank: ?rasterconfig.MultirootSeedBank = null,
-    seed_contraction: F = 0.95,
+    seed_contraction: F = (rasterconfig.SolverTuningMultiroot{}).seed_contraction,
     hull: rasterconfig.SingleRootHullConfig = .{},
 };
 

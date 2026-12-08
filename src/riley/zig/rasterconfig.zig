@@ -101,13 +101,13 @@ pub const SolverTuningMultiroot = struct {
     hull_mode: MultirootHullMode = .four_children,
     patch_certificate: MultirootPatchCertificate = .bernstein_solzhu,
     seed_bank: ?MultirootSeedBank = null,
-    seed_contraction: F = 0.95,
+    seed_contraction: F = buildconfig.config.multiroot_seed_contraction,
     edge_fun_mode: EdgeFunMode = .pre_calc,
 };
 
 pub const MultirootHullMode = enum { four_children, parent_only };
 
-pub const MultirootSeedBank = enum { s0, s1, s2, s3, s4, s5, s6, s7, s8 };
+pub const MultirootSeedBank = enum { s0, s1, s2, s3, s4, s5, s6, s7, s8, dual_corners, dual_corners_reversed };
 
 pub const MultirootPatchCertificate = enum {
     bernstein,
