@@ -483,15 +483,6 @@ test "folded projection speckles shade the nearest geometric root" {
                 return error.NoResult;
             try std.testing.expectApproxEqAbs(nearest, reversed_image.slice[(side / 2) * side + side / 2], tol);
         }
-        config.advanced.solver.multiroot.hull_mode = .parent_only;
-        for ([_]@TypeOf(config.advanced.solver.multiroot.edge_fun_mode){ .pre_calc, .on_the_fly }) |edge_mode| {
-            config.advanced.solver.multiroot.edge_fun_mode = edge_mode;
-            const parent_image = (try render.raster(alloc, std.testing.io, &.{cam_input}, &.{reversed}, config, null)) orelse
-                return error.NoResult;
-            try std.testing.expectApproxEqAbs(nearest, parent_image.slice[(side / 2) * side + side / 2], tol);
-        }
-        config.advanced.solver.multiroot.hull_mode = .four_children;
-        config.advanced.solver.multiroot.edge_fun_mode = .pre_calc;
     }
 }
 

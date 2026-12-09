@@ -98,88 +98,21 @@ pub const SolverTuningOneRoot = struct {
 
 /// Edge-function and search-recovery policies for the potentially multi-root path.
 pub const SolverTuningMultiroot = struct {
-    hull_mode: MultirootHullMode = .four_children,
     patch_certificate: MultirootPatchCertificate = .bernstein_solzhu,
-    seed_order: MultirootSeedOrder = .fixed,
-    seed_bank: ?MultirootSeedBank = null,
-    seed_contraction: F = buildconfig.config.multiroot_seed_contraction,
     edge_fun_mode: EdgeFunMode = .pre_calc,
-    progress: MultirootProgress = .mode_default,
-
-    pub fn progressRule(self: SolverTuningMultiroot, mode: SolverMode) ?NewtonProgress {
-        if (!MultirootProgress.supported) return null;
-        return switch (self.progress) {
-            .mode_default => if (mode == .multiroot_robust) .{} else null,
-            .off => null,
-            .custom => |rule| rule,
-        };
-    }
 };
 
-pub const MultirootProgress = union(enum) {
-    mode_default,
-    off,
-    custom: NewtonProgress,
-
-    pub const supported = buildconfig.F == f64 and buildconfig.default_simd == .on and
-        buildconfig.config.newton_solver_mode == .fast;
-
-    pub fn validate(self: MultirootProgress) !void {
-        switch (self) {
-            .mode_default, .off => {},
-            .custom => |rule| {
-                if (!supported) return error.UnsupportedMultirootProgress;
-                if (rule.checkpoint_window == 0 or
-                    rule.checkpoint_window > rule.guaranteed_iters or
-                    rule.guaranteed_iters >= buildconfig.config.multiroot_newton_iter_max or
-                    !(rule.min_improvement > 0 and rule.min_improvement < 1))
-                {
-                    return error.InvalidMultirootProgress;
-                }
-            },
-        }
-    }
-};
+pub fn multirootProgressRule(mode: SolverMode) ?NewtonProgress {
+    if (buildconfig.F != f64 or buildconfig.default_simd != .on or
+        buildconfig.config.newton_solver_mode != .fast) return null;
+    return if (mode == .multiroot_robust) .{} else null;
+}
 
 pub const NewtonProgress = struct {
     guaranteed_iters: u8 = 16,
     checkpoint_window: u8 = 8,
     min_improvement: F = 0.25,
 };
-
-pub const MultirootHullMode = enum {
-    four_children,
-    parent_only,
-    fixed_flat,
-    fixed_hierarchy,
-    adaptive_flat,
-    adaptive_hierarchy,
-
-    pub fn refined(self: MultirootHullMode) bool {
-        return self != .four_children and self != .parent_only;
-    }
-
-    pub fn hierarchical(self: MultirootHullMode) bool {
-        return self == .fixed_hierarchy or self == .adaptive_hierarchy;
-    }
-
-    pub fn adaptive(self: MultirootHullMode) bool {
-        return self == .adaptive_flat or self == .adaptive_hierarchy;
-    }
-};
-
-pub const MultirootSeedOrder = enum {
-    fixed,
-    candidate_first,
-    depth_first,
-    candidate_depth_first,
-
-    pub fn usesCandidateMask(self: MultirootSeedOrder) bool {
-        return self == .candidate_first or self == .candidate_depth_first;
-    }
-};
-
-pub const MultirootSeedBank = enum { s0, s1, s2, s3, s4, s5, s6, s7, s8, dual_corners, dual_corners_reversed };
 
 pub const MultirootPatchCertificate = enum {
     bernstein,
@@ -267,32 +200,3 @@ pub const NewtonSeedReuse = enum {
     off,
     last_conv,
 };
-
-test "multiroot progress defaults, overrides and validation" {
-    const testing = @import("std").testing;
-    try testing.expect((SolverTuningMultiroot{}).progressRule(.multiroot_fast) == null);
-    const robust: SolverTuningMultiroot = .{};
-    const disabled: SolverTuningMultiroot = .{ .progress = .off };
-    try testing.expect(disabled.progressRule(.multiroot_robust) == null);
-
-    const custom: MultirootProgress = .{ .custom = .{ .checkpoint_window = 4 } };
-    if (!MultirootProgress.supported) {
-        try testing.expect(robust.progressRule(.multiroot_robust) == null);
-        try testing.expectError(error.UnsupportedMultirootProgress, custom.validate());
-        return;
-    }
-
-    try testing.expectEqual(NewtonProgress{}, robust.progressRule(.multiroot_robust).?);
-    try custom.validate();
-    const tuned: SolverTuningMultiroot = .{ .progress = custom };
-    try testing.expectEqual(custom.custom, tuned.progressRule(.multiroot_robust).?);
-    for ([_]NewtonProgress{
-        .{ .checkpoint_window = 0 },
-        .{ .checkpoint_window = 17 },
-        .{ .guaranteed_iters = buildconfig.config.multiroot_newton_iter_max },
-        .{ .min_improvement = 1 },
-    }) |invalid| {
-        const progress: MultirootProgress = .{ .custom = invalid };
-        try testing.expectError(error.InvalidMultirootProgress, progress.validate());
-    }
-}

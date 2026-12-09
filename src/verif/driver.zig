@@ -84,10 +84,6 @@ const Request = struct {
     threads: u16 = 1,
     solver_mode: rasterconfig.SolverMode = .multiroot_robust,
     patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein_solzhu,
-    hull_mode: rasterconfig.MultirootHullMode = .four_children,
-    seed_order: rasterconfig.MultirootSeedOrder = .fixed,
-    seed_bank: ?rasterconfig.MultirootSeedBank = null,
-    seed_contraction: F = (rasterconfig.SolverTuningMultiroot{}).seed_contraction,
     hull: rasterconfig.SingleRootHullConfig = .{},
 };
 
@@ -199,10 +195,6 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
             .oneroot = .{ .hull = request.hull },
             .multiroot = .{
                 .patch_certificate = request.patch_certificate,
-                .seed_bank = request.seed_bank,
-                .seed_order = request.seed_order,
-                .hull_mode = request.hull_mode,
-                .seed_contraction = request.seed_contraction,
             },
         } },
     }, null)).?;
@@ -255,8 +247,8 @@ fn auditHullMasks(
     var adaptive: [16]hull.BezierLeafPreCalc = undefined;
     var fixed_coarse: [4]hull.BezierLeafPreCalc = undefined;
     var adaptive_coarse: [4]hull.BezierLeafPreCalc = undefined;
-    const fixed_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .{ .hull_mode = .fixed_hierarchy }, &fixed, &fixed_coarse);
-    const adaptive_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .{ .hull_mode = .adaptive_hierarchy }, &adaptive, &adaptive_coarse);
+    const fixed_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .fixed, &fixed, &fixed_coarse);
+    const adaptive_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .adaptive, &adaptive, &adaptive_coarse);
     const certificate = @import("../riley/zig/patchcertificate.zig");
     try writeRow(5, writer, .{
         1,

@@ -66,9 +66,6 @@ pub fn initSubpxScratch(
     subpx_tile_size: usize,
     _: bool,
     _: bool,
-    _: bool,
-    _: bool,
-    _: bool,
 ) !SubpxScratchBuffs {
     const subpx_tile_total: usize = subpx_tile_size * subpx_tile_size;
     const subpx_inv_z_scratch = try arena_alloc.alloc(F, subpx_tile_total);
@@ -761,54 +758,6 @@ fn rasterNewtonMultiImpl(
     shader_buf: *const ShaderKern.LocalBuff,
     subpx_scratch: *ScratchBuffs,
 ) !u64 {
-    const configured_hull = ctx_rast.config.advanced.solver.multiroot.hull_mode;
-    const selected_hull = if (GeomKern.nodes_num == 4 and configured_hull.refined())
-        rasterconfig.MultirootHullMode.four_children
-    else
-        configured_hull;
-    return switch (selected_hull) {
-        .fixed_flat, .fixed_hierarchy, .adaptive_flat, .adaptive_hierarchy => rasterNewtonMultiKernel(.fixed_flat, ScratchBuffs, GeomKern, ShaderKern, ShaderData, report_mode, ctx_rast, ctx_report, tile, overlap, hull_multiroot, subpx_dom, rast_bounds, nodes_coords, shader, shader_buf, subpx_scratch),
-        inline else => |mode| rasterNewtonMultiKernel(
-            mode,
-            ScratchBuffs,
-            GeomKern,
-            ShaderKern,
-            ShaderData,
-            report_mode,
-            ctx_rast,
-            ctx_report,
-            tile,
-            overlap,
-            hull_multiroot,
-            subpx_dom,
-            rast_bounds,
-            nodes_coords,
-            shader,
-            shader_buf,
-            subpx_scratch,
-        ),
-    };
-}
-
-fn rasterNewtonMultiKernel(
-    comptime hull_mode: rasterconfig.MultirootHullMode,
-    comptime ScratchBuffs: type,
-    comptime GeomKern: type,
-    comptime ShaderKern: type,
-    comptime ShaderData: type,
-    comptime report_mode: rasterconfig.ReportMode,
-    ctx_rast: rasterfrontend.RasterContext,
-    ctx_report: report.ReportContext(report_mode),
-    tile: elemtilebinning.ActiveTile,
-    overlap: elemtilebinning.OverlapBBox,
-    hull_multiroot: *const meshtypes.MultiRootHulls,
-    subpx_dom: rasterengine_common.SubpxDom,
-    rast_bounds: rasterengine_common.RasterBounds,
-    nodes_coords: rasterfrontend.Vec3Slices(F),
-    shader: *const ShaderData,
-    shader_buf: *const ShaderKern.LocalBuff,
-    subpx_scratch: *ScratchBuffs,
-) !u64 {
     const N = GeomKern.nodes_num;
     const slot = hull_multiroot.slot_by_visible_elem.get(overlap.elem_idx);
     if (slot == std.math.maxInt(u32)) return error.MissingMultiRootData;
@@ -821,35 +770,20 @@ fn rasterNewtonMultiKernel(
     var nodes_inv_z: [N]F = undefined;
     inline for (0..N) |nn| nodes_inv_z[nn] = 1.0 / nodes_coords.z[nn];
     var shaded_px: u64 = 0;
-    const leaf_count: usize = if (comptime hull_mode.refined()) 16 else 4;
-    const leaf_offset: usize = @as(usize, slot) * leaf_count;
-    const leaves_pre_calc = if (hull_mode != .parent_only and edge_fun_mode == .pre_calc)
-        hull_multiroot.leaves_pre_calc[leaf_offset..][0..leaf_count]
+    const leaf_offset: usize = @as(usize, slot) * 4;
+    const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
+        hull_multiroot.leaves_pre_calc[leaf_offset..][0..4]
     else
         &.{};
-    const leaves_on_the_fly = if (hull_mode != .parent_only and edge_fun_mode == .on_the_fly)
-        hull_multiroot.leaves_on_the_fly[leaf_offset..][0..leaf_count]
+    const leaves_on_the_fly = if (edge_fun_mode == .on_the_fly)
+        hull_multiroot.leaves_on_the_fly[leaf_offset..][0..4]
     else
         &.{};
-    const Mask = if (comptime hull_mode.refined()) u16 else u8;
-    const partition: @import("hullmultiroot_common.zig").RefinedPartition = if (comptime hull_mode.refined()) hull_multiroot.refined_partitions[slot] else .{};
-    const injective_children: Mask = if (comptime hull_mode.refined()) partition.injective else if (hull_mode == .parent_only) 0 else if (edge_fun_mode == .pre_calc)
+    const injective_children = if (edge_fun_mode == .pre_calc)
         patchcertificate.injectiveChildMask(leaves_pre_calc)
     else
         patchcertificate.injectiveChildMask(leaves_on_the_fly);
-    const hull_common = @import("hullmultiroot_common.zig");
-    const coarse_start = @as(usize, slot) * 4;
-    const coarse_pre_calc = if ((comptime hull_mode.refined()) and hull_multiroot.coarse_pre_calc.len != 0)
-        hull_multiroot.coarse_pre_calc[coarse_start..][0..4]
-    else
-        &.{};
-    const coarse_on_the_fly = if ((comptime hull_mode.refined()) and hull_multiroot.coarse_on_the_fly.len != 0)
-        hull_multiroot.coarse_on_the_fly[coarse_start..][0..4]
-    else
-        &.{};
-    const tuning = ctx_rast.config.advanced.solver.multiroot;
-    const seed_bank = @import("hullmultiroot_common.zig").selectSeeds(N, ctx_rast.config.advanced.solver.mode, tuning);
-    const seeds = seed_bank.points[0..seed_bank.count];
+    const seeds = @import("hullmultiroot_common.zig").selectSeeds(N, ctx_rast.config.advanced.solver.mode);
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row_offset = scratch_y * subpx_dom.tile_size;
@@ -868,50 +802,20 @@ fn rasterNewtonMultiKernel(
                 scratch_y,
             );
 
-            var child_mask: Mask = if (hull_mode == .parent_only)
-                undefined
-            else if (comptime hull_mode.refined())
-                (if (edge_fun_mode == .pre_calc)
-                    hull_common.refinedMaskScalar(hull_common.BezierLeafPreCalc, leaves_pre_calc, coarse_pre_calc, partition, ideal_x, ideal_y)
-                else
-                    hull_common.refinedMaskScalar(hull_common.BezierLeafOnTheFly, leaves_on_the_fly, coarse_on_the_fly, partition, ideal_x, ideal_y))
-            else if (edge_fun_mode == .pre_calc)
+            var child_mask = if (edge_fun_mode == .pre_calc)
                 hullmultiroot.HullMultiRoot.childMaskPreCalcScalar(leaves_pre_calc, ideal_x, ideal_y)
             else
                 hullmultiroot.HullMultiRoot.childMaskOnTheFlyScalar(leaves_on_the_fly, ideal_x, ideal_y);
 
             ctx_report.recordTessChecks(1);
-            const admitted = if (hull_mode == .parent_only)
-                (if (edge_fun_mode == .pre_calc)
-                    hullmultiroot.HullMultiRoot.containsPreCalcScalar(&hull_multiroot.parent_pre_calc[slot], ideal_x, ideal_y)
-                else
-                    hullmultiroot.HullMultiRoot.containsOnTheFlyScalar(&hull_multiroot.parent_on_the_fly[slot], ideal_x, ideal_y))
-            else
-                child_mask != 0;
-            if (!admitted) {
-                continue;
-            }
+            if (child_mask == 0) continue;
             ctx_report.recordTessPasses(1);
 
             var best_inv_z: F = -std.math.inf(F);
             var best_weights: ?[N]F = null;
             var best_xi: F = 0;
             var best_eta: F = 0;
-            const order = if (hull_mode == .four_children and hull_multiroot.seed_orders.len != 0)
-                &hull_multiroot.seed_orders[slot][if (tuning.seed_order.usesCandidateMask()) child_mask else 0]
-            else
-                null;
-            const refined_order = if ((comptime hull_mode.refined()) and hull_multiroot.refined_seed_orders.len != 0)
-                hull_multiroot.refined_seed_orders[slot].order(child_mask)
-            else
-                null;
-            for (seeds, 0..) |fixed_seed, seed_idx| {
-                const seed = if (order) |priority|
-                    seeds[priority[seed_idx]]
-                else if (refined_order) |packed_order|
-                    seeds[hull_common.seedAt(packed_order, seed_idx)]
-                else
-                    fixed_seed;
+            for (seeds) |seed| {
                 if (solveMultiRootSeedScal(
                     GeomKern,
                     report_mode,
@@ -929,11 +833,7 @@ fn rasterNewtonMultiKernel(
                         best_xi = hit.xi;
                         best_eta = hit.eta;
                     }
-                    if ((comptime hull_mode.refined()) and injective_children != 0) {
-                        child_mask = hull_common.resolveRefined(N, child_mask, partition, hit.xi, hit.eta, hit.norm_resid);
-                        if (child_mask == 0) break;
-                    }
-                    if (hull_mode == .four_children and injective_children != 0) {
+                    if (injective_children != 0) {
                         child_mask = patchcertificate.resolve(N, child_mask, injective_children, hit.xi, hit.eta, hit.norm_resid);
                         if (child_mask == 0) break;
                     }

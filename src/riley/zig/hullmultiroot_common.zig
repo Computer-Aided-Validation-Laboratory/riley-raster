@@ -366,286 +366,29 @@ pub fn initialSeeds(comptime N: usize) [if (N == 6) 4 else 5][2]F {
     return seeds;
 }
 
-pub const SeedBank = struct {
-    points: [9][2]F = @splat(.{ 0, 0 }),
-    count: usize = 0,
-};
-
-pub fn selectSeeds(comptime N: usize, solver: rasterconfig.SolverMode, tuning: rasterconfig.SolverTuningMultiroot) SeedBank {
-    const default_contraction = buildconfig.config.multiroot_seed_contraction;
-    if (N == 4) return comptime buildSeedBank(N, .s0, default_contraction);
-
-    const bank = tuning.seed_bank orelse switch (solver) {
+pub fn selectSeeds(comptime N: usize, solver: rasterconfig.SolverMode) []const [2]F {
+    if (N == 4) return &comptime initialSeeds(N);
+    return switch (solver) {
         .singleroot => unreachable,
-        .multiroot_fast => rasterconfig.MultirootSeedBank.s2,
-        .multiroot_robust => rasterconfig.MultirootSeedBank.dual_corners,
+        .multiroot_fast => &comptime contractedCorners(N, buildconfig.config.multiroot_seed_contraction),
+        .multiroot_robust => seeds: {
+            const inner, const outer = buildconfig.config.multiroot_dual_corner_contractions;
+            const corners = comptime contractedCorners(N, inner) ++ contractedCorners(N, outer);
+            break :seeds &corners;
+        },
     };
-    const default_banks = comptime blk: {
-        const banks = std.enums.values(rasterconfig.MultirootSeedBank);
-        var result: [banks.len]SeedBank = undefined;
-        for (banks, 0..) |placement, ii| result[ii] = buildSeedBank(N, placement, default_contraction);
-        break :blk result;
-    };
-    if (bank == .dual_corners or bank == .dual_corners_reversed or
-        tuning.seed_contraction == default_contraction)
-    {
-        return default_banks[@backingInt(bank)];
-    }
-    return buildSeedBank(N, bank, tuning.seed_contraction);
 }
 
-fn buildSeedBank(comptime N: usize, bank: rasterconfig.MultirootSeedBank, alpha: F) SeedBank {
-    const baseline = initialSeeds(N);
-    const centroid = baseline[0];
-    const corners = if (N == 6) 3 else 4;
-    const parents = geometrykernels.parentNodeCoords(N);
-    var result: SeedBank = .{};
-    if (bank == .dual_corners or bank == .dual_corners_reversed) {
-        const inner, const outer = buildconfig.config.multiroot_dual_corner_contractions;
-        const contractions = if (bank == .dual_corners) [2]F{ inner, outer } else [2]F{ outer, inner };
-        for (contractions) |contraction| {
-            for (parents[0..corners]) |node| {
-                result.points[result.count] = .{
-                    centroid[0] + contraction * (node[0] - centroid[0]),
-                    centroid[1] + contraction * (node[1] - centroid[1]),
-                };
-                result.count += 1;
-            }
-        }
-        return result;
-    }
-
-    if (bank == .s0 or bank == .s4 or bank == .s5 or bank == .s6 or
-        (N == 6 and (bank == .s1 or bank == .s7 or bank == .s8)))
-    {
-        result.points[0] = centroid;
-        result.count = 1;
-    }
-    if (bank == .s0 or bank == .s1 or bank == .s7 or bank == .s8) {
-        for (baseline[1..]) |point| {
-            result.points[result.count] = point;
-            result.count += 1;
-        }
-    }
-    const first_node: usize = if (bank == .s8) corners else 0;
-    const end_node: usize = switch (bank) {
-        .s2, .s4, .s7 => corners,
-        .s3, .s5, .s8 => 2 * corners,
-        else => 0,
-    };
-    for (parents[first_node..end_node]) |node| {
-        result.points[result.count] = .{
-            centroid[0] + alpha * (node[0] - centroid[0]),
-            centroid[1] + alpha * (node[1] - centroid[1]),
+fn contractedCorners(comptime N: usize, comptime contraction: F) [if (N == 6) 3 else 4][2]F {
+    const centroid = initialSeeds(N)[0];
+    var seeds: [if (N == 6) 3 else 4][2]F = undefined;
+    for (&seeds, geometrykernels.parentNodeCoords(N)[0..seeds.len]) |*seed, node| {
+        seed.* = .{
+            centroid[0] + contraction * (node[0] - centroid[0]),
+            centroid[1] + contraction * (node[1] - centroid[1]),
         };
-        result.count += 1;
     }
-    return result;
-}
-
-pub const SeedOrderTable = [16][9]u8;
-
-pub fn prepareSeedOrder(
-    comptime N: usize,
-    coords: rasterfrontend.ElemCoords(N),
-    solver: rasterconfig.SolverMode,
-    tuning: rasterconfig.SolverTuningMultiroot,
-) SeedOrderTable {
-    const bank = selectSeeds(N, solver, tuning);
-    var associations: [9]u8 = @splat(0);
-    var depths: [4]F = undefined;
-    for (0..4) |child| {
-        const region = fixedChildRegion(N, child);
-        depths[child] = if (tuning.seed_order != .candidate_first)
-            minRegionDepth(N, coords, region)
-        else
-            0;
-        for (bank.points[0..bank.count], associations[0..bank.count]) |seed, *mask| {
-            if (regionContains(N, region, seed))
-                mask.* |= @as(u8, 1) << @as(u3, @intCast(child));
-        }
-    }
-
-    // Quad4 has a different seed bank and keeps its existing order.
-    const valid_bounds = N != 4 and for (depths) |depth| {
-        if (!std.math.isFinite(depth) or depth < 0) break false;
-    } else true;
-    var table: SeedOrderTable = @splat(@splat(0));
-    const uses_mask = tuning.seed_order.usesCandidateMask();
-    const dual = tuning.seed_bank == .dual_corners or tuning.seed_bank == .dual_corners_reversed or
-        (tuning.seed_bank == null and solver == .multiroot_robust);
-    const phase_size = if (N != 4 and dual) bank.count / 2 else bank.count;
-    for (table[0..if (uses_mask) 16 else 1], 0..) |*row, mask| {
-        var priorities: [9]F = undefined;
-        var tiers: [9]bool = undefined;
-        for (0..bank.count) |seed| {
-            row[seed] = @intCast(seed);
-            const relevant = associations[seed] & @as(u8, @intCast(mask));
-            tiers[seed] = uses_mask and relevant != 0;
-            const selected = if (tuning.seed_order == .candidate_depth_first and relevant != 0)
-                relevant
-            else
-                associations[seed];
-            var min_depth: F = std.math.inf(F);
-            for (depths, 0..) |depth, child| {
-                if (selected & (@as(u8, 1) << @as(u3, @intCast(child))) != 0)
-                    min_depth = @min(min_depth, depth);
-            }
-            priorities[seed] = min_depth;
-        }
-        if (!valid_bounds) continue;
-        for (1..bank.count) |ii| {
-            const seed = row[ii];
-            const phase_start = if (ii < phase_size) 0 else phase_size;
-            var jj = ii;
-            while (jj > phase_start) : (jj -= 1) {
-                const prev = row[jj - 1];
-                const first = if (tiers[seed] != tiers[prev])
-                    tiers[seed]
-                else
-                    priorities[seed] < priorities[prev];
-                if (!first) break;
-                row[jj] = prev;
-            }
-            row[jj] = seed;
-        }
-    }
-    return table;
-}
-
-fn minRegionDepth(
-    comptime N: usize,
-    coords: rasterfrontend.ElemCoords(N),
-    region: BezierPatchRegion,
-) F {
-    const parents = comptime geometrykernels.parentNodeCoords(N);
-    var z: [N]F = undefined;
-    for (parents, &z) |parent, *out| {
-        const uv = mapPointToParentRegion(region, parent);
-        var weights: [N]F = undefined;
-        var du: [N]F = undefined;
-        var dv: [N]F = undefined;
-        shapefun.shapeFunc(N, uv[0], uv[1], &weights, &du, &dv);
-        out.* = 0;
-        for (weights, coords.z) |weight, depth| out.* += weight * depth;
-    }
-    const controls = bernstein.controlAxis(F, N, z);
-    return @reduce(.Min, @as(@Vector(bernstein.controlCount(N), F), controls));
-}
-
-fn regionContains(comptime N: usize, region: BezierPatchRegion, seed: [2]F) bool {
-    const u = region.axis_u;
-    const v = region.axis_v;
-    const det = u[0] * v[1] - u[1] * v[0];
-    const margin = 16 * std.math.floatEps(F);
-    const x = seed[0] - region.origin[0];
-    const y = seed[1] - region.origin[1];
-    const xi = (x * v[1] - y * v[0]) / det;
-    const eta = (u[0] * y - u[1] * x) / det;
-    return if (N == 6) @min(xi, eta, 1 - xi - eta) >= -margin else @max(@abs(xi), @abs(eta)) <= 1 + margin;
-}
-
-pub const PackedSeedOrder = u64;
-
-pub fn seedAt(order: PackedSeedOrder, position: usize) usize {
-    return @as(u4, @truncate(order >> @as(u6, @intCast(4 * position))));
-}
-
-pub const RefinedSeedOrder = struct {
-    masks: [9]u16 = @splat(0),
-    ranks: [16]u8 = @splat(16),
-    count: u8,
-    phase_size: u8,
-    mode: rasterconfig.MultirootSeedOrder,
-
-    pub fn order(self: *const RefinedSeedOrder, candidates: u16) PackedSeedOrder {
-        const candidate_first = self.mode.usesCandidateMask();
-        var packed_order: PackedSeedOrder = 0;
-        var output: usize = 0;
-        var phase_start: usize = 0;
-        while (phase_start < self.count) : (phase_start += self.phase_size) {
-            const end = @min(phase_start + self.phase_size, self.count);
-            var priorities: [9]u8 = undefined;
-            var untried: u16 = 0;
-            for (phase_start..end) |seed| {
-                const mask = self.masks[seed];
-                const candidate_mask = mask & candidates;
-                const relevant = if (self.mode == .candidate_depth_first and candidate_mask != 0)
-                    candidate_mask
-                else
-                    mask;
-                const rank = if (self.mode == .candidate_first) 0 else self.minimumRank(relevant);
-                priorities[seed] = rank + @as(u8, if (candidate_first and candidate_mask == 0) 32 else 0);
-                untried |= @as(u16, 1) << @as(u4, @intCast(seed));
-            }
-            while (untried != 0) {
-                var pending = untried;
-                var best: u4 = @intCast(@ctz(pending));
-                pending &= pending - 1;
-                while (pending != 0) : (pending &= pending - 1) {
-                    const candidate: u4 = @intCast(@ctz(pending));
-                    if (priorities[candidate] < priorities[best]) best = candidate;
-                }
-                untried &= ~(@as(u16, 1) << best);
-                packed_order |= @as(u64, best) << @as(u6, @intCast(4 * output));
-                output += 1;
-            }
-        }
-        return packed_order;
-    }
-
-    fn minimumRank(self: *const RefinedSeedOrder, leaf_mask: u16) u8 {
-        var mask = leaf_mask;
-        var rank: u8 = 16;
-        while (mask != 0) : (mask &= mask - 1) rank = @min(rank, self.ranks[@ctz(mask)]);
-        return rank;
-    }
-};
-
-pub fn prepareRefinedSeedOrder(
-    comptime N: usize,
-    coords: rasterfrontend.ElemCoords(N),
-    solver: rasterconfig.SolverMode,
-    tuning: rasterconfig.SolverTuningMultiroot,
-    partition: RefinedPartition,
-) RefinedSeedOrder {
-    const bank = selectSeeds(N, solver, tuning);
-    const dual = tuning.seed_bank == .dual_corners or tuning.seed_bank == .dual_corners_reversed or
-        (tuning.seed_bank == null and solver == .multiroot_robust);
-    var result: RefinedSeedOrder = .{
-        .count = @intCast(bank.count),
-        .phase_size = @intCast(if (N != 4 and dual) bank.count / 2 else bank.count),
-        .mode = tuning.seed_order,
-    };
-    var depths: [16]F = @splat(std.math.inf(F));
-    var valid_depths = true;
-    for (0..4) |group| {
-        const coarse = fixedChildRegion(N, group);
-        const split = partition.split & (@as(u8, 1) << @as(u3, @intCast(group))) != 0;
-        for (0..if (split) @as(usize, 4) else 1) |child| {
-            const id = group * 4 + child;
-            const region = if (split) refineRegion(coarse, fixedChildRegion(N, child)) else coarse;
-            if (tuning.seed_order != .candidate_first) {
-                depths[id] = minRegionDepth(N, coords, region);
-                valid_depths = valid_depths and std.math.isFinite(depths[id]) and depths[id] >= 0;
-            }
-            for (bank.points[0..bank.count], result.masks[0..bank.count]) |seed, *mask| {
-                if (regionContains(N, region, seed))
-                    mask.* |= @as(u16, 1) << @as(u4, @intCast(id));
-            }
-        }
-    }
-    if (!valid_depths) {
-        result.mode = .fixed;
-        return result;
-    }
-    for (depths, 0..) |depth, id| {
-        if (!std.math.isFinite(depth)) continue;
-        var rank: u8 = 0;
-        for (depths) |other| rank += @intFromBool(other < depth);
-        result.ranks[id] = rank;
-    }
-    return result;
+    return seeds;
 }
 
 fn prepareChild(
@@ -707,20 +450,6 @@ fn certificateParentScale(
         scale = @max(scale, @abs(@as(@Vector(3, f64), .{ coords.x[ii], coords.y[ii], coords.z[ii] })));
     }
     return scale;
-}
-
-pub fn prepareParentPreCalc(projected: Points, comptime prepare_edges: PrepareEdgesFn) HullPolyPreCalc {
-    var poly = HullPolyPreCalc{ .count = projected.count };
-    prepare_edges(projected.x[0..projected.count], projected.y[0..projected.count], poly.edges[0..projected.count]);
-    return poly;
-}
-
-pub fn prepareParentOnTheFly(projected: Points) HullPolyOnTheFly {
-    var poly = HullPolyOnTheFly{ .count = projected.count };
-    @memcpy(poly.x[0..projected.count], projected.x[0..projected.count]);
-    @memcpy(poly.y[0..projected.count], projected.y[0..projected.count]);
-    calcEdgeTol(poly.x[0..projected.count], poly.y[0..projected.count], poly.tol_edge[0..projected.count]);
-    return poly;
 }
 
 fn calcChildBBox(
@@ -841,25 +570,23 @@ pub fn prepareRefinedPartition(
     comptime prepare_edges: PrepareEdgesFn,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
-    tuning: rasterconfig.SolverTuningMultiroot,
-    leaves: []Leaf,
-    ancestors: []Leaf,
+    refinement: enum { fixed, adaptive },
+    leaves: *[16]Leaf,
+    ancestors: *[4]Leaf,
 ) RefinedPartition {
-    const parent_scale = certificateParentScale(N, coords, tuning.patch_certificate);
+    const parent_scale = certificateParentScale(N, coords, .bernstein_solzhu);
     var result: RefinedPartition = .{};
     for (0..4) |coarse_id| {
         const coarse = fixedChildRegion(N, coarse_id);
         const first = coarse_id * 4;
-        if (tuning.hull_mode.adaptive() or tuning.hull_mode.hierarchical()) {
-            const coarse_scale = if (tuning.hull_mode.adaptive()) parent_scale else null;
-            const ancestor = prepareLeaf(N, Leaf, prepare_edges, camera, coords, coarse, coarse_scale);
-            if (tuning.hull_mode.adaptive() and ancestor.injective) {
-                leaves[first] = ancestor;
-                result.injective |= @as(u16, 1) << @as(u4, @intCast(first));
-                continue;
-            }
-            if (tuning.hull_mode.hierarchical()) ancestors[coarse_id] = ancestor;
+        const coarse_scale = if (refinement == .adaptive) parent_scale else null;
+        const ancestor = prepareLeaf(N, Leaf, prepare_edges, camera, coords, coarse, coarse_scale);
+        if (refinement == .adaptive and ancestor.injective) {
+            leaves[first] = ancestor;
+            result.injective |= @as(u16, 1) << @as(u4, @intCast(first));
+            continue;
         }
+        ancestors[coarse_id] = ancestor;
         result.split |= @as(u8, 1) << @as(u3, @intCast(coarse_id));
         for (0..4) |fine_id| {
             const region = refineRegion(coarse, fixedChildRegion(N, fine_id));
@@ -870,37 +597,6 @@ pub fn prepareRefinedPartition(
         }
     }
     return result;
-}
-
-pub fn resolveRefined(
-    comptime N: usize,
-    remaining: u16,
-    partition: RefinedPartition,
-    xi: F,
-    eta: F,
-    residual: F,
-) u16 {
-    if (remaining & partition.injective == 0) return remaining;
-    // Reuse the original ownership and residual guards at each level.
-    const group = @ctz(@as(u8, 15) ^ patchcertificate.resolve(N, 15, 15, xi, eta, residual));
-    if (group >= 4) return remaining;
-    const start: u4 = @intCast(group * 4);
-    const local: u8 = @truncate((remaining >> start) & 15);
-    const injective: u8 = @truncate((partition.injective >> start) & 15);
-    if (local & injective == 0) return remaining;
-    if (partition.split & (@as(u8, 1) << @as(u3, @intCast(group))) == 0)
-        return remaining & ~(@as(u16, 1) << start);
-
-    const region = fixedChildRegion(N, group);
-    const x = xi - region.origin[0];
-    const y = eta - region.origin[1];
-    const u = region.axis_u;
-    const v = region.axis_v;
-    const det = u[0] * v[1] - u[1] * v[0];
-    const leaf_xi = (x * v[1] - y * v[0]) / det;
-    const leaf_eta = (u[0] * y - u[1] * x) / det;
-    const kept = patchcertificate.resolve(N, local, injective, leaf_xi, leaf_eta, residual);
-    return remaining & ~(@as(u16, local ^ kept) << start);
 }
 
 pub fn refinedMaskScalar(
@@ -1045,33 +741,5 @@ test "quad control net matches the tensor transform" {
                 try std.testing.expectApproxEqAbs(expected, got[grid[vv][uu]], 1e-5);
             };
         }
-    }
-}
-
-test "experimental seed bank sizes and Tri6 centroid deduplication" {
-    const banks = std.enums.values(rasterconfig.MultirootSeedBank);
-    const triangle_counts = [_]usize{ 4, 4, 3, 6, 4, 7, 1, 7, 7, 6, 6 };
-    const quad_counts = [_]usize{ 5, 4, 4, 8, 5, 9, 1, 8, 8, 8, 8 };
-    for (banks, triangle_counts, quad_counts) |bank, triangle_count, quad_count| {
-        try std.testing.expectEqual(triangle_count, selectSeeds(6, .multiroot_fast, .{ .seed_bank = bank }).count);
-        try std.testing.expectEqual(quad_count, selectSeeds(8, .multiroot_fast, .{ .seed_bank = bank }).count);
-        try std.testing.expectEqual(quad_count, selectSeeds(9, .multiroot_fast, .{ .seed_bank = bank }).count);
-    }
-    try std.testing.expectEqualDeep(selectSeeds(6, .multiroot_fast, .{ .seed_bank = .s0 }), selectSeeds(6, .multiroot_fast, .{ .seed_bank = .s1 }));
-    try std.testing.expectEqualDeep(selectSeeds(8, .multiroot_fast, .{ .seed_bank = .s2 }), selectSeeds(8, .multiroot_fast, .{}));
-    try std.testing.expectEqualDeep(selectSeeds(8, .multiroot_fast, .{ .seed_bank = .dual_corners }), selectSeeds(8, .multiroot_robust, .{}));
-    const alpha = buildconfig.config.multiroot_seed_contraction;
-    try std.testing.expectEqual([2]F{ -alpha, -alpha }, selectSeeds(8, .multiroot_fast, .{}).points[0]);
-    try std.testing.expectEqual([2]F{ -0.99, -0.99 }, selectSeeds(8, .multiroot_fast, .{ .seed_contraction = 0.99 }).points[0]);
-    inline for (.{ 6, 8, 9 }) |N| {
-        const inner_alpha, const outer_alpha = buildconfig.config.multiroot_dual_corner_contractions;
-        const inner = selectSeeds(N, .multiroot_fast, .{ .seed_bank = .s2, .seed_contraction = inner_alpha });
-        const outer = selectSeeds(N, .multiroot_fast, .{ .seed_bank = .s2, .seed_contraction = outer_alpha });
-        const dual = selectSeeds(N, .multiroot_fast, .{ .seed_bank = .dual_corners });
-        const reversed = selectSeeds(N, .multiroot_fast, .{ .seed_bank = .dual_corners_reversed });
-        try std.testing.expectEqualSlices([2]F, outer.points[0..outer.count], reversed.points[0..outer.count]);
-        try std.testing.expectEqualSlices([2]F, inner.points[0..inner.count], reversed.points[outer.count..reversed.count]);
-        try std.testing.expectEqualSlices([2]F, inner.points[0..inner.count], dual.points[0..inner.count]);
-        try std.testing.expectEqualSlices([2]F, outer.points[0..outer.count], dual.points[inner.count..dual.count]);
     }
 }

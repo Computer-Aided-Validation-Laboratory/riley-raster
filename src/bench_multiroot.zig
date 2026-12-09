@@ -45,11 +45,7 @@ const BenchArgs = struct {
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.SolverMode = .multiroot_robust,
-    hull_mode: rastcfg.MultirootHullMode = .four_children,
     patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein_solzhu,
-    seed_order: rastcfg.MultirootSeedOrder = .fixed,
-    seed_bank: ?rastcfg.MultirootSeedBank = null,
-    seed_contraction: F = (rastcfg.SolverTuningMultiroot{}).seed_contraction,
     save_image: bool = false,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
     multi_root_edge_mode: rastcfg.EdgeFunMode = (rastcfg.SolverTuningMultiroot{}).edge_fun_mode,
@@ -101,20 +97,9 @@ fn parseArgs(args: anytype) !BenchArgs {
                 return error.InvalidShader;
         } else if (std.mem.eql(u8, key, "--flat-scale")) {
             result.flat_scale = try std.fmt.parseFloat(F, value);
-        } else if (std.mem.eql(u8, key, "--hull-mode")) {
-            result.hull_mode = std.meta.stringToEnum(rastcfg.MultirootHullMode, value) orelse
-                return error.InvalidHullMode;
         } else if (std.mem.eql(u8, key, "--patch-certificate")) {
             result.patch_certificate = std.meta.stringToEnum(rastcfg.MultirootPatchCertificate, value) orelse
                 return error.InvalidPatchCertificate;
-        } else if (std.mem.eql(u8, key, "--seed-order")) {
-            result.seed_order = std.meta.stringToEnum(rastcfg.MultirootSeedOrder, value) orelse
-                return error.InvalidSeedOrder;
-        } else if (std.mem.eql(u8, key, "--seed-bank")) {
-            result.seed_bank = std.meta.stringToEnum(rastcfg.MultirootSeedBank, value) orelse
-                return error.InvalidSeedBank;
-        } else if (std.mem.eql(u8, key, "--seed-contraction")) {
-            result.seed_contraction = try std.fmt.parseFloat(F, value);
         } else if (std.mem.eql(u8, key, "--save-image")) {
             result.save_image = try parseBool(value);
         } else if (std.mem.eql(u8, key, "--mode")) {
@@ -483,11 +468,7 @@ pub fn main(init: std.process.Init) !void {
                 .mode = args.mode,
                 .oneroot = .{ .edge_fun_mode = args.one_root_edge_mode },
                 .multiroot = .{
-                    .hull_mode = args.hull_mode,
                     .patch_certificate = args.patch_certificate,
-                    .seed_bank = args.seed_bank,
-                    .seed_order = args.seed_order,
-                    .seed_contraction = args.seed_contraction,
                     .edge_fun_mode = args.multi_root_edge_mode,
                 },
             },
@@ -563,13 +544,13 @@ pub fn main(init: std.process.Init) !void {
                 mpixels / seconds,
                 @tagName(if (sphere) sphere_element else args.element_mix),
                 @tagName(args.patch_certificate),
-                @tagName(args.hull_mode),
+                "four_children",
                 log.tess_checks,
                 log.tess_passes,
             },
         );
         try writer.print(",{s},{d:.6},{d},{d},{d},{d}", .{
-            @tagName(args.seed_order),
+            "fixed",
             times.tile_overlap / 1e6,
             log.multiroot_admitted,
             log.multiroot_attempts,
