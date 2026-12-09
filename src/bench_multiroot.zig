@@ -52,7 +52,7 @@ const BenchArgs = struct {
     seed_contraction: F = (rastcfg.SolverTuningMultiroot{}).seed_contraction,
     save_image: bool = false,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
-    multi_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
+    multi_root_edge_mode: rastcfg.EdgeFunMode = (rastcfg.SolverTuningMultiroot{}).edge_fun_mode,
     buffer_mode: rastcfg.BufferMode = .tile_local,
 };
 
