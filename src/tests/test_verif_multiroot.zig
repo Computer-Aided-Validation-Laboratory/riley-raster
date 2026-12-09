@@ -13,103 +13,32 @@ const cam = @import("../riley/zig/cameraprojops.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
 const HullMultiRoot = @import("../riley/zig/hullmultiroot.zig").HullMultiRoot;
 const newton = @import("../riley/zig/newton.zig");
-const rasterconfig = @import("../riley/zig/rasterconfig.zig");
 const frontend = @import("../riley/zig/rasterfrontend.zig");
 const rotation = @import("../riley/zig/rotation.zig");
 const shapefun = @import("../riley/zig/shapefun.zig");
 
-pub const CaseStats = struct {
+const CaseStats = struct {
     oracle_rays: usize = 0,
-    fast_hits: usize = 0,
-    fast_nearest: usize = 0,
-    robust_hits: usize = 0,
-    robust_nearest: usize = 0,
+    hits: usize = 0,
+    nearest: usize = 0,
 
-    pub fn record(
-        self: *CaseStats,
-        exact_depth: ?F,
-        fast_depth: ?F,
-        robust_depth: ?F,
-    ) void {
-        if (exact_depth) |oracle_z| {
-            if (oracle_z > 0) {
-                self.oracle_rays += 1;
-                if (fast_depth) |fd| {
-                    if (fd > 0) {
-                        self.fast_hits += 1;
-                        if (@abs(fd - oracle_z) <= 1e-6 * @max(1.0, oracle_z)) {
-                            self.fast_nearest += 1;
-                        }
-                    }
-                }
-                if (robust_depth) |rd| {
-                    if (rd > 0) {
-                        self.robust_hits += 1;
-                        if (@abs(rd - oracle_z) <= 1e-6 * @max(1.0, oracle_z)) {
-                            self.robust_nearest += 1;
-                        }
-                    }
-                }
-            }
+    fn record(self: *CaseStats, oracle_z: F, depth: ?F) void {
+        if (oracle_z <= 0) return;
+        self.oracle_rays += 1;
+        const hit_z = depth orelse return;
+        self.hits += 1;
+        if (@abs(hit_z - oracle_z) <= 1e-6 * @max(1.0, oracle_z)) {
+            self.nearest += 1;
         }
     }
 
-    pub fn verify(
-        self: *const CaseStats,
-        label: []const u8,
-        min_fast_hits: usize,
-        min_robust_hits: usize,
-    ) !void {
+    fn verify(self: *const CaseStats, label: []const u8, min_nearest: usize) !void {
         std.debug.print(
-            "[{s}] oracle_rays={d}\n" ++
-                "  fast:   hits={d} (expected>={d}) nearest={d}\n" ++
-                "  robust: hits={d} (expected>={d}) nearest={d}\n",
-            .{
-                label,
-                self.oracle_rays,
-                self.fast_hits,
-                min_fast_hits,
-                self.fast_nearest,
-                self.robust_hits,
-                min_robust_hits,
-                self.robust_nearest,
-            },
+            "[{s}] oracle_rays={d} hits={d} nearest={d} (expected>={d})\n",
+            .{ label, self.oracle_rays, self.hits, self.nearest, min_nearest },
         );
-        if (self.oracle_rays == 0) {
-            std.debug.print(
-                "ERROR: [{s}] no oracle rays found\n",
-                .{label},
-            );
-            return error.NoOracleRays;
-        }
-        if (self.fast_hits < min_fast_hits) {
-            std.debug.print(
-                "ERROR: [{s}] fast solver hit regression: got {d}, expected >= {d}\n",
-                .{ label, self.fast_hits, min_fast_hits },
-            );
-            return error.FastSolverHitRegression;
-        }
-        if (self.robust_hits < min_robust_hits) {
-            std.debug.print(
-                "ERROR: [{s}] robust solver hit regression: got {d}, expected >= {d}\n",
-                .{ label, self.robust_hits, min_robust_hits },
-            );
-            return error.RobustSolverHitRegression;
-        }
-        if (self.robust_hits < self.fast_hits) {
-            std.debug.print(
-                "ERROR: [{s}] robust hits ({d}) < fast hits ({d})\n",
-                .{ label, self.robust_hits, self.fast_hits },
-            );
-            return error.RobustHitsLessThanFast;
-        }
-        if (self.robust_nearest < self.fast_nearest) {
-            std.debug.print(
-                "ERROR: [{s}] robust nearest ({d}) < fast nearest ({d})\n",
-                .{ label, self.robust_nearest, self.fast_nearest },
-            );
-            return error.RobustNearestLessThanFast;
-        }
+        if (self.oracle_rays == 0) return error.NoOracleRays;
+        if (self.nearest < min_nearest) return error.NearestRootRegression;
     }
 };
 
@@ -150,17 +79,6 @@ fn validateNewtonHit(
     {
         return null;
     }
-    const facing = frontend.projectedJacDetPhysical(
-        N,
-        nodes,
-        result.xi_out,
-        result.eta_out,
-    );
-    if (!std.math.isFinite(facing) or
-        facing >= -buildconfig.config.tol.culling.projected_jacobian_abs)
-    {
-        return null;
-    }
     const GK = if (N == 6)
         gk.Tri6Kernel()
     else if (N == 4)
@@ -172,92 +90,8 @@ fn validateNewtonHit(
     return inv_z;
 }
 
-const SeedZ = struct {
-    z: F,
-    index: u8,
-};
-
-fn getFallbackSeeds(
-    comptime N: usize,
-    nodes: frontend.Vec3Slices(F),
-    coords: frontend.ElemCoords(N),
-    fallback_uvs: *[3][2]F,
-) usize {
-    const count = gk.multiRootSeedCount(N);
-    var seeds: [32]SeedZ = undefined;
-    var available: usize = 0;
-    for (0..count) |seed_idx| {
-        const uv = gk.multiRootSeedCoords(N, @intCast(seed_idx));
-        var weights: [N]F = undefined;
-        var du: [N]F = undefined;
-        var dv: [N]F = undefined;
-        shapefun.shapeFunc(N, uv[0], uv[1], &weights, &du, &dv);
-        var seed_z: F = 0;
-        for (0..N) |nn| seed_z += weights[nn] * coords.z[nn];
-        if (std.math.isFinite(seed_z) and seed_z > 0) {
-            seeds[available] = .{
-                .z = seed_z,
-                .index = @intCast(seed_idx),
-            };
-            available += 1;
-        }
-    }
-    for (1..available) |ii| {
-        const seed = seeds[ii];
-        var jj = ii;
-        while (jj > 0 and (seeds[jj - 1].z > seed.z or
-            (seeds[jj - 1].z == seed.z and
-                seeds[jj - 1].index > seed.index)))
-        {
-            seeds[jj] = seeds[jj - 1];
-            jj -= 1;
-        }
-        seeds[jj] = seed;
-    }
-    var tier: [32]SeedZ = undefined;
-    var tier_len: usize = 0;
-    for (seeds[0..available]) |seed| {
-        const uv = gk.multiRootSeedCoords(N, seed.index);
-        const facing = frontend.projectedJacDetPhysical(N, nodes, uv[0], uv[1]);
-        const front = std.math.isFinite(facing) and
-            facing < -buildconfig.config.tol.culling.projected_jacobian_abs;
-        if (front) {
-            tier[tier_len] = seed;
-            tier_len += 1;
-        }
-    }
-    var ordered: [32]SeedZ = undefined;
-    var length: usize = 0;
-    var used: [32]bool = @splat(false);
-    for (0..tier_len) |ii| {
-        const remaining = tier_len - ii;
-        const rank = switch (ii % 3) {
-            0 => @as(usize, 0),
-            1 => remaining / 2,
-            else => remaining - 1,
-        };
-        var seen: usize = 0;
-        for (0..tier_len) |jj| {
-            if (used[jj]) continue;
-            if (seen == rank) {
-                ordered[length] = tier[jj];
-                length += 1;
-                used[jj] = true;
-                break;
-            }
-            seen += 1;
-        }
-    }
-    const fallback_count = @min(3, length);
-    for (0..fallback_count) |ii| {
-        fallback_uvs[ii] = gk.multiRootSeedCoords(N, ordered[ii].index);
-    }
-    return fallback_count;
-}
-
 fn solveMultirootPoint(
     comptime N: usize,
-    mode: rasterconfig.MultirootSolverMode,
     camera: *const cam.CameraPrepared,
     coords: frontend.ElemCoords(N),
     px: F,
@@ -267,7 +101,7 @@ fn solveMultirootPoint(
     if (!candidate.contains(px, py)) return null;
 
     var leaves: [4]HullMultiRoot.BezierLeafOnTheFly = undefined;
-    HullMultiRoot.prepareFourBezierLeavesOnTheFly(N, camera, coords, &leaves);
+    HullMultiRoot.prepareFourBezierLeavesOnTheFly(N, camera, coords, .bernstein, &leaves);
 
     var mutable_coords = coords;
     const nodes = frontend.Vec3Slices(F){
@@ -283,46 +117,22 @@ fn solveMultirootPoint(
         gk.Quad89Kernel(N);
 
     var best_inv_z: F = -std.math.inf(F);
-    var had_candidate_child = false;
+    if (HullMultiRoot.childMaskOnTheFlyScalar(&leaves, px, py) == 0) return null;
 
-    const child_mask = HullMultiRoot.childMaskOnTheFlyScalar(
-        &leaves,
-        px,
-        py,
-    );
-    for (&leaves, 0..) |*leaf, leaf_idx| {
-        if ((child_mask & (@as(u8, 1) << @as(u3, @intCast(leaf_idx)))) == 0) continue;
-        had_candidate_child = true;
+    const seeds = comptime HullMultiRoot.initialSeeds(N);
+    for (seeds) |seed| {
         const result = GK.solveWeightsNewton(
+            buildconfig.config.multiroot_newton_iter_max,
             nodes,
             px,
             py,
             50,
             50,
-            leaf.parameter_seed[0],
-            leaf.parameter_seed[1],
+            seed[0],
+            seed[1],
         );
         if (validateNewtonHit(N, nodes, px, py, result)) |inv_z| {
             best_inv_z = @max(best_inv_z, inv_z);
-        }
-    }
-
-    if (best_inv_z <= 0 and had_candidate_child and mode == .robust) {
-        var fallback_uvs: [3][2]F = undefined;
-        const fallback_count = getFallbackSeeds(N, nodes, coords, &fallback_uvs);
-        for (fallback_uvs[0..fallback_count]) |seed_uv| {
-            const result = GK.solveWeightsNewton(
-                nodes,
-                px,
-                py,
-                50,
-                50,
-                seed_uv[0],
-                seed_uv[1],
-            );
-            if (validateNewtonHit(N, nodes, px, py, result)) |inv_z| {
-                best_inv_z = @max(best_inv_z, inv_z);
-            }
         }
     }
 
@@ -428,7 +238,6 @@ fn analyticUnitRoots(coeffs: [4]F) struct { values: [3]F, len: usize } {
 fn analyticFoldDepth(
     comptime N: usize,
     params: AnalyticFold2D,
-    nodes: frontend.Vec3Slices(F),
     px: F,
     py: F,
 ) F {
@@ -457,12 +266,7 @@ fn analyticFoldDepth(
         const z = 1 + z_slope * u;
         const v = w * z;
         if (z <= 0 or !isInParent(N, u, v)) continue;
-        const facing = frontend.projectedJacDetPhysical(N, nodes, u, v);
-        if (std.math.isFinite(facing) and facing <
-            -buildconfig.config.tol.culling.projected_jacobian_abs)
-        {
-            best = @max(best, 1 / z);
-        }
+        best = @max(best, 1 / z);
     }
     return best;
 }
@@ -648,7 +452,6 @@ fn oracleRealRoots(
 fn oracleFeDepth(
     comptime N: usize,
     surface: OracleSurface,
-    nodes: frontend.Vec3Slices(F),
     px: F,
     py: F,
 ) F {
@@ -716,12 +519,7 @@ fn oracleFeDepth(
                 z += oraclePolyEval(surface[2][vv], 2, u) * v_power;
             }
             if (z <= 0) continue;
-            const facing = frontend.projectedJacDetPhysical(N, nodes, u, v);
-            if (std.math.isFinite(facing) and facing <
-                -buildconfig.config.tol.culling.projected_jacobian_abs)
-            {
-                best = @max(best, 1 / z);
-            }
+            best = @max(best, 1 / z);
         }
     }
     return best;
@@ -777,18 +575,15 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     const xi_nodes = [_]F{ -1, 1, 1, -1, 0, 1, 0, -1, 0 };
     const eta_nodes = [_]F{ -1, -1, 1, 1, -1, 0, 1, 0, 0 };
     var coords: frontend.ElemCoords(9) = undefined;
-    var projected: frontend.RasterCoords2D(9) = undefined;
     for (0..9) |nn| {
         const xi = xi_nodes[nn];
         coords.x[nn] = 100 * (xi - 0.8 * xi * xi);
         coords.y[nn] = -100 * eta_nodes[nn];
         coords.z[nn] = 1 + 0.2 * xi;
-        projected.x[nn] = coords.x[nn] / coords.z[nn] + 50;
-        projected.y[nn] = coords.y[nn] / coords.z[nn] + 50;
     }
     try std.testing.expectEqual(
         frontend.ElemRootClass.multi_root,
-        frontend.classifyHighOrdFacing(9, projected).?,
+        frontend.classifyHighOrdFacing(9, coords).?,
     );
 
     const target_x: F = 0.2;
@@ -802,6 +597,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     };
     const GK = gk.Quad89Kernel(9);
     const near = GK.solveWeightsNewton(
+        buildconfig.config.raster_newton_iter_max,
         nodes,
         50 + 100 * target_x,
         50,
@@ -811,6 +607,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
         0,
     );
     const far = GK.solveWeightsNewton(
+        buildconfig.config.raster_newton_iter_max,
         nodes,
         50 + 100 * target_x,
         50,
@@ -850,24 +647,24 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     inline for (.{ 4, 6, 8, 9 }) |N| {
         try checkFoldedMatrix(N, &camera, &folded_stats);
     }
-    try folded_stats.verify("folded", 1010, 1026);
+    try folded_stats.verify("folded", 1026);
 
     var saddle_stats = CaseStats{};
     inline for (.{ 8, 9 }) |N| {
         try checkQuadraticSaddle(N, &camera, &saddle_stats);
     }
-    try saddle_stats.verify("saddle", 108, 112);
+    try saddle_stats.verify("saddle", 112);
 
     var curved_stats = CaseStats{};
     inline for (.{ 6, 8, 9 }) |N| {
         try checkOutwardCurvedMatrix(N, false, &camera, &curved_stats);
         try checkOutwardCurvedMatrix(N, true, &camera, &curved_stats);
     }
-    try curved_stats.verify("curved", 12620, 13172);
+    try curved_stats.verify("curved", 13172);
 
     var threeroot_stats = CaseStats{};
     try checkThreeRootMatrix(&camera, &threeroot_stats);
-    try threeroot_stats.verify("threeroot", 36, 68);
+    try threeroot_stats.verify("threeroot", 68);
 }
 
 fn checkFoldedMatrix(
@@ -893,7 +690,6 @@ fn checkFoldedMatrix(
             const s = @sin(angle);
             for ([_]F{ -1, 1 }) |polarity| {
                 var coords: frontend.ElemCoords(N) = undefined;
-                var projected: frontend.RasterCoords2D(N) = undefined;
                 for (parents, 0..) |parent, nn| {
                     const u = parent[0];
                     const v = parent[1];
@@ -905,20 +701,12 @@ fn checkFoldedMatrix(
                     coords.x[nn] = c * x - s * y;
                     coords.y[nn] = s * x + c * y;
                     coords.z[nn] = 1 + (if (N == 4) @as(F, 0.1) else 0.2) * u;
-                    projected.x[nn] = coords.x[nn] / coords.z[nn] + 50;
-                    projected.y[nn] = coords.y[nn] / coords.z[nn] + 50;
                 }
                 try std.testing.expectEqual(
                     frontend.ElemRootClass.multi_root,
-                    frontend.classifyHighOrdFacing(N, projected).?,
+                    frontend.classifyHighOrdFacing(N, coords).?,
                 );
                 const candidate = HullMultiRoot.buildPointsFromClip(N, camera, coords);
-                var mutable_coords = coords;
-                const nodes = frontend.Vec3Slices(F){
-                    .x = &mutable_coords.x,
-                    .y = &mutable_coords.y,
-                    .z = &mutable_coords.z,
-                };
                 const params = AnalyticFold2D{
                     .ridge = ridge,
                     .c = c,
@@ -930,25 +718,10 @@ fn checkFoldedMatrix(
                     for (0..10) |xx| {
                         const px: F = @as(F, @floatFromInt(xx)) * 10.0 + 5.0;
                         if (!candidate.contains(px, py)) continue;
-                        const oracle_z = analyticFoldDepth(N, params, nodes, px, py);
+                        const oracle_z = analyticFoldDepth(N, params, px, py);
                         if (oracle_z <= 0) continue;
-                        const fast_z = solveMultirootPoint(
-                            N,
-                            .fast,
-                            camera,
-                            coords,
-                            px,
-                            py,
-                        );
-                        const robust_z = solveMultirootPoint(
-                            N,
-                            .robust,
-                            camera,
-                            coords,
-                            px,
-                            py,
-                        );
-                        stats.record(oracle_z, fast_z, robust_z);
+                        const depth = solveMultirootPoint(N, camera, coords, px, py);
+                        stats.record(oracle_z, depth);
                     }
                 }
             }
@@ -980,36 +753,15 @@ fn checkQuadraticSaddle(
             }
             const candidate = HullMultiRoot.buildPointsFromClip(N, camera, coords);
             const surface = oracleSurface(N, coords);
-            var mutable_coords = coords;
-            const nodes = frontend.Vec3Slices(F){
-                .x = &mutable_coords.x,
-                .y = &mutable_coords.y,
-                .z = &mutable_coords.z,
-            };
             for (0..10) |yy| {
                 const py: F = @as(F, @floatFromInt(yy)) * 10.0 + 5.0;
                 for (0..10) |xx| {
                     const px: F = @as(F, @floatFromInt(xx)) * 10.0 + 5.0;
                     if (!candidate.contains(px, py)) continue;
-                    const oracle_z = oracleFeDepth(N, surface, nodes, px, py);
+                    const oracle_z = oracleFeDepth(N, surface, px, py);
                     if (oracle_z <= 0) continue;
-                    const fast_z = solveMultirootPoint(
-                        N,
-                        .fast,
-                        camera,
-                        coords,
-                        px,
-                        py,
-                    );
-                    const robust_z = solveMultirootPoint(
-                        N,
-                        .robust,
-                        camera,
-                        coords,
-                        px,
-                        py,
-                    );
-                    stats.record(oracle_z, fast_z, robust_z);
+                    const depth = solveMultirootPoint(N, camera, coords, px, py);
+                    stats.record(oracle_z, depth);
                 }
             }
         }
@@ -1043,7 +795,6 @@ fn checkOutwardCurvedMatrix(
                 const ct = @cos(secondary);
                 const st = @sin(secondary);
                 var coords: frontend.ElemCoords(N) = undefined;
-                var projected: frontend.RasterCoords2D(N) = undefined;
                 for (parents, 0..) |parent, nn| {
                     const u = if (N == 6) parent[0] - 1.0 / 3.0 else parent[0];
                     const v = if (N == 6) parent[1] - 1.0 / 3.0 else parent[1];
@@ -1064,24 +815,15 @@ fn checkOutwardCurvedMatrix(
                     coords.x[nn] = image_scale * (c * sphere_x - s * local_y);
                     coords.y[nn] = image_scale * (s * sphere_x + c * local_y);
                     coords.z[nn] = center_z + local_z;
-                    projected.x[nn] = coords.x[nn] / coords.z[nn] + 50;
-                    projected.y[nn] = coords.y[nn] / coords.z[nn] + 50;
                 }
-                if (frontend.classifyHighOrdFacing(N, projected) != .multi_root) {
-                    continue;
-                }
+                // This matrix calls the multiroot solver directly. Keep its
+                // oracle rays independent of the production dispatch decision.
                 const candidate = HullMultiRoot.buildPointsFromClip(
                     N,
                     camera,
                     coords,
                 );
                 const surface = oracleSurface(N, coords);
-                var mutable_coords = coords;
-                const nodes = frontend.Vec3Slices(F){
-                    .x = &mutable_coords.x,
-                    .y = &mutable_coords.y,
-                    .z = &mutable_coords.z,
-                };
                 for (0..7) |ui| {
                     for (0..7) |vi| {
                         const u_frac = (@as(F, @floatFromInt(ui)) + 0.5) / 7.0;
@@ -1107,25 +849,10 @@ fn checkOutwardCurvedMatrix(
                         const py = image_scale * pos[1] / (center_z + pos[2]) + 50;
                         if (px < 0 or px >= 100 or py < 0 or py >= 100) continue;
                         if (!candidate.contains(px, py)) continue;
-                        const oracle_z = oracleFeDepth(N, surface, nodes, px, py);
+                        const oracle_z = oracleFeDepth(N, surface, px, py);
                         if (oracle_z <= 0) continue;
-                        const fast_z = solveMultirootPoint(
-                            N,
-                            .fast,
-                            camera,
-                            coords,
-                            px,
-                            py,
-                        );
-                        const robust_z = solveMultirootPoint(
-                            N,
-                            .robust,
-                            camera,
-                            coords,
-                            px,
-                            py,
-                        );
-                        stats.record(oracle_z, fast_z, robust_z);
+                        const depth = solveMultirootPoint(N, camera, coords, px, py);
+                        stats.record(oracle_z, depth);
                     }
                 }
             }
@@ -1155,7 +882,6 @@ fn checkThreeRootMatrix(
                     const c = @cos(angle);
                     const s = @sin(angle);
                     var coords: frontend.ElemCoords(8) = undefined;
-                    var projected: frontend.RasterCoords2D(8) = undefined;
                     for (parents, 0..) |parent, nn| {
                         const u = 1 + 0.2 * parent[0];
                         const v = 1 + 0.2 * parent[1];
@@ -1166,12 +892,10 @@ fn checkThreeRootMatrix(
                         coords.x[nn] = c * x - s * y;
                         coords.y[nn] = s * x + c * y;
                         coords.z[nn] = u + depth_scale * q;
-                        projected.x[nn] = coords.x[nn] / coords.z[nn] + 50;
-                        projected.y[nn] = coords.y[nn] / coords.z[nn] + 50;
                     }
                     try std.testing.expectEqual(
                         frontend.ElemRootClass.multi_root,
-                        frontend.classifyHighOrdFacing(8, projected).?,
+                        frontend.classifyHighOrdFacing(8, coords).?,
                     );
                     const px = 20 * (c - s * polarity) + 50;
                     const py = 20 * (s + c * polarity) + 50;
@@ -1181,45 +905,9 @@ fn checkThreeRootMatrix(
                         coords,
                     );
                     if (!candidate.contains(px, py)) continue;
-                    var mutable_coords = coords;
-                    const nodes = frontend.Vec3Slices(F){
-                        .x = &mutable_coords.x,
-                        .y = &mutable_coords.y,
-                        .z = &mutable_coords.z,
-                    };
-                    var oracle_best: ?F = null;
-                    for ([_]F{ -spread / 0.2, 0, spread / 0.2 }) |root| {
-                        const facing = frontend.projectedJacDetPhysical(
-                            8,
-                            nodes,
-                            root,
-                            root,
-                        );
-                        if (facing <
-                            -buildconfig.config.tol.culling.projected_jacobian_abs)
-                        {
-                            const inv_z = 1 / (1 + 0.2 * root);
-                            oracle_best = @max(oracle_best orelse 0, inv_z);
-                        }
-                    }
-                    const oracle_z = oracle_best orelse continue;
-                    const fast_z = solveMultirootPoint(
-                        8,
-                        .fast,
-                        camera,
-                        coords,
-                        px,
-                        py,
-                    );
-                    const robust_z = solveMultirootPoint(
-                        8,
-                        .robust,
-                        camera,
-                        coords,
-                        px,
-                        py,
-                    );
-                    stats.record(oracle_z, fast_z, robust_z);
+                    const oracle_z = 1 / (1 - spread);
+                    const depth = solveMultirootPoint(8, camera, coords, px, py);
+                    stats.record(oracle_z, depth);
                 }
             }
         }
@@ -1332,7 +1020,14 @@ fn checkParentOnlyHierarchyMisses(camera: *const cam.CameraPrepared) !void {
     }
     const parent_hull = HullMultiRoot.buildPointsFromClip(9, camera, coords);
     var leaves: [4]HullMultiRoot.BezierLeafOnTheFly = undefined;
-    HullMultiRoot.prepareFourBezierLeavesOnTheFly(9, camera, coords, &leaves);
+    HullMultiRoot.prepareFourBezierLeavesOnTheFly(9, camera, coords, .bernstein, &leaves);
+    var certified: [4]HullMultiRoot.BezierLeafPreCalc = undefined;
+    HullMultiRoot.prepareFourBezierLeavesPreCalc(9, camera, coords, .bernstein_solzhu, &certified);
+    for (leaves, certified, 0..) |plain, tested, index| {
+        try std.testing.expect(!plain.injective);
+        try std.testing.expectEqual(F == f64 and index % 2 == 0, tested.injective);
+    }
+
     var rejected_misses: usize = 0;
     for (0..100) |yy| {
         const py: F = @as(F, @floatFromInt(yy)) + 0.5;
@@ -1344,6 +1039,31 @@ fn checkParentOnlyHierarchyMisses(camera: *const cam.CameraPrepared) !void {
         }
     }
     try std.testing.expect(rejected_misses > 0);
+
+    const common = @import("../riley/zig/hullmultiroot_common.zig");
+    inline for (.{ .fixed, .adaptive }) |mode| {
+        var fine: [16]common.BezierLeafPreCalc = undefined;
+        var coarse: [4]common.BezierLeafPreCalc = undefined;
+        const partition = common.prepareRefinedPartition(
+            9,
+            common.BezierLeafPreCalc,
+            common.prepareEdgesScalar,
+            camera,
+            coords,
+            mode,
+            &fine,
+            &coarse,
+        );
+        for (0..100) |yy| {
+            const y: F = @as(F, @floatFromInt(yy)) + 0.5;
+            for (0..100) |xx| {
+                const x: F = @as(F, @floatFromInt(xx)) + 0.5;
+                const flat = common.refinedMaskScalar(common.BezierLeafPreCalc, &fine, &.{}, partition, x, y);
+                const hierarchy = common.refinedMaskScalar(common.BezierLeafPreCalc, &fine, &coarse, partition, x, y);
+                try std.testing.expectEqual(flat, hierarchy);
+            }
+        }
+    }
 }
 
 fn checkThreeRootQuad8(camera: *const cam.CameraPrepared) !void {

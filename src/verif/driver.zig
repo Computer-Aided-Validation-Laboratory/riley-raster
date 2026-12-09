@@ -73,15 +73,17 @@ const Mesh = struct {
 };
 
 const Request = struct {
-    operation: enum { render, solve, distort },
+    operation: enum { render, solve, distort, audit_hull_masks },
     cameras: []const Camera,
     meshes: []Mesh = &.{},
     targets: []const [2]F = &.{},
     fields: bool = false,
     depth: bool = false,
+    surface_depth: bool = false,
     diagnose: bool = false,
     threads: u16 = 1,
-    robust: bool = false,
+    solver_mode: rasterconfig.SolverMode = .multiroot_robust,
+    patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein_solzhu,
     hull: rasterconfig.SingleRootHullConfig = .{},
 };
 
@@ -107,6 +109,10 @@ pub fn main(init: std.process.Init) !void {
                 try writeRow(2, writer, .{ result.x, result.y });
             }
         },
+        .audit_hull_masks => switch (request.meshes[0].element) {
+            inline .tri6, .quad8, .quad9 => |element| try auditHullMasks(element, alloc, request, writer),
+            else => return error.UnsupportedSolverElement,
+        },
         .solve => switch (request.meshes[0].element) {
             inline .tri6, .quad4, .quad8, .quad9 => |element| try solve(element, request, writer),
             else => return error.UnsupportedSolverElement,
@@ -120,11 +126,12 @@ fn writeRow(comptime n: usize, writer: *std.Io.Writer, values: [n]F) !void {
 }
 
 fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.Io.Writer) !void {
+    if (request.surface_depth and (request.cameras.len != 1 or request.depth)) return error.ExpectedSingleSurfaceDepthCamera;
     const meshes = try alloc.alloc(mesh.MeshInput, request.meshes.len);
     defer alloc.free(meshes);
     const stages = try alloc.alloc([1]shader.ShaderPipeStageInput, meshes.len);
     defer alloc.free(stages);
-    const fields = try alloc.alloc(fieldtypes.Field, if (request.depth) request.meshes.len else 0);
+    const fields = try alloc.alloc(fieldtypes.Field, if (request.depth or request.surface_depth) request.meshes.len else 0);
     defer alloc.free(fields);
     var fields_ready: usize = 0;
     defer for (fields[0..fields_ready]) |*field| field.deinit(alloc);
@@ -152,6 +159,13 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
                 },
                 else => return error.UnsupportedDepthElement,
             }
+        } else if (request.surface_depth) {
+            fields[i] = try fieldtypes.Field.initAlloc(alloc, 1, source.xyz.len, 2);
+            fields_ready += 1;
+            for (source.xyz, 0..) |node, index| {
+                fields[i].array.set(&.{ 0, index, 0 }, 1);
+                fields[i].array.set(&.{ 0, index, 1 }, request.cameras[0].position[2] - node[2]);
+            }
         }
         dest.* = .{
             .mesh_type = source.element,
@@ -159,6 +173,8 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
             .connect = mesh.Connect.init(source.connect, source.connect.len / width, width),
             .disp = null,
             .shaders = if (request.depth) .{ .multifield_pipe = shaderops.identityMulti(4, .{
+                .nodal = .{ .field = fields[i] },
+            }, stage) } else if (request.surface_depth) .{ .multifield_pipe = shaderops.identityMulti(2, .{
                 .nodal = .{ .field = fields[i] },
             }, stage) } else if (request.fields) .{ .multifield_pipe = shaderops.identityMulti(3, .{
                 .func_multi = .{ .channels = &channels },
@@ -170,13 +186,16 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
     }
     const cameras = try alloc.alloc(cameratypes.CameraInput, request.cameras.len);
     defer alloc.free(cameras);
-    for (request.cameras, cameras) |source, *dest| dest.* = try source.input(if (request.depth) 4 else if (request.fields) 3 else 1);
+    for (request.cameras, cameras) |source, *dest| dest.* = try source.input(if (request.depth) 4 else if (request.surface_depth) 2 else if (request.fields) 3 else 1);
     const images = (try riley.raster(alloc, io, cameras, meshes, .{
         .parallel = .{ .threads = request.threads },
         .save_strategy = .memory,
         .advanced = .{ .solver = .{
+            .mode = request.solver_mode,
             .oneroot = .{ .hull = request.hull },
-            .multiroot = .{ .mode = if (request.robust) .robust else .fast },
+            .multiroot = .{
+                .patch_certificate = request.patch_certificate,
+            },
         } },
     }, null)).?;
     defer images.deinit(alloc);
@@ -191,6 +210,76 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
         } else {
             const start = cc * images.strides[0];
             try writer.writeAll(std.mem.sliceAsBytes(images.slice[start .. start + images.strides[0]]));
+        }
+    }
+}
+
+fn auditHullMasks(
+    comptime element: gk.MeshType,
+    alloc: std.mem.Allocator,
+    request: Request,
+    writer: *std.Io.Writer,
+) !void {
+    const hull = @import("../riley/zig/hullmultiroot_common.zig");
+    const simd_hull = @import("../riley/zig/hullmultiroot_simd.zig");
+    const camera_ops = @import("../riley/zig/cameraprojops.zig");
+    const N = element.getNodesNum();
+    const source = request.meshes[0];
+    if (source.xyz.len != N or source.connect.len != N) return error.InvalidSolverNodes;
+    const input = request.cameras[0];
+    const focal = input.focal / input.pitch;
+    var coords: frontend.ElemCoords(N) = undefined;
+    for (source.connect, 0..) |nn, ii| {
+        const xyz = source.xyz[nn];
+        coords.x[ii] = focal * xyz[0];
+        coords.y[ii] = -focal * xyz[1];
+        coords.z[ii] = -xyz[2];
+    }
+    if (frontend.classifyHighOrdFacing(N, coords) != .multi_root) {
+        try writeRow(5, writer, @splat(0));
+        return;
+    }
+
+    const camera = try camera_ops.CameraPrepared.init(alloc, try input.input(1));
+    var original: [4]hull.BezierLeafPreCalc = undefined;
+    simd_hull.prepareFourBezierLeavesPreCalcSIMD(N, &camera, coords, .bernstein_solzhu, &original);
+    var fixed: [16]hull.BezierLeafPreCalc = undefined;
+    var adaptive: [16]hull.BezierLeafPreCalc = undefined;
+    var fixed_coarse: [4]hull.BezierLeafPreCalc = undefined;
+    var adaptive_coarse: [4]hull.BezierLeafPreCalc = undefined;
+    const fixed_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .fixed, &fixed, &fixed_coarse);
+    const adaptive_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .adaptive, &adaptive, &adaptive_coarse);
+    const certificate = @import("../riley/zig/patchcertificate.zig");
+    try writeRow(5, writer, .{
+        1,
+        @floatFromInt(@popCount(certificate.injectiveChildMask(&original))),
+        @floatFromInt(@popCount(fixed_partition.injective)),
+        @floatFromInt(adaptive_partition.split),
+        @floatFromInt(@popCount(adaptive_partition.injective)),
+    });
+
+    const W = buildconfig.SimdWidth;
+    var first: usize = 0;
+    while (first < request.targets.len) : (first += W) {
+        const count = @min(W, request.targets.len - first);
+        var x: [W]F = @splat(0);
+        var y: [W]F = @splat(0);
+        var valid: [W]bool = @splat(false);
+        for (request.targets[first..][0..count], 0..) |point, lane| {
+            x[lane] = point[0];
+            y[lane] = point[1];
+            valid[lane] = true;
+        }
+        const h0 = simd_hull.childMaskPreCalcSIMD(&original, x, y, valid);
+        const h1 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &fixed, &.{}, fixed_partition, x, y, valid);
+        const h2 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &fixed, &fixed_coarse, fixed_partition, x, y, valid);
+        const h3 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &adaptive, &.{}, adaptive_partition, x, y, valid);
+        const h4 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &adaptive, &adaptive_coarse, adaptive_partition, x, y, valid);
+        for (0..count) |lane| {
+            try writeRow(5, writer, .{
+                @floatFromInt(h0[lane]), @floatFromInt(h1[lane]), @floatFromInt(h2[lane]),
+                @floatFromInt(h3[lane]), @floatFromInt(h4[lane]),
+            });
         }
     }
 }
@@ -218,24 +307,19 @@ fn solve(comptime element: gk.MeshType, request: Request, writer: *std.Io.Writer
     };
     const seed = Kernel.initSeed(.centroid, null);
     const slices: frontend.Vec3Slices(F) = .{ .x = &x, .y = &y, .z = &z };
-    var projected: frontend.RasterCoords2D(N) = undefined;
-    for (0..N) |i| {
-        projected.x[i] = cam.principal[0] + x[i] / z[i];
-        projected.y[i] = cam.principal[1] + y[i] / z[i];
-    }
-    const classified: F = if (frontend.classifyHighOrdFacing(N, projected)) |root_class|
+    const classified: F = if (frontend.classifyHighOrdFacing(N, .{ .x = x, .y = y, .z = z })) |root_class|
         (if (root_class == .multi_root) 2 else 1)
     else
         0;
     for (request.targets) |target| {
-        const result = Kernel.solveWeightsNewton(.{ .x = &x, .y = &y, .z = &z }, target[0], target[1], cam.principal[0], cam.principal[1], seed.xi, seed.eta);
+        const result = Kernel.solveWeightsNewton(buildconfig.config.raster_newton_iter_max, .{ .x = &x, .y = &y, .z = &z }, target[0], target[1], cam.principal[0], cam.principal[1], seed.xi, seed.eta);
         if (request.diagnose) {
             const nan = std.math.nan(F);
             var found = [2][3]F{ .{ nan, nan, std.math.inf(F) }, .{ nan, nan, std.math.inf(F) } };
             const seed_count = gk.multiRootSeedCount(N);
             for (0..seed_count) |i| {
                 const uv = gk.multiRootSeedCoords(N, @intCast(i));
-                const candidate = Kernel.solveWeightsNewton(slices, target[0], target[1], cam.principal[0], cam.principal[1], uv[0], uv[1]);
+                const candidate = Kernel.solveWeightsNewton(buildconfig.config.raster_newton_iter_max, slices, target[0], target[1], cam.principal[0], cam.principal[1], uv[0], uv[1]);
                 const weights = candidate.weights orelse continue;
                 const a = candidate.xi_out;
                 const b = candidate.eta_out;
@@ -244,9 +328,12 @@ fn solve(comptime element: gk.MeshType, request: Request, writer: *std.Io.Writer
                 const inv_z = Kernel.calcInvZ(slices, weights);
                 if (!(inv_z > 0) or !std.math.isFinite(inv_z)) continue;
                 const depth = 1 / inv_z;
-                const front = frontend.projectedJacDetPhysical(N, slices, a, b) < 0;
                 if (depth < found[0][2]) found[0] = .{ a, b, depth };
-                if (front and depth < found[1][2]) found[1] = .{ a, b, depth };
+            }
+            if (std.math.isFinite(found[0][2]) and
+                frontend.projectedJacDetPhysical(N, slices, found[0][0], found[0][1]) < 0)
+            {
+                found[1] = found[0];
             }
             try writeRow(10, writer, .{
                 if (result.weights != null) result.xi_out else nan,

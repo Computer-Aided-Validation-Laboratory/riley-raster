@@ -27,24 +27,28 @@ const texturetypes = @import("riley/zig/texturetypes.zig");
 const fieldtypes = @import("riley/zig/fieldtypes.zig");
 const ndarray = @import("riley/zig/ndarray.zig");
 
-const SceneKind = enum { multi_root, one_root };
+const SceneKind = enum { multi_root, one_root, sphere200, sphere2000 };
+const ElementMix = enum { mixed, quad4, tri6, quad8, quad9 };
 const ShaderCase = enum { checker, nodal, texture, pipe };
 
 const BenchArgs = struct {
     out_dir: []const u8 = "out/bench_stats_multiroot",
     elements_per_type: usize = 24,
+    element_mix: ElementMix = .mixed,
     width: u32 = 512,
     height: u32 = 512,
     runs: usize = 5,
     warmup: usize = 1,
     threads: u16 = 1,
-    sub_sample: u32 = 1,
+    sub_sample: u32 = 4,
     scene: SceneKind = .multi_root,
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
-    mode: rastcfg.MultirootSolverMode = .fast,
+    mode: rastcfg.SolverMode = .multiroot_robust,
+    patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein_solzhu,
+    save_image: bool = false,
     one_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
-    multi_root_edge_mode: rastcfg.EdgeFunMode = .on_the_fly,
+    multi_root_edge_mode: rastcfg.EdgeFunMode = (rastcfg.SolverTuningMultiroot{}).edge_fun_mode,
     buffer_mode: rastcfg.BufferMode = .tile_local,
 };
 
@@ -70,6 +74,9 @@ fn parseArgs(args: anytype) !BenchArgs {
             result.out_dir = value;
         } else if (std.mem.eql(u8, key, "--elements-per-type")) {
             result.elements_per_type = try std.fmt.parseInt(usize, value, 10);
+        } else if (std.mem.eql(u8, key, "--element-type")) {
+            result.element_mix = std.meta.stringToEnum(ElementMix, value) orelse
+                return error.InvalidElementType;
         } else if (std.mem.eql(u8, key, "--width")) {
             result.width = try std.fmt.parseInt(u32, value, 10);
         } else if (std.mem.eql(u8, key, "--height")) {
@@ -90,9 +97,14 @@ fn parseArgs(args: anytype) !BenchArgs {
                 return error.InvalidShader;
         } else if (std.mem.eql(u8, key, "--flat-scale")) {
             result.flat_scale = try std.fmt.parseFloat(F, value);
+        } else if (std.mem.eql(u8, key, "--patch-certificate")) {
+            result.patch_certificate = std.meta.stringToEnum(rastcfg.MultirootPatchCertificate, value) orelse
+                return error.InvalidPatchCertificate;
+        } else if (std.mem.eql(u8, key, "--save-image")) {
+            result.save_image = try parseBool(value);
         } else if (std.mem.eql(u8, key, "--mode")) {
             result.mode = std.meta.stringToEnum(
-                rastcfg.MultirootSolverMode,
+                rastcfg.SolverMode,
                 value,
             ) orelse return error.InvalidMode;
         } else if (std.mem.eql(u8, key, "--one-root-edge-mode")) {
@@ -167,7 +179,7 @@ fn fillClipCoords(
         element_idx % 3
     else
         element_idx % 2;
-    const total_elems = 4 * args.elements_per_type;
+    const total_elems = if (args.element_mix == .mixed) 4 * args.elements_per_type else args.elements_per_type;
     const aspect = @as(F, @floatFromInt(args.width)) /
         @as(F, @floatFromInt(args.height));
     const cells_x: usize = @intFromFloat(@ceil(@sqrt(
@@ -268,15 +280,11 @@ fn makeMesh(
         var clip: [N][3]F = undefined;
         fillClipCoords(N, ee, group_idx, args, &clip);
         if (args.scene == .one_root) {
-            var raster = frontend.RasterCoords2D(N){
-                .x = undefined,
-                .y = undefined,
-            };
-            for (0..N) |nn| {
-                raster.x[nn] = clip[nn][0] / clip[nn][2];
-                raster.y[nn] = clip[nn][1] / clip[nn][2];
+            var coords: frontend.ElemCoords(N) = undefined;
+            for (clip, 0..) |node, nn| {
+                coords.x[nn], coords.y[nn], coords.z[nn] = node;
             }
-            if (frontend.classifyHighOrdFacing(N, raster) != .one_root) {
+            if (frontend.classifyHighOrdFacing(N, coords) != .one_root) {
                 return error.BaselineNotOneRoot;
             }
         }
@@ -288,15 +296,6 @@ fn makeMesh(
             connect_values[node_idx] = node_idx;
         }
     }
-    const checker = shadertypes.FuncInput{
-        .coord_mode = .world_reference,
-        .builtin = .checker,
-        .params = .{
-            .coord_scale = .{ 4, 4 },
-            .settings = .{ .checker = .{} },
-        },
-        .scaling = .auto,
-    };
     var shaders: shadertypes.MeshShaderSetInput = .{};
     if (args.shader == .checker) {
         shaders.mono_direct = .{ .func = checker };
@@ -382,6 +381,36 @@ fn makeMesh(
     };
 }
 
+const checker: shadertypes.FuncInput = .{
+    .coord_mode = .world_reference,
+    .builtin = .checker,
+    .params = .{
+        .coord_scale = .{ 4, 4 },
+        .settings = .{ .checker = .{} },
+    },
+    .scaling = .auto,
+};
+
+fn loadSphere(alloc: std.mem.Allocator, io: std.Io, scene: SceneKind, element: ElementMix) !meshtypes.MeshInput {
+    const mesh_type: gk.MeshType = switch (element) {
+        .tri6 => .tri6,
+        .quad8 => .quad8,
+        .quad9 => .quad9,
+        else => return error.InvalidSphereElementType,
+    };
+    const directory = try std.fmt.allocPrint(alloc, "data/bench/{s}_{s}", .{ @tagName(element), @tagName(scene) });
+    const coords = try std.fs.path.join(alloc, &.{ directory, "coords.csv" });
+    const connect = try std.fs.path.join(alloc, &.{ directory, "connect.csv" });
+    const data = try meshio.loadSimData(alloc, io, coords, connect, null, null);
+    return .{
+        .mesh_type = mesh_type,
+        .coords = data.coords,
+        .connect = data.connect,
+        .disp = null,
+        .shaders = .{ .mono_direct = .{ .func = checker } },
+    };
+}
+
 pub fn main(init: std.process.Init) !void {
     const outer_alloc = init.gpa;
     const args = try parseArgs(try init.minimal.args.toSlice(init.arena.allocator()));
@@ -396,19 +425,37 @@ pub fn main(init: std.process.Init) !void {
     defer arena.deinit();
     const local_alloc = arena.allocator();
 
-    const meshes = [_]meshtypes.MeshInput{
-        try makeMesh(4, local_alloc, .quad4, 0, args),
-        try makeMesh(6, local_alloc, .tri6, 1, args),
-        try makeMesh(8, local_alloc, .quad8, 2, args),
-        try makeMesh(9, local_alloc, .quad9, 3, args),
-    };
+    const all_types = [_]ElementMix{ .quad4, .tri6, .quad8, .quad9 };
+    const sphere = args.scene == .sphere200 or args.scene == .sphere2000;
+    if (sphere and args.shader != .checker) return error.ExpectedSphereCheckerShader;
+    const sphere_element: ElementMix = if (args.element_mix == .mixed) .quad9 else args.element_mix;
+    const selected_types: []const ElementMix = if (sphere)
+        &.{sphere_element}
+    else if (args.element_mix == .mixed)
+        &all_types
+    else
+        &.{args.element_mix};
+    var mesh_storage: [all_types.len]meshtypes.MeshInput = undefined;
+    const meshes = mesh_storage[0..selected_types.len];
+    for (selected_types, meshes, 0..) |element_type, *mesh, group_idx| {
+        mesh.* = if (sphere) try loadSphere(local_alloc, io, args.scene, element_type) else switch (element_type) {
+            .quad4 => try makeMesh(4, local_alloc, .quad4, group_idx, args),
+            .tri6 => try makeMesh(6, local_alloc, .tri6, group_idx, args),
+            .quad8 => try makeMesh(8, local_alloc, .quad8, group_idx, args),
+            .quad9 => try makeMesh(9, local_alloc, .quad9, group_idx, args),
+            .mixed => unreachable,
+        };
+    }
+    // Keep a 1% margin on each side of the shorter sensor dimension.
+    const sphere_focal: F = @floatFromInt(@min(args.width, args.height));
+    const sphere_depth: F = @sqrt(1.0 + 1.0 / (0.49 * 0.49));
     const camera = cameratypes.CameraInput{
         .pixels_num = .{ args.width, args.height },
         .pixels_size = .{ 1, 1 },
-        .pos_world = .{ .vec = .{ 0, 0, 0 } },
+        .pos_world = .{ .vec = .{ 0, 0, if (sphere) 5 + sphere_depth else 0 } },
         .rot_world = Rotation.init(0, 0, 0),
-        .roi_cent_world = .{ .vec = .{ 0, 0, -2.2 } },
-        .focal_length = 1,
+        .roi_cent_world = .{ .vec = .{ 0, 0, if (sphere) 5 else -2.2 } },
+        .focal_length = if (sphere) sphere_focal else 1,
         .sub_sample = args.sub_sample,
     };
     const config = rastcfg.RasterConfig{
@@ -418,9 +465,10 @@ pub fn main(init: std.process.Init) !void {
         .advanced = .{
             .raster = .{ .buffer_mode = args.buffer_mode },
             .solver = .{
+                .mode = args.mode,
                 .oneroot = .{ .edge_fun_mode = args.one_root_edge_mode },
                 .multiroot = .{
-                    .mode = args.mode,
+                    .patch_certificate = args.patch_certificate,
                     .edge_fun_mode = args.multi_root_edge_mode,
                 },
             },
@@ -438,7 +486,7 @@ pub fn main(init: std.process.Init) !void {
             "run,elements,width,height,sub_sample," ++
             "visible,shaded,solver_calls,solver_iters,solver_diverged," ++
             "geometry_ms,prepare_ms,raster_ms,active_ms,e2e_ms," ++
-            "melems_s,mpx_s\n",
+            "melems_s,mpx_s,element_type,patch_certificate,hull_mode,hull_checks,hull_passes,seed_order,binning_ms,multiroot_admitted,multiroot_attempts,multiroot_lane_slots,certified_early,early_1,early_2,early_3,early_4,early_5,early_6,early_7,early_8,early_9\n",
     );
     for (0..args.warmup + args.runs) |rr| {
         var capture: [1]report.FrameBenchCapture = undefined;
@@ -447,7 +495,7 @@ pub fn main(init: std.process.Init) !void {
             outer_alloc,
             io,
             &.{camera},
-            &meshes,
+            meshes,
             config,
             null,
             null,
@@ -468,7 +516,7 @@ pub fn main(init: std.process.Init) !void {
         try writer.print(
             "{s},{s},{d:.6},{s},{s},{s},{s},{d},{d},{d},{d},{d}," ++
                 "{d},{d},{d},{d},{d},{d:.6},{d:.6},{d:.6}," ++
-                "{d:.6},{d:.6},{d:.6},{d:.6}\n",
+                "{d:.6},{d:.6},{d:.6},{d:.6},{s},{s},{s},{d},{d}",
             .{
                 @tagName(args.scene),
                 @tagName(args.shader),
@@ -478,7 +526,7 @@ pub fn main(init: std.process.Init) !void {
                 @tagName(args.one_root_edge_mode),
                 @tagName(args.multi_root_edge_mode),
                 rr - args.warmup,
-                meshes.len * args.elements_per_type,
+                log.total_elems,
                 args.width,
                 args.height,
                 args.sub_sample,
@@ -494,8 +542,23 @@ pub fn main(init: std.process.Init) !void {
                 e2e_ms,
                 @as(F, @floatFromInt(log.total_elems)) / seconds / 1e6,
                 mpixels / seconds,
+                @tagName(if (sphere) sphere_element else args.element_mix),
+                @tagName(args.patch_certificate),
+                "four_children",
+                log.tess_checks,
+                log.tess_passes,
             },
         );
+        try writer.print(",{s},{d:.6},{d},{d},{d},{d}", .{
+            "fixed",
+            times.tile_overlap / 1e6,
+            log.multiroot_admitted,
+            log.multiroot_attempts,
+            log.multiroot_lane_slots,
+            @reduce(.Add, @as(@Vector(9, u64), log.multiroot_early)),
+        });
+        for (log.multiroot_early) |count| try writer.print(",{d}", .{count});
+        try writer.writeByte('\n');
         std.debug.print(
             "{s} bench {s} run {d}: e2e={d:.3} ms " ++
                 "raster={d:.3} ms Newton={d}\n",
@@ -510,4 +573,17 @@ pub fn main(init: std.process.Init) !void {
         );
     }
     try buffered.flush();
+
+    if (args.save_image) {
+        var image_config = config;
+        image_config.save_strategy = .memory;
+        image_config.report_perf = .off;
+        var image = (try riley.raster(outer_alloc, io, &.{camera}, meshes, image_config, null)) orelse
+            return error.MissingBenchmarkImage;
+        defer image.deinit(outer_alloc);
+        defer outer_alloc.free(image.slice);
+        var image_file = try out_dir.createFile(io, "render.bin", .{});
+        defer image_file.close(io);
+        try image_file.writeStreamingAll(io, std.mem.sliceAsBytes(image.slice));
+    }
 }

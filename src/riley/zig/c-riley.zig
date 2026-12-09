@@ -615,10 +615,10 @@ fn newtonSeedReuseFromC(
 
 fn multirootModeFromC(
     mode: u32,
-) !riley.MultirootSolverMode {
+) !riley.SolverMode {
     return switch (mode) {
-        @backingInt(riley.MultirootSolverMode.fast) => .fast,
-        @backingInt(riley.MultirootSolverMode.robust) => .robust,
+        0 => .multiroot_fast,
+        1 => .multiroot_robust,
         else => error.InvalidMultirootSolverMode,
     };
 }
@@ -1928,7 +1928,7 @@ fn buildRasterConfig(
     config.advanced.solver.oneroot.edge_fun_mode = try edgeFunModeFromC(
         in_config.oneroot_edge_fun_mode,
     );
-    config.advanced.solver.multiroot.mode = try multirootModeFromC(
+    config.advanced.solver.mode = try multirootModeFromC(
         in_config.multiroot_mode,
     );
     config.advanced.solver.multiroot.edge_fun_mode = try edgeFunModeFromC(

@@ -149,10 +149,6 @@ pub const MeshStatic = struct {
 };
 
 pub const MultiRootHulls = struct {
-    /// Shape `[slot][3]`; candidate leaf indices in search order for each slot.
-    indices: matslice.MatSlice(u8),
-    /// Number of valid candidate indices per slot.
-    valid_depth: vecslice.VecSlice(u8),
     /// Maps a visible-element index to its multi-root slot, or `maxInt(u32)`.
     slot_by_visible_elem: vecslice.VecSlice(u32),
     leaves_pre_calc: []hullmultiroot.HullMultiRoot.BezierLeafPreCalc = &.{},

@@ -1,10 +1,18 @@
 """Generate or resume independent D reference files."""
 import argparse
+from pathlib import Path
 
+from generate_verif_d_cases import generate, print_summary
 from multiroot import saved_gold
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--reuse-checkpoints", type=Path)
     args = parser.parse_args()
-    print(f"{len(saved_gold(args.smoke))} reference geometry checkpoints")
+    if args.smoke:
+        print(f"{len(saved_gold(True, generate=True, verbose=args.verbose))} reference geometry checkpoints")
+    else:
+        manifest = generate(workers=11, reuse_dir=args.reuse_checkpoints, verbose=args.verbose)
+        print_summary(manifest, "Generated")

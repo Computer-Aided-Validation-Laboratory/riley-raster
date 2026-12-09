@@ -73,30 +73,44 @@ signed depth sweep. Individual masks are recomputed at each depth state.
 ## Multiple roots
 
 ```sh
-python verif/gengold_d_multiroot.py --smoke
-python verif/gengold_d_multiroot.py
+python verif/generate_verif_d_cases.py
+python verif/generate_verif_d_cases.py --validate
 python verif/verif_d_multiroot.py
+python verif/verif_d_multiroot.py --case-id tri6-A-primary-o01-front_to_front-moderate-r0-256-nominal
 ```
 
-D generates missing or stale references on demand and resumes complete
-geometry checkpoints. Independent geometry and oracle batches use up to 11
-processes with single-threaded BLAS. The default random quota is 1,000
-accepted geometries each for TRI6, QUAD8 and QUAD9. TRI3 and QUAD4 provide
-deterministic controls. The manifest records rejected candidate counts.
-Rejecting candidates changes the accepted Latin hypercube distributions.
-Random geometries must have a conservative global injectivity certificate
-for their physical planar projection. The accepted geometries also undergo
-nested checks for positive depth and nondegenerate surface Jacobians.
+The full Case D run uses [verif_d_cases.json](verif_d_cases.json). Its
+case IDs join to the verification CSVs. Pass a CSV ray ID to
+`verif_d_multiroot.py --ray-id` to replay an individual probe. Oracle arrays
+live in the checkpoint paths listed in the manifest. Generation uses the
+existing legacy full oracle population for the five controls and 3,000 random
+geometries. The current directional midside limits are applied to that
+population without drawing replacements. Legacy reference files remain
+available for comparison.
 
-D covers deterministic edge, corner, oblique and coupled cusp folds. The
-QUAD8/QUAD9 interior fold cases use a physical graph with a closed, negative
-facing component verified on three meshes of the parent domain. The off-centre
-variant has a front-facing centroid. The oracle stores sorted roots from
-independent dense seed grids, along with stability history, conditioning flags
-and closed-form checks where available. Seed-grid stability is empirical.
-Root sets with overlapping numerical uncertainty estimates or counts beyond
-the polynomial intersection bound are unresolved. Stable boundary, tangent
-and depth-tie probes are counted separately.
+The new A–C generator uses a ruled quadratic strip with an independent depth
+coordinate. Its projected Jacobian has critical lines at the in-domain roots
+of an analytic quadratic. One crossing pair forms the ordinary fold. A fold
+parallel to any parent edge within 1° is A. Of the remaining folds, B crosses
+adjacent parent edges within half an edge length of their common corner.
+Other two-crossing folds are C. The overlap is the intersection of the
+individually projected branches divided by their union. Projected boundary
+sampling is doubled until successive ratios differ by at most 0.0001. The
+root oracle also compares its numerical roots against the ray–strip quadratic.
+On the overlap, front-to-front has the nearer branch facing away from the
+camera and the farther branch facing toward it. Back-to-back reverses those
+orientations. Requested slots without a valid fit are recorded. Supplemental
+in-plane views of accepted cases fill family quotas separately from those
+requested slots.
+
+D verifies the actual cusp through a triple root of the analytic ray cubic.
+E and F require one closed parent-domain critical contour, containing the
+parent centre for E and excluding it for F. Their projected areas use
+polygonized critical and boundary curves with independent region root counts.
+The oracle stores roots from independent dense seed grids and flags numerical
+uncertainty. Unresolved probes are tracked separately. Geometry quality
+checks, tolerances, camera settings and reference coordinates are included
+in the manifest.
 
 The automatic fast and robust render comparisons use the production pipeline,
 including its facing classifier, hulls and culling. Each manufactured camera
