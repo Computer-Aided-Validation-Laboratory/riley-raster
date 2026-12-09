@@ -1,6 +1,8 @@
 """Independent D geometry population, topology measurements and ray sampling."""
 import hashlib
+import json
 from itertools import product
+from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import label
@@ -8,10 +10,12 @@ from scipy.optimize import brentq
 from scipy.stats import qmc
 
 import verif_params as p
-from reference import (NODES, anchor, derivatives, domain, evaluate, midside_offset_fraction,
+from reference import (NODES, anchor, derivatives, domain, evaluate,
                        polynomial, rotation, tensor)
 
 FOCAL_PX = p.FOCAL/p.PITCH
+MIDSIDE_BULGE_LIMITS = json.loads(Path(__file__).with_name("midside_bulge_limits.json").read_text())
+MIDSIDE_LIMIT_ROUNDOFF = 64 * np.finfo(float).eps
 
 
 def stream_seed(*parts):
@@ -128,17 +132,45 @@ def random_geometry(element, vector, severe):
     return nodes, info, transform
 
 
-def geometry_midside_offset_fraction(element, nodes, parameters):
-    if element not in p.HIGH_ORDER:
-        return 0.0
-    # Manufactured folds have no separate undeformed mesh. Use their straight
-    # corner-to-corner chords as the reference edges for the midside offset.
-    baseline = nodes
+def geometry_midside_offsets(element, nodes, parameters):
+    if element not in MIDSIDE_BULGE_LIMITS:
+        return dict(max_midside_offset_fraction=0.0, max_inward_bulge_fraction=0.0)
+
+    corners = 3 if element == "tri6" else 4
+    start = nodes[:corners]
+    end = np.roll(start, -1, axis=0)
+    midpoints = (start + end) / 2
+    offsets = nodes[corners:2 * corners] - midpoints
+
+    # Orient each chord's transverse direction toward the corner centroid.
+    edges = end - start
+    tangent = edges / np.linalg.norm(edges, axis=1, keepdims=True)
+    inward = start.mean(axis=0) - midpoints
+    inward -= np.sum(inward * tangent, axis=1, keepdims=True) * tangent
+    inward /= np.linalg.norm(inward, axis=1, keepdims=True)
+
+    original = start
     if "candidate_vector" in parameters:
         vector = np.array(parameters["candidate_vector"], copy=True)
-        vector[7:] = .5  # Preserve the pose and shape, and zero all nodal perturbations.
+        vector[7:] = .5  # Keep the pose and shape, with nodal perturbations zeroed.
         baseline, _, _ = random_geometry(element, vector, severe=False)
-    return midside_offset_fraction(element, nodes, baseline)
+        original = baseline[:corners]
+    lengths = np.linalg.norm(np.roll(original, -1, axis=0) - original, axis=1)
+    return dict(
+        max_midside_offset_fraction=float(np.max(np.linalg.norm(offsets, axis=1) / lengths)),
+        max_inward_bulge_fraction=float(max(np.max(np.sum(offsets * inward, axis=1) / lengths), 0.0)),
+    )
+
+
+def exceeds_midside_limits(element, offsets):
+    limits = MIDSIDE_BULGE_LIMITS.get(element)
+    if limits is None:
+        return False
+    # Keep the existing magnitude cap for outward and mixed 3D offsets.
+    return not (
+        offsets["max_midside_offset_fraction"] <= limits["outward"] + MIDSIDE_LIMIT_ROUNDOFF
+        and offsets["max_inward_bulge_fraction"] <= limits["inward"] + MIDSIDE_LIMIT_ROUNDOFF
+    )
 
 
 def planar_certificate(element, nodes):
@@ -349,8 +381,8 @@ def population(element,smoke, rejects=None):
         for candidate,vector in enumerate(vectors):
             severe=(candidate+batch)%2==1
             nodes,info,transform=random_geometry(element,vector,severe)
-            offset = geometry_midside_offset_fraction(element, nodes, info)
-            if not offset <= p.D_MAX_MIDSIDE_OFFSET_FRACTION:
+            offsets = geometry_midside_offsets(element, nodes, info)
+            if exceeds_midside_limits(element, offsets):
                 reason = "midside displacement exceeds limit"
                 rejects[reason] = rejects.get(reason, 0) + 1
                 continue

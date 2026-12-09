@@ -22,7 +22,7 @@ def horner_matrix(poly):
     return matrix
 
 
-def seed_iterations(matrix, rays, seeds):
+def seed_iterations(matrix, rays, seeds, focal_px=FOCAL_PX):
     """Newton equations X-aZ, Y-bZ for each ray and independent seed."""
     coefficients=matrix[None,:,:,:2]-matrix[None,:,:,2,None]*rays[:,None,None,:]
     ray_id=np.repeat(np.arange(len(rays)),len(seeds))
@@ -30,7 +30,7 @@ def seed_iterations(matrix, rays, seeds):
     converged=np.zeros((len(rays),len(seeds),2))
     converged.fill(np.nan)
     seed_id=np.tile(np.arange(len(seeds)),len(rays))
-    tolerance=p.D_ORACLE_TOL/FOCAL_PX
+    tolerance=p.D_ORACLE_TOL/focal_px
     depth_scale=max(abs(matrix[0,0,2]),1e-12)
     for _ in range(p.D_ORACLE_ITERATIONS):
         if not len(u):
@@ -61,14 +61,14 @@ def seed_iterations(matrix, rays, seeds):
     return converged
 
 
-def select_roots(element,poly,ray,seeds):
+def select_roots(element,poly,ray,seeds,focal_px=FOCAL_PX):
     if not len(seeds):
         return np.empty((0,2))
     eligible=seeds[np.isfinite(seeds).all(axis=1)&domain(element,seeds,-p.D_PARENT_TOL)]
     if not len(eligible):
         return np.empty((0,2))
     xyz=evaluate(poly,eligible)
-    residual=FOCAL_PX*np.linalg.norm(xyz[:,:2]/xyz[:,2,None]-ray,axis=1)
+    residual=focal_px*np.linalg.norm(xyz[:,:2]/xyz[:,2,None]-ray,axis=1)
     order=np.argsort(residual,kind="stable")
     uv,residual,xyz=eligible[order],residual[order],xyz[order]
     valid=(xyz[:,2]>0)&(residual<=p.D_ORACLE_TOL)
@@ -81,11 +81,11 @@ def select_roots(element,poly,ray,seeds):
     return np.asarray(found).reshape(-1,2)
 
 
-def describe(poly,ray,candidates):
+def describe(poly,ray,candidates,focal_px=FOCAL_PX):
     if not len(candidates):
         return []
     xyz=evaluate(poly,candidates)
-    residual=FOCAL_PX*np.linalg.norm(xyz[:,:2]/xyz[:,2,None]-ray,axis=1)
+    residual=focal_px*np.linalg.norm(xyz[:,:2]/xyz[:,2,None]-ray,axis=1)
     cosine=facing(poly,candidates)
     order=np.argsort(xyz[:,2],kind="stable")
     return [dict(xi=float(candidates[i,0]),eta=float(candidates[i,1]),depth=float(xyz[i,2]),
@@ -93,7 +93,7 @@ def describe(poly,ray,candidates):
                  reprojection_error_px=float(residual[i])) for i in order]
 
 
-def scipy_audit(element,poly,ray,seeds):
+def scipy_audit(element,poly,ray,seeds,focal_px=FOCAL_PX):
     def equations(uv):
         xyz=evaluate(poly,np.asarray(uv))
         return xyz[:2]-ray*xyz[2]
@@ -103,7 +103,7 @@ def scipy_audit(element,poly,ray,seeds):
         return jac[:2]-ray[:,None]*jac[2]
 
     values=[root(equations,start,jac=jacobian,tol=1e-12).x for start in seeds]
-    return select_roots(element,poly,ray,np.asarray(values))
+    return select_roots(element,poly,ray,np.asarray(values),focal_px)
 
 
 def match(old,new):
@@ -129,7 +129,8 @@ def flags(element,roots):
     return result
 
 
-def rays_oracle(element,nodes,rays,strategies,info):
+def rays_oracle(element,nodes,rays,strategies,info, *, grids=p.D_SEED_GRIDS):
+    focal_px=info.get("focal_px",FOCAL_PX)
     poly=polynomial(element,nodes)
     matrix=horner_matrix(poly)
     answers=[None]*len(rays)
@@ -137,7 +138,7 @@ def rays_oracle(element,nodes,rays,strategies,info):
     active=np.arange(len(rays))
     accum=[np.empty((0,2)) for _ in rays]
     previous=[None]*len(rays)
-    for level,grid in enumerate(p.D_SEED_GRIDS):
+    for level,grid in enumerate(grids):
         if not len(active):
             break
         remaining=[]
@@ -147,12 +148,12 @@ def rays_oracle(element,nodes,rays,strategies,info):
         width=max(1,65536//len(seeds))
         for offset in range(0,len(active),width):
             batch=active[offset:offset+width]
-            candidates=seed_iterations(matrix,rays[batch],seeds)
+            candidates=seed_iterations(matrix,rays[batch],seeds, focal_px)
             for row,i in enumerate(batch):
-                current=select_roots(element,poly,rays[i],candidates[row])
-                union=select_roots(element,poly,rays[i],np.concatenate((current,accum[i])))
-                found=describe(poly,rays[i],current)
-                roots=describe(poly,rays[i],union)
+                current=select_roots(element,poly,rays[i],candidates[row], focal_px)
+                union=select_roots(element,poly,rays[i],np.concatenate((current,accum[i])), focal_px)
+                found=describe(poly,rays[i],current, focal_px)
+                roots=describe(poly,rays[i],union, focal_px)
                 issues=flags(element,roots)
                 same=previous[i] is not None and match(previous[i],found) and match(found,roots)
                 history[i].append(dict(grid=grid,seed_count=len(seeds),root_count=len(found),
@@ -165,9 +166,9 @@ def rays_oracle(element,nodes,rays,strategies,info):
                     remaining.append(i)
         active=np.asarray(remaining,int)
     for i in active:
-        audited=scipy_audit(element,poly,rays[i],start_grid(element,5))
-        history[i].append(dict(scipy_audit_roots=describe(poly,rays[i],audited)))
-        answers[i]=oracle_answer(None,p.D_SEED_GRIDS[-1],["root sets failed stability check"],history[i])
+        audited=scipy_audit(element,poly,rays[i],start_grid(element,5), focal_px)
+        history[i].append(dict(scipy_audit_roots=describe(poly,rays[i],audited, focal_px)))
+        answers[i]=oracle_answer(None,grids[-1],["root sets failed stability check"],history[i])
     for i,kind in enumerate(strategies):
         if kind=="analytic_cusp":
             expected=[]
@@ -176,11 +177,14 @@ def rays_oracle(element,nodes,rays,strategies,info):
                     v/info["analytic_parent_scale"]+info["analytic_v_anchor"])
                 if domain(element,np.asarray(uv),-p.D_PARENT_TOL):
                     expected.append(uv)
+        elif "fold_axis" in info:
+            from multiroot_population import analytic_strip_roots
+            expected=analytic_strip_roots(element,rays[i],info)
         elif info["family"] in ("A","B","C"):
             expected=analytic_fold(element,rays[i],info)
         else:
             continue
-        exact=describe(poly,rays[i],np.asarray(expected).reshape(-1,2))
+        exact=describe(poly,rays[i],np.asarray(expected).reshape(-1,2), focal_px)
         current=answers[i]
         if current["roots"] is not None and match(current["roots"],exact):
             current["oracle_status"]="analytic"
@@ -191,11 +195,11 @@ def rays_oracle(element,nodes,rays,strategies,info):
             current["nearest_front_root_index"]=None
             current["issues"]=["analytic manufactured-root check disagrees"]
         current["history"].append(dict(analytic_roots=exact))
-    qualify_answers(element, nodes, rays, answers)
+    qualify_answers(element, nodes, rays, answers, focal_px)
     return answers
 
 
-def qualify_answers(element, nodes, rays, answers):
+def qualify_answers(element, nodes, rays, answers, focal_px=FOCAL_PX):
     """Reject apparently distinct roots within their numerical uncertainty."""
     limits = {"tri3": 1, "quad4": 2, "tri6": 4, "quad8": 8, "quad9": 8}
     groups = [(i, answer["roots"]) for i, answer in enumerate(answers)
@@ -208,11 +212,11 @@ def qualify_answers(element, nodes, rays, answers):
     depth = np.array([entry["depth"] for _, roots in groups for entry in roots])
     residual = np.array([entry["reprojection_error_px"] for _, roots in groups for entry in roots])
     jac = derivatives(poly, parent)
-    jac = (jac[:, :2] - target[..., None] * jac[:, 2, None]) * (FOCAL_PX / depth[:, None, None])
+    jac = (jac[:, :2] - target[..., None] * jac[:, 2, None]) * (focal_px / depth[:, None, None])
     singular = np.linalg.svd(jac, compute_uv=False)[:, 1]
     powers, coefficients = poly
     masses = monomials(parent, powers) @ np.abs(coefficients)
-    residual_mass = (masses[:, :2] + np.abs(target) * masses[:, 2, None]) * (FOCAL_PX / depth[:, None])
+    residual_mass = (masses[:, :2] + np.abs(target) * masses[:, 2, None]) * (focal_px / depth[:, None])
     rounding = 16 * np.finfo(float).eps * np.linalg.norm(residual_mass, axis=1)
     uncertainty = np.divide(residual + rounding, singular,
                             out=np.full_like(singular, np.inf), where=singular > 0)

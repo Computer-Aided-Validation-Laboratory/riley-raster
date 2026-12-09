@@ -6,6 +6,8 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
+const bernstein = @import("bernstein.zig");
+const elemfacing = @import("elemfacing.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const rotation = @import("rotation.zig");
@@ -85,39 +87,23 @@ pub fn calcVisibleDistortBBox(
     raster_halo_px: u16,
     ideal_sensor: distortbounds.DistortBounds,
     edge_spacing_px: F,
+    route_multiroot: bool,
     root_class_out: ?*?ElemRootClass,
 ) ?DistortElemBBox {
     const N = comptime MT.getNodesNum();
     const coords = gatherElemNodeCoords(N, coords_nodes, connect, elem_idx);
 
-    if (isElemBehindCamera(N, coords) or !isNodeZInvertible(N, coords)) {
-        return null;
-    }
+    const ideal_bounds = if (comptime MT == .tri3 or MT == .tri3opt) blk: {
+        if (isElemBehindCamera(N, coords) or !isNodeZInvertible(N, coords)) return null;
 
-    var ideal_bounds = distortbounds.DistortBounds.initEmpty();
-    if (comptime MT == .tri3 or MT == .tri3opt) {
         const nodes = RasterCoords2D(N){ .x = coords.x, .y = coords.y };
-
         if (isTri3BackfaceRaster(nodes)) return null;
-
-        ideal_bounds = distortbounds.DistortBounds.fromCoords2D(N, nodes);
-    } else {
-        const nodes = projectClipToIdealRaster(N, camera, coords);
-        const root_class = classifyHighOrdFacing(N, nodes) orelse return null;
-        if (root_class_out) |out| out.* = root_class;
-
-        if (root_class == .multi_root) {
-            const points = hullmultiroot.HullMultiRoot.buildPointsFromClip(N, camera, coords);
-
-            if (points.count < 3) return null;
-
-            for (0..points.count) |nn| {
-                ideal_bounds.include(points.x[nn], points.y[nn]);
-            }
-        } else {
-            ideal_bounds = singleRootIdealBounds(N, camera, coords, nodes, hull);
-        }
-    }
+        break :blk distortbounds.DistortBounds.fromCoords2D(N, nodes);
+    } else blk: {
+        const visibility = calcHighOrdVisibility(N, camera, coords, hull, route_multiroot) orelse return null;
+        if (root_class_out) |out| out.* = visibility.root_class;
+        break :blk visibility.ideal_bounds;
+    };
 
     const walk = ideal_bounds.intersect(ideal_sensor) orelse return null;
 
@@ -377,6 +363,7 @@ pub fn calcVisibleNodeBBoxHighOrd(
             0,
             ideal_sensor,
             (rasterconfig.DistortionTuning{}).edge_spacing_px,
+            true,
             null,
         ) orelse return null;
         return bounds.box_ints;
@@ -389,6 +376,7 @@ pub fn calcVisibleNodeBBoxHighOrd(
         elem_idx,
         hull,
         0,
+        true,
         null,
     );
 }
@@ -401,6 +389,7 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
     elem_idx: usize,
     hull: rasterconfig.SingleRootHullConfig,
     raster_halo_px: u16,
+    route_multiroot: bool,
     root_class_out: ?*?ElemRootClass,
 ) ?ElemBBox {
     comptime {
@@ -412,47 +401,55 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
     const N = comptime MT.getNodesNum();
     const coords_clip = gatherElemNodeCoords(N, coords_nodes, connect, elem_idx);
 
-    if (isElemBehindCamera(N, coords_clip)) {
-        return null;
-    }
-    if (!isNodeZInvertible(N, coords_clip)) {
-        return null;
-    }
+    const visibility = calcHighOrdVisibility(N, camera, coords_clip, hull, route_multiroot) orelse return null;
+    if (root_class_out) |out| out.* = visibility.root_class;
+    return calcBBoxFromBounds(camera, elem_idx, visibility.ideal_bounds, raster_halo_px);
+}
 
-    const coords_ideal_raster = projectClipToIdealRaster(N, camera, coords_clip);
-    const root_class = classifyHighOrdFacing(N, coords_ideal_raster) orelse
-        return null;
-    if (root_class_out) |out| out.* = root_class;
+const HighOrdVisibility = struct {
+    ideal_bounds: distortbounds.DistortBounds,
+    root_class: ElemRootClass,
+};
 
-    if (root_class == .multi_root) {
-        const points = hullmultiroot.HullMultiRoot.buildPointsFromClip(N, camera, coords_clip);
+fn calcHighOrdVisibility(
+    comptime N: usize,
+    camera: *const cameraprojops.CameraPrepared,
+    coords_clip: ElemCoords(N),
+    hull: rasterconfig.SingleRootHullConfig,
+    route_multiroot: bool,
+) ?HighOrdVisibility {
+    if (isElemBehindCamera(N, coords_clip) or !isNodeZInvertible(N, coords_clip)) return null;
+
+    const controls = elemfacing.buildControls(N, coords_clip.x, coords_clip.y, coords_clip.z);
+    const root_class = classifyControls(N, controls) orelse return null;
+
+    if (route_multiroot and root_class == .multi_root) {
+        const points = buildMultiRootBounds(N, camera, controls);
         if (points.count < 3) return null;
         var bounds = distortbounds.DistortBounds.initEmpty();
         for (0..points.count) |nn| {
             bounds.include(points.x[nn], points.y[nn]);
         }
-        return calcBBoxFromBounds(camera, elem_idx, bounds, raster_halo_px);
+        return .{ .ideal_bounds = bounds, .root_class = root_class };
     }
 
-    return calcBBoxFromBounds(
-        camera,
-        elem_idx,
-        singleRootIdealBounds(N, camera, coords_clip, coords_ideal_raster, hull),
-        raster_halo_px,
-    );
+    return .{
+        .ideal_bounds = singleRootIdealBounds(N, camera, coords_clip, hull),
+        .root_class = root_class,
+    };
 }
 
 fn singleRootIdealBounds(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: ElemCoords(N),
-    projected: RasterCoords2D(N),
     hull: rasterconfig.SingleRootHullConfig,
 ) distortbounds.DistortBounds {
     if (hull.mode != .off) {
         const points = hulladaptive.HullAdaptive.buildPointsFromClip(N, camera, coords, hull.fallback);
         return distortbounds.DistortBounds.fromCoords2D(points.x.len, points);
     }
+    const projected = projectClipToIdealRaster(N, camera, coords);
     var bounds = distortbounds.DistortBounds.fromCoords2D(N, projected);
     const pad = hull.nodal_bbox_padding_fraction *
         @max(bounds.x_max - bounds.x_min, bounds.y_max - bounds.y_min);
@@ -537,7 +534,7 @@ pub fn prepareVisibleAdaptiveHullsRange(
     const NH = comptime MT.getNumHullPoints();
 
     for (visible_start..visible_end) |pp| {
-        if (root_classes[pp] == .multi_root) continue;
+        if (root_classes.len != 0 and root_classes[pp] == .multi_root) continue;
         var coords_elem: ElemCoords(N) = undefined;
         const sx = elem_coords.getSlice(&[_]usize{ pp, 0, 0 }, 1);
         const sy = elem_coords.getSlice(&[_]usize{ pp, 1, 0 }, 1);
@@ -637,103 +634,37 @@ fn isTri3BackfaceRaster(coords_raster: RasterCoords2D(3)) bool {
     return signed_area <= tol.culling.tri3_signed_area;
 }
 
-fn isHighOrdBackface(
-    comptime N: usize,
-    coords_raster: RasterCoords2D(N),
-) bool {
-    return classifyHighOrdFacing(N, coords_raster) == null;
-}
-
 pub fn classifyHighOrdFacing(
     comptime N: usize,
-    coords_raster: RasterCoords2D(N),
+    coords_clip: ElemCoords(N),
 ) ?ElemRootClass {
-    const nodal_derivs = comptime shapefun.getNodalDerivs(N);
-    var determinants: [N + 1]F = undefined;
-    var max_abs: F = 0.0;
-    for (0..N) |nn| {
-        var dx_dxi: F = 0.0;
-        var dx_deta: F = 0.0;
-        var dy_dxi: F = 0.0;
-        var dy_deta: F = 0.0;
-
-        for (0..N) |mm| {
-            dx_dxi += nodal_derivs.dNu[nn][mm] * coords_raster.x[mm];
-            dx_deta += nodal_derivs.dNv[nn][mm] * coords_raster.x[mm];
-            dy_dxi += nodal_derivs.dNu[nn][mm] * coords_raster.y[mm];
-            dy_deta += nodal_derivs.dNv[nn][mm] * coords_raster.y[mm];
-        }
-
-        const determinant = dx_dxi * dy_deta - dx_deta * dy_dxi;
-        determinants[nn] = determinant;
-        max_abs = @max(max_abs, @abs(determinant));
-    }
-
-    const centroid_xi: F = if (N == 6) 1.0 / 3.0 else 0.0;
-    const centroid_eta: F = if (N == 6) 1.0 / 3.0 else 0.0;
-    determinants[N] = projectedJacDetAt(
-        N,
-        coords_raster,
-        centroid_xi,
-        centroid_eta,
-    );
-    max_abs = @max(max_abs, @abs(determinants[N]));
-
-    const margin = @max(
-        tol.culling.projected_jacobian_abs,
-        tol.culling.projected_jacobian_rel * max_abs,
-    );
-    var all_front = true;
-    var all_back = true;
-    for (determinants) |determinant| {
-        if (!std.math.isFinite(determinant)) return .multi_root;
-        if (determinant >= -margin) all_front = false;
-        if (determinant <= margin) all_back = false;
-    }
-    if (all_back) return null;
-    if (all_front) return .one_root;
-    return .multi_root;
+    return classifyControls(N, elemfacing.buildControls(N, coords_clip.x, coords_clip.y, coords_clip.z));
 }
 
-pub fn classifyElemFacing(
-    comptime MT: geometrykernels.MeshType,
-    camera: *const cameraprojops.CameraPrepared,
-    coords_nodes: *const meshtypes.Coords,
-    connect: *const meshtypes.Connect,
-    elem_idx: usize,
-) ?ElemRootClass {
-    comptime {
-        if (MT == .tri3 or MT == .tri3opt) {
-            @compileError("classifyElemFacing requires a Newton element");
-        }
-    }
-    const N = comptime MT.getNodesNum();
-    const coords_clip = gatherElemNodeCoords(N, coords_nodes, connect, elem_idx);
-    const coords_raster = projectClipToIdealRaster(N, camera, coords_clip);
-    return classifyHighOrdFacing(N, coords_raster);
-}
-
-pub fn projectedJacDetAt(
+fn classifyControls(
     comptime N: usize,
-    coords_raster: RasterCoords2D(N),
-    xi: F,
-    eta: F,
-) F {
-    var weights: [N]F = undefined;
-    var d_xi: [N]F = undefined;
-    var d_eta: [N]F = undefined;
-    shapefun.shapeFunc(N, xi, eta, &weights, &d_xi, &d_eta);
-    var dx_dxi: F = 0.0;
-    var dx_deta: F = 0.0;
-    var dy_dxi: F = 0.0;
-    var dy_deta: F = 0.0;
-    for (0..N) |nn| {
-        dx_dxi += d_xi[nn] * coords_raster.x[nn];
-        dx_deta += d_eta[nn] * coords_raster.x[nn];
-        dy_dxi += d_xi[nn] * coords_raster.y[nn];
-        dy_deta += d_eta[nn] * coords_raster.y[nn];
-    }
-    return dx_dxi * dy_deta - dx_deta * dy_dxi;
+    controls: elemfacing.Controls(bernstein.controlCount(N)),
+) ?ElemRootClass {
+    return switch (elemfacing.classify(N, controls, tol.culling.projective_z_min)) {
+        .front => .one_root,
+        .back => null,
+        .uncertain => .multi_root,
+    };
+}
+
+fn buildMultiRootBounds(
+    comptime N: usize,
+    camera: *const cameraprojops.CameraPrepared,
+    controls: elemfacing.Controls(bernstein.controlCount(N)),
+) hullmultiroot.HullMultiRoot.Points {
+    const K = comptime bernstein.controlCount(N);
+    const Axis = @Vector(K, F);
+    const SourceAxis = @Vector(K, f64);
+    return hullmultiroot.HullMultiRoot.buildPointsFromControls(K, camera, .{
+        .x = @as(Axis, @floatCast(@as(SourceAxis, controls.x))),
+        .y = @as(Axis, @floatCast(@as(SourceAxis, controls.y))),
+        .z = @as(Axis, @floatCast(@as(SourceAxis, controls.z))),
+    });
 }
 
 pub fn projectedJacDetPhysical(
@@ -1039,6 +970,7 @@ test "fixed scalar and SIMD bounds recover the distorted triangle interior" {
         0,
         sensor,
         1.0,
+        true,
         null,
     )).?;
     const old_bbox = calcVisibleNodeBBoxTri3(
@@ -1355,9 +1287,6 @@ test "calcVisibleNodeBBoxHighOrd on_screen" {
 
 test "calcVisibleNodeBBoxHighOrd backface" {
     const allocator = std.testing.allocator;
-    const camera = try initTestCullCamera(allocator);
-    defer camera.deinit(allocator);
-
     var coords = try initElemCoords(
         6,
         allocator,
@@ -1371,8 +1300,7 @@ test "calcVisibleNodeBBoxHighOrd backface" {
     defer connect.deinit(allocator);
 
     const coords_clip = gatherElemNodeCoords(6, &coords, &connect, 0);
-    const coords_ideal = projectClipToIdealRaster(6, &camera, coords_clip);
-    try std.testing.expect(isHighOrdBackface(6, coords_ideal));
+    try std.testing.expect(classifyHighOrdFacing(6, coords_clip) == null);
 }
 
 test "calcVisibleNodeBBoxHighOrd behind_camera" {
@@ -1663,7 +1591,7 @@ test "single-root hull modes select ideal binning bounds before distortion" {
         .y_min = 0,
         .y_max = 10,
     };
-    const adaptive = calcVisibleDistortBBox(.quad4, &distorted, &coords, &connect, 0, .{}, 0, sensor, 1, null).?;
+    const adaptive = calcVisibleDistortBBox(.quad4, &distorted, &coords, &connect, 0, .{}, 0, sensor, 1, true, null).?;
     const binning_only = calcVisibleDistortBBox(
         .quad4,
         &distorted,
@@ -1674,6 +1602,7 @@ test "single-root hull modes select ideal binning bounds before distortion" {
         0,
         sensor,
         1,
+        true,
         null,
     ).?;
     try std.testing.expectEqualDeep(adaptive, binning_only);
@@ -1687,6 +1616,7 @@ test "single-root hull modes select ideal binning bounds before distortion" {
         0,
         sensor,
         1,
+        true,
         null,
     ).?;
     const expected = distortbounds.sampleRectEdges(&distorted, .{

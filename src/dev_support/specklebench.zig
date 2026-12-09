@@ -97,7 +97,11 @@ const Scratch = struct {
     image: Accumulator = .{},
     simd_chunks: []simd.SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
-    multi_root_child_masks: []u8,
+    multi_root_remaining: []u8,
+    multi_root_inv_z: []F,
+    multi_root_refined_remaining: []u16,
+    multi_root_initial_mask: []u8,
+    multi_root_refined_order: []u64,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -116,7 +120,11 @@ const Scratch = struct {
             .inv_z = try alloc.alignedAlloc(F, .@"64", count),
             .simd_chunks = try alloc.alloc(simd.SubpxSimdChunk, @divFloor(count + S - 1, S)),
             .multi_root_candidate_indices = try alloc.alloc(u32, count),
-            .multi_root_child_masks = try alloc.alloc(u8, count),
+            .multi_root_initial_mask = &.{},
+            .multi_root_refined_order = &.{},
+            .multi_root_refined_remaining = &.{},
+            .multi_root_remaining = try alloc.alloc(u8, if (F == f64) count else 0),
+            .multi_root_inv_z = try alloc.alloc(F, count),
             .mask = try alloc.alignedAlloc(bool, .@"64", count),
             .xi = try alloc.alignedAlloc(F, .@"64", count),
             .eta = try alloc.alignedAlloc(F, .@"64", count),
@@ -221,7 +229,7 @@ pub const Geometry = struct {
         var on_screen: usize = 0;
         for (0..elems) |ee| {
             const nodes = frontend.gatherElemNodeCoords(N, &coords_nodes, &connect, ee);
-            const facing = frontend.classifyElemFacing(.tri6, cam, &coords_nodes, &connect, ee);
+            const facing = frontend.classifyHighOrdFacing(N, nodes);
             // Backfaces stay in the one-root bin for timed rejection.
             root_classes[ee] = facing orelse .one_root;
             has_multiroot = has_multiroot or facing == .multi_root;
@@ -384,13 +392,12 @@ pub const Evaluation = struct {
                         const overlaps = geometry.tiling.overlaps[range.start .. range.start + range.count];
                         for (overlaps) |overlap| {
                             const nodes = try frontend.loadElemVec3Slices(N, F, &geometry.coords, overlap.elem_idx);
-                            var raster_nodes: frontend.RasterCoords2D(N) = undefined;
-                            const offsets = eval.cam.calcRasterOffsets();
-                            for (0..N) |nn| {
-                                raster_nodes.x[nn] = nodes.x[nn] / nodes.z[nn] + offsets.x_off;
-                                raster_nodes.y[nn] = nodes.y[nn] / nodes.z[nn] + offsets.y_off;
-                            }
-                            if (frontend.classifyHighOrdFacing(N, raster_nodes) == null) {
+                            const coords: frontend.ElemCoords(N) = .{
+                                .x = nodes.x[0..N].*,
+                                .y = nodes.y[0..N].*,
+                                .z = nodes.z[0..N].*,
+                            };
+                            if (frontend.classifyHighOrdFacing(N, coords) == null) {
                                 worker.backface_rejections += 1;
                                 continue;
                             }

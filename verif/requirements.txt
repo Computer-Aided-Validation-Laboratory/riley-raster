@@ -1,2 +1,5 @@
 numpy>=2.0
 scipy>=1.14
+
+shapely>=2.0
+contourpy>=1.3

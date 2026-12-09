@@ -147,7 +147,7 @@ def c1(case,i,element,family,level,matrix,centre,cam,mesh):
     valid=np.isfinite(uv).all(axis=-1)&(xyz[...,2]>0)&(closure<=p.REFERENCE_ACCURACY)
     signed_distance=distance_to_parent_boundary(element,uv)
     # Scale parent distance conservatively relative to the pixel-space map.
-    boundary_tol=p.B1_BOUNDARY_TOL/max(np.linalg.norm(matrix,ord=2),1)
+    boundary_tol=p.C1_BOUNDARY_TOL/max(np.linalg.norm(matrix,ord=2),1)
     ties=valid&(abs(signed_distance)<=boundary_tol)
     expected=valid&(signed_distance>=0)
     image=case.image([mesh],cam,fields=True)

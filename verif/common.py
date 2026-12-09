@@ -39,7 +39,8 @@ def stem(case):
 
 
 def binary(case):
-    return ROOT / "bin" / f"verif_{stem(case)}"
+    bin_dir = Path(os.environ.get("RILEY_VERIF_BIN_DIR", ROOT / "bin"))
+    return bin_dir / f"verif_{stem(case)}"
 
 
 def preflight(cases):
@@ -148,16 +149,17 @@ def summarize_modes(path, rows):
         mode = row.get("mode") or "oracle"
         status = row["status"]
         totals[mode][status] += 1
-        key = (mode, row.get("element"), row.get("family"), row.get("root_count"))
+        key = (mode, row.get("population"), row.get("element"),
+               row.get("projected_family") or row.get("family"), row.get("root_count"))
         groups[key][status] += 1
     csv_rows(path/"mode_summary.csv", [
         dict(mode=mode, **{status: counter[status] for status in statuses})
         for mode, counter in totals.items()
     ])
     csv_rows(path/"stratified_summary.csv", [
-        dict(mode=mode, element=element, family=family, root_count=root_count,
+        dict(mode=mode, population=population, element=element, family=family, root_count=root_count,
              **{status: counter[status] for status in statuses})
-        for (mode, element, family, root_count), counter in groups.items()
+        for (mode, population, element, family, root_count), counter in groups.items()
     ])
 
 
@@ -179,11 +181,12 @@ class Case:
         self.start = time.perf_counter()
         self.native_seconds = 0
         self.native_lock = Lock()
+        self.verbose = case != "D"
 
     def config(self, **values):
         index = len(self.configs)
         self.configs.append(dict(config_id=index, **values))
-        if index and index % 100 == 0:
+        if self.verbose and index and index % 100 == 0:
             print(f"{self.case}: starting configuration {index}", flush=True)
         return index
 
@@ -215,11 +218,15 @@ class Case:
                 key=hashlib.sha256(serialized.encode()).hexdigest()[:16]
                 failure = self.failures / f"native_{key}.json"
                 failure.write_text(serialized)
+                if self.case == "D":
+                    diagnostic = failure.with_suffix(".stderr.log")
+                    diagnostic.write_bytes(run.stderr)
+                    raise RuntimeError(f"native return code {run.returncode}. Replay {failure}. Stderr {diagnostic}.")
                 raise RuntimeError(f"native return code {run.returncode}. Replay {failure}. "
                                    + run.stderr.decode(errors="replace")[-3000:])
         return np.frombuffer(run.stdout, dtype=np.float64)
 
-    def render(self, meshes, cameras, fields=False, threads=p.RENDER_THREADS, robust=False, depth=False):
+    def render(self, meshes, cameras, fields=False, threads=p.RENDER_THREADS, solver_mode="multiroot_robust", depth=False):
         width, height = cameras[0]["size"]
         channels = 4 if depth else 3 if fields else 1
         shape = (channels,) if cameras[0]["pixel"] is not None else (channels, height, width)
@@ -229,7 +236,7 @@ class Case:
         for index in range(0, len(cameras), limit):
             batch = cameras[index:index+limit]
             data = self.native("render", batch, meshes=meshes, fields=fields,
-                               threads=min(threads, max(1, len(batch) * 4)), robust=robust, depth=depth)
+                               threads=min(threads, max(1, len(batch) * 4)), solver_mode=solver_mode, depth=depth)
             yield from data.reshape(len(batch), *shape)
 
     def image(self, meshes, camera_input, fields=False):
@@ -264,13 +271,22 @@ def launch(case_id, run):
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke", action="store_true", default=p.SMOKE_MODE)
     parser.add_argument("--output")
+    if case_id == "D":
+        parser.add_argument("--verbose", action="store_true", help="Show comparison progress and tracebacks")
     args = parser.parse_args()
     preflight((case_id,))
     case = Case(case_id, args.smoke, args.output)
+    if case_id == "D":
+        case.verbose = args.verbose
     try:
         run(case)
     except Exception as error:
         import traceback
-        traceback.print_exc()
+        if case.verbose:
+            traceback.print_exc()
+        else:
+            diagnostic = case.path / "exception.log"
+            diagnostic.write_text(traceback.format_exc())
+            print(f"{case_id}: {type(error).__name__}; traceback in {diagnostic}", file=sys.stderr)
         case.row(None, "UNRESOLVED", reason=str(error))
     raise SystemExit(case.finish())

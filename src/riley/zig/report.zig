@@ -195,6 +195,10 @@ pub const BenchLog = struct {
     total_solver_iters: u64 = 0,
     solver_diverged: u64 = 0,
     coherent: CoherentStats = .{},
+    multiroot_admitted: u64 = 0,
+    multiroot_attempts: u64 = 0,
+    multiroot_lane_slots: u64 = 0,
+    multiroot_early: [9]u64 = @splat(0),
     tess_checks: u64 = 0,
     tess_passes: u64 = 0,
     total_shaded_px: u64 = 0,
@@ -364,6 +368,10 @@ pub fn reduceBenchLog(dst: *BenchLog, src: *const BenchLog) void {
     inline for (@typeInfo(CoherentStats).@"struct".field_names) |field_name| {
         @field(dst.coherent, field_name) += @field(src.coherent, field_name);
     }
+    dst.multiroot_admitted += src.multiroot_admitted;
+    dst.multiroot_attempts += src.multiroot_attempts;
+    dst.multiroot_lane_slots += src.multiroot_lane_slots;
+    for (&dst.multiroot_early, src.multiroot_early) |*out, count| out.* += count;
     dst.tess_checks += src.tess_checks;
     dst.tess_passes += src.tess_passes;
     dst.total_shaded_px += src.total_shaded_px;
@@ -461,6 +469,21 @@ pub fn ReportContext(comptime mode: rasterconfig.ReportMode) type {
                 bench_log.solver_calls += solver_calls;
                 bench_log.total_solver_iters += solver_iters;
             }
+        }
+
+        pub inline fn recordMultirootAdmitted(self: @This(), samples: u64) void {
+            if (self.bench()) |log| log.multiroot_admitted += samples;
+        }
+
+        pub inline fn recordMultirootPacket(self: @This(), lanes: u64, capacity: u64) void {
+            if (self.bench()) |log| {
+                log.multiroot_attempts += lanes;
+                log.multiroot_lane_slots += capacity;
+            }
+        }
+
+        pub inline fn recordMultirootEarly(self: @This(), seed: usize, samples: u64) void {
+            if (self.bench()) |log| log.multiroot_early[seed] += samples;
         }
 
         pub inline fn recordTessChecks(self: @This(), tess_checks: u64) void {
