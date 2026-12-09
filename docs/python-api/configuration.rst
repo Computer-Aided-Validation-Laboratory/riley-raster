@@ -58,7 +58,7 @@ Raster controls
    :members:
    :undoc-members:
 
-.. autoclass:: riley.HullMode
+.. autoclass:: riley.SingleRootHullMode
    :members:
    :undoc-members:
 
@@ -70,7 +70,7 @@ Raster controls
    :members:
    :undoc-members:
 
-.. autoclass:: riley.MultirootSolverMode
+.. autoclass:: riley.SolverMode
    :members:
    :undoc-members:
 

@@ -38,10 +38,8 @@ from riley.types import (
     FuncShaderBuiltin,
     FuncCoordMode,
     NormalType,
-    HullMode,
     NewtonSeedMode,
     NewtonSeedReuse,
-    MultirootSolverMode,
     EdgeFunMode,
     ValidateInput,
     CameraCoordSys,
@@ -285,13 +283,12 @@ def _make_raster_config(config: Any, keepalive: list[Any]) -> cr.CRasterConfig:
         config_out.parallel_mode = 2
         config_out.thread_count = int(config.parallel)
     config_out.save_strategy = int(config.save_strategy)
-    config_out.oneroot_hull_mode = int(config.oneroot_hull_mode)
     config_out.oneroot_newton_seed_mode = int(config.oneroot_newton_seed_mode)
     config_out.oneroot_newton_seed_reuse = int(
         config.oneroot_newton_seed_reuse,
     )
     config_out.oneroot_edge_fun_mode = int(config.oneroot_edge_fun_mode)
-    config_out.multiroot_mode = int(config.multiroot_mode)
+    config_out.solver_mode = int(config.solver_mode)
     config_out.multiroot_edge_fun_mode = int(config.multiroot_edge_fun_mode)
     config_out.validate_input = int(config.validate_input)
     config_out.report_perf = int(config.report_perf)
@@ -318,13 +315,21 @@ def _make_raster_config(config: Any, keepalive: list[Any]) -> cr.CRasterConfig:
     config_out.global_subpx_stripe_size_override = int(
         config.global_subpx_stripe_size_override,
     )
-    config_out.raster_halo_px_override = int(config.raster_halo_px_override)
+    halo_override = config.raster_halo_px_override
+    config_out.raster_halo_px_override = 0 if halo_override is None else int(halo_override)
     config_out.save_frame_buff_count = int(config.save_frame_buffer_count)
     config_out.buffer_mode = int(config.buffer_mode)
     config_out.edge_spacing_px = float(config.edge_spacing_px)
     output_name_format = config.output_name_format.encode("utf-8")
     config_out.output_name_format = output_name_format
     keepalive.append(output_name_format)
+    config_out.oneroot_hull_stages = int(config.oneroot_hull_stages)
+    config_out.oneroot_hull_fallback = int(config.oneroot_hull_fallback)
+    config_out.oneroot_nodal_bbox_padding_fraction = float(
+        config.oneroot_nodal_bbox_padding_fraction
+    )
+    config_out.multiroot_patch_certificate = int(config.multiroot_patch_certificate)
+    config_out.has_raster_halo_px_override = halo_override is not None
     return config_out
 
 

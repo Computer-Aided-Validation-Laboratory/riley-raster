@@ -16,6 +16,16 @@ cdef extern from "riley.h":
     const uint32_t RILEY_SPECKLE_GAUSSIAN
     const uint32_t RILEY_SPECKLE_PERLIN
     const int RILEY_SPECKLE_BITS_NONE
+    const uint32_t RILEY_SOLVER_MULTIROOT_FAST
+    const uint32_t RILEY_SOLVER_MULTIROOT_ROBUST
+    const uint32_t RILEY_SOLVER_SINGLEROOT
+    const uint32_t RILEY_HULL_STAGES_OFF
+    const uint32_t RILEY_HULL_STAGES_BINNING_ONLY
+    const uint32_t RILEY_HULL_STAGES_BINNING_AND_PRE_NEWTON
+    const uint32_t RILEY_HULL_FALLBACK_NONE
+    const uint32_t RILEY_HULL_FALLBACK_CONVEX
+    const uint32_t RILEY_PATCH_CERTIFICATE_BERNSTEIN
+    const uint32_t RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU
 
     ctypedef struct CVec2U32:
         uint32_t x
@@ -292,11 +302,14 @@ cdef extern from "riley.h":
         uint32_t parallel_mode
         uint16_t thread_count
         uint32_t save_strategy
-        uint32_t oneroot_hull_mode
+        uint32_t oneroot_hull_stages
+        uint32_t oneroot_hull_fallback
+        double oneroot_nodal_bbox_padding_fraction
         uint32_t oneroot_newton_seed_mode
         uint32_t oneroot_newton_seed_reuse
         uint32_t oneroot_edge_fun_mode
-        uint32_t multiroot_mode
+        uint32_t solver_mode
+        uint32_t multiroot_patch_certificate
         uint32_t multiroot_edge_fun_mode
         uint32_t validate_input
         uint32_t report_perf
@@ -312,12 +325,14 @@ cdef extern from "riley.h":
         uint16_t global_subpx_stripe_size_max
         uint16_t global_subpx_stripe_size_override
         uint16_t raster_halo_px_override
+        uint8_t has_raster_halo_px_override
         size_t save_frame_buff_count
         uint32_t buffer_mode
         const char* output_name_format
         double edge_spacing_px
 
     size_t rileyGetLastError(uint8_t * out_buf, size_t out_buf_len)
+    void rileyDefaultRasterConfig(CRasterConfig * out_config)
     int rileyRoiCentFromCoords(const CArray2DF64 * in_coords, CVec3F64 * out_cent)
     int rileyRoiCentOverMeshes(const CArray2DF64 * in_coords, size_t coords_len, CVec3F64 * out_cent)
     int rileyPosFrameCoords(const CArray2DF64 * in_coords, CVec2U32 pixels_num, CVec2F64 pixels_size, double focal_length, CVec3F64 rot_world, double fov_scale, uint32_t fit_mode, const CVec3F64 * target, CVec3F64 * out_pos)

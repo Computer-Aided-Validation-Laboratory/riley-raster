@@ -404,11 +404,14 @@ pub const CRasterConfig = extern struct {
     parallel_mode: u32,
     thread_count: u16,
     save_strategy: u32,
-    oneroot_hull_mode: u32,
+    oneroot_hull_stages: u32,
+    oneroot_hull_fallback: u32,
+    oneroot_nodal_bbox_padding_fraction: F,
     oneroot_newton_seed_mode: u32,
     oneroot_newton_seed_reuse: u32,
     oneroot_edge_fun_mode: u32,
-    multiroot_mode: u32,
+    solver_mode: u32,
+    multiroot_patch_certificate: u32,
     multiroot_edge_fun_mode: u32,
     validate_input: u32,
     report_perf: u32,
@@ -424,11 +427,23 @@ pub const CRasterConfig = extern struct {
     global_subpx_stripe_size_max: u16,
     global_subpx_stripe_size_override: u16,
     raster_halo_px_override: u16,
+    has_raster_halo_px_override: u8,
     save_frame_buff_count: usize,
     buffer_mode: u32,
     output_name_format: ?[*:0]const u8,
     edge_spacing_px: F,
 };
+
+pub const RILEY_SOLVER_MULTIROOT_FAST: u32 = 1;
+pub const RILEY_SOLVER_MULTIROOT_ROBUST: u32 = 2;
+pub const RILEY_SOLVER_SINGLEROOT: u32 = 0;
+pub const RILEY_HULL_STAGES_OFF: u32 = 0;
+pub const RILEY_HULL_STAGES_BINNING_ONLY: u32 = 1;
+pub const RILEY_HULL_STAGES_BINNING_AND_PRE_NEWTON: u32 = 2;
+pub const RILEY_HULL_FALLBACK_NONE: u32 = 0;
+pub const RILEY_HULL_FALLBACK_CONVEX: u32 = 1;
+pub const RILEY_PATCH_CERTIFICATE_BERNSTEIN: u32 = 0;
+pub const RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU: u32 = 1;
 
 fn clearLastError() void {
     @memset(last_error_buf[0..], 0);
@@ -585,14 +600,6 @@ fn subpxCenterMapFromC(subpx_map: u32) !riley.SubPixelCenterMap {
     };
 }
 
-fn hullConfigFromC(hull_mode: u32) !riley.SingleRootHullConfig {
-    return switch (hull_mode) {
-        1 => .{},
-        2 => .{ .fallback = .convex },
-        else => error.InvalidHullMode,
-    };
-}
-
 fn newtonSeedModeFromC(
     seed_mode: u32,
 ) !riley.NewtonSeedMode {
@@ -613,13 +620,14 @@ fn newtonSeedReuseFromC(
     };
 }
 
-fn multirootModeFromC(
+fn solverModeFromC(
     mode: u32,
 ) !riley.SolverMode {
     return switch (mode) {
-        0 => .multiroot_fast,
-        1 => .multiroot_robust,
-        else => error.InvalidMultirootSolverMode,
+        RILEY_SOLVER_MULTIROOT_FAST => .multiroot_fast,
+        RILEY_SOLVER_MULTIROOT_ROBUST => .multiroot_robust,
+        RILEY_SOLVER_SINGLEROOT => .singleroot,
+        else => error.InvalidSolverMode,
     };
 }
 
@@ -1916,9 +1924,30 @@ fn buildRasterConfig(
         else => return error.InvalidParallelMode,
     };
     config.save_strategy = try saveStrategyFromC(in_config.save_strategy);
-    config.advanced.solver.oneroot.hull = try hullConfigFromC(
-        in_config.oneroot_hull_mode,
-    );
+    config.advanced.solver.oneroot.hull = .{
+        .mode = switch (in_config.oneroot_hull_stages) {
+            RILEY_HULL_STAGES_OFF => .off,
+            RILEY_HULL_STAGES_BINNING_ONLY => .on_binning_only,
+            RILEY_HULL_STAGES_BINNING_AND_PRE_NEWTON => .on_binning_and_pre_newton,
+            else => return error.InvalidSingleRootHullStages,
+        },
+        .fallback = switch (in_config.oneroot_hull_fallback) {
+            RILEY_HULL_FALLBACK_NONE => .none,
+            RILEY_HULL_FALLBACK_CONVEX => .convex,
+            else => return error.InvalidSingleRootHullFallback,
+        },
+        .nodal_bbox_padding_fraction = in_config.oneroot_nodal_bbox_padding_fraction,
+    };
+    config.advanced.solver.multiroot.patch_certificate = switch (in_config.multiroot_patch_certificate) {
+        RILEY_PATCH_CERTIFICATE_BERNSTEIN => .bernstein,
+        RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU => .bernstein_solzhu,
+        else => return error.InvalidMultirootPatchCertificate,
+    };
+    if (!std.math.isFinite(in_config.oneroot_nodal_bbox_padding_fraction) or
+        in_config.oneroot_nodal_bbox_padding_fraction < 0)
+    {
+        return error.InvalidNodalBBoxPadding;
+    }
     config.advanced.solver.oneroot.newton_seed_mode = try newtonSeedModeFromC(
         in_config.oneroot_newton_seed_mode,
     );
@@ -1928,8 +1957,8 @@ fn buildRasterConfig(
     config.advanced.solver.oneroot.edge_fun_mode = try edgeFunModeFromC(
         in_config.oneroot_edge_fun_mode,
     );
-    config.advanced.solver.mode = try multirootModeFromC(
-        in_config.multiroot_mode,
+    config.advanced.solver.mode = try solverModeFromC(
+        in_config.solver_mode,
     );
     config.advanced.solver.multiroot.edge_fun_mode = try edgeFunModeFromC(
         in_config.multiroot_edge_fun_mode,
@@ -1985,10 +2014,7 @@ fn buildRasterConfig(
         else
             in_config.global_subpx_stripe_size_override;
     config.advanced.raster.raster_halo_px_override =
-        if (in_config.raster_halo_px_override == 0)
-            null
-        else
-            in_config.raster_halo_px_override;
+        if (in_config.has_raster_halo_px_override != 0) in_config.raster_halo_px_override else null;
     if (in_config.save_frame_buff_count != 0) {
         config.output.save_frame_buff_count = in_config.save_frame_buff_count;
     }
@@ -1998,6 +2024,46 @@ fn buildRasterConfig(
     }
 
     return config;
+}
+
+/// Initialise a C config with the native Zig raster defaults.
+pub export fn rileyDefaultRasterConfig(out_config: *CRasterConfig) void {
+    const config: riley.RasterConfig = .{};
+    const solver = config.advanced.solver;
+    const hull = solver.oneroot.hull;
+    var result = std.mem.zeroes(CRasterConfig);
+    result.render_mode = @backingInt(config.render_mode);
+    result.save_strategy = @backingInt(config.save_strategy);
+    result.oneroot_newton_seed_mode = @backingInt(solver.oneroot.newton_seed_mode);
+    result.oneroot_newton_seed_reuse = @backingInt(solver.oneroot.newton_seed_reuse);
+    result.oneroot_edge_fun_mode = @backingInt(solver.oneroot.edge_fun_mode);
+    result.solver_mode = switch (solver.mode) {
+        .multiroot_fast => RILEY_SOLVER_MULTIROOT_FAST,
+        .multiroot_robust => RILEY_SOLVER_MULTIROOT_ROBUST,
+        .singleroot => RILEY_SOLVER_SINGLEROOT,
+    };
+    result.multiroot_edge_fun_mode = @backingInt(solver.multiroot.edge_fun_mode);
+    result.validate_input = @backingInt(config.validation);
+    result.report_perf = @backingInt(config.report_perf);
+    result.report_console = @intFromBool(config.report_console);
+    result.disk_save_overlap = @intFromBool(config.output.disk_save_overlap);
+    result.buffer_mode = @backingInt(config.advanced.raster.buffer_mode);
+    result.edge_spacing_px = config.advanced.distortion.edge_spacing_px;
+    result.oneroot_hull_stages = switch (hull.mode) {
+        .off => RILEY_HULL_STAGES_OFF,
+        .on_binning_only => RILEY_HULL_STAGES_BINNING_ONLY,
+        .on_binning_and_pre_newton => RILEY_HULL_STAGES_BINNING_AND_PRE_NEWTON,
+    };
+    result.oneroot_hull_fallback = switch (hull.fallback) {
+        .none => RILEY_HULL_FALLBACK_NONE,
+        .convex => RILEY_HULL_FALLBACK_CONVEX,
+    };
+    result.oneroot_nodal_bbox_padding_fraction = hull.nodal_bbox_padding_fraction;
+    result.multiroot_patch_certificate = switch (solver.multiroot.patch_certificate) {
+        .bernstein => RILEY_PATCH_CERTIFICATE_BERNSTEIN,
+        .bernstein_solzhu => RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU,
+    };
+    out_config.* = result;
 }
 
 fn buildImageBuff(
@@ -2779,6 +2845,54 @@ pub export fn rileyRaster(
     return 0;
 }
 
+test "C raster initializer matches the complete native raster config" {
+    var input: CRasterConfig = undefined;
+    rileyDefaultRasterConfig(&input);
+    const expected: riley.RasterConfig = .{};
+    try std.testing.expectEqualDeep(expected, try buildRasterConfig(&input));
+}
+
+test "C raster config preserves independent solver policies and explicit zero halo" {
+    var input: CRasterConfig = undefined;
+    rileyDefaultRasterConfig(&input);
+    input.oneroot_hull_stages = RILEY_HULL_STAGES_BINNING_ONLY;
+    input.oneroot_hull_fallback = RILEY_HULL_FALLBACK_CONVEX;
+    input.oneroot_nodal_bbox_padding_fraction = 0.25;
+    input.multiroot_patch_certificate = RILEY_PATCH_CERTIFICATE_BERNSTEIN;
+    input.has_raster_halo_px_override = 1;
+    var expected: riley.RasterConfig = .{};
+    expected.advanced.solver.oneroot.hull = .{
+        .mode = .on_binning_only,
+        .fallback = .convex,
+        .nodal_bbox_padding_fraction = 0.25,
+    };
+    expected.advanced.solver.multiroot.patch_certificate = .bernstein;
+    expected.advanced.raster.raster_halo_px_override = 0;
+
+    for ([_]u32{
+        RILEY_SOLVER_MULTIROOT_FAST,
+        RILEY_SOLVER_MULTIROOT_ROBUST,
+        RILEY_SOLVER_SINGLEROOT,
+    }, [_]riley.SolverMode{ .multiroot_fast, .multiroot_robust, .singleroot }) |tag, mode| {
+        input.solver_mode = tag;
+        expected.advanced.solver.mode = mode;
+        try std.testing.expectEqualDeep(expected, try buildRasterConfig(&input));
+    }
+
+    input.oneroot_hull_stages = RILEY_HULL_STAGES_OFF;
+    expected.advanced.solver.oneroot.hull.mode = .off;
+    try std.testing.expectEqualDeep(expected, try buildRasterConfig(&input));
+
+    input.oneroot_hull_stages = 99;
+    try std.testing.expectError(error.InvalidSingleRootHullStages, buildRasterConfig(&input));
+    input.oneroot_hull_stages = RILEY_HULL_STAGES_OFF;
+    input.oneroot_hull_fallback = 99;
+    try std.testing.expectError(error.InvalidSingleRootHullFallback, buildRasterConfig(&input));
+    input.oneroot_hull_fallback = RILEY_HULL_FALLBACK_CONVEX;
+    input.multiroot_patch_certificate = 99;
+    try std.testing.expectError(error.InvalidMultirootPatchCertificate, buildRasterConfig(&input));
+}
+
 test "C render and dimension queries reject empty scenes before decoding descriptors" {
     const config = std.mem.zeroes(CRasterConfig);
     const expected_dims = dimsFromArray(.{ 1, 2, 3, 4, 5 });
@@ -2817,10 +2931,10 @@ test "C dimension query reports invalid pixels without writing output dimensions
     camera.pixels_num = .{ .x = 8, .y = 6 };
     var cameras = [_]CCameraInput{ camera, camera };
     cameras[1].pixels_num = .{ .x = 4, .y = 12 };
-    var config = std.mem.zeroes(CRasterConfig);
+    var config: CRasterConfig = undefined;
+    rileyDefaultRasterConfig(&config);
     config.validate_input = @backingInt(riley.ValidateInput.off);
     config.save_strategy = @backingInt(riley.SaveStrategy.memory);
-    config.oneroot_hull_mode = 1;
     var dims: CDims5Usize = undefined;
     try std.testing.expectEqual(0, rileyCalcOutputDimsScene(&mesh, 1, &cameras, cameras.len, &config, &dims));
     const expected_dims = dimsFromArray(.{ 2, 1, 1, 12, 8 });

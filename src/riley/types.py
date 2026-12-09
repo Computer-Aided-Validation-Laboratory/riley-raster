@@ -316,18 +316,18 @@ class RasterConfig:
 
     Notes
     -----
-    Tile, stripe, and halo overrides are in pixels; 0 lets the renderer choose.
+    Tile and stripe overrides are in pixels; 0 lets the renderer choose.
+    Use None for automatic halo sizing or 0 for an explicit zero-pixel halo.
     """
 
     render_mode: int = RenderMode.offline
     # Keep this untyped at the Cython boundary until strict validation runs.
     parallel: Any = None
     save_strategy: int = 1
-    oneroot_hull_mode: int = 1
     oneroot_newton_seed_mode: int = 0
     oneroot_newton_seed_reuse: int = 0
     oneroot_edge_fun_mode: int = 0
-    multiroot_mode: int = 0
+    solver_mode: int = 1
     multiroot_edge_fun_mode: int = 1
     validate_input: int = 1
     report_perf: int = 0
@@ -342,11 +342,15 @@ class RasterConfig:
     global_subpx_stripe_size_min: int = 256
     global_subpx_stripe_size_max: int = 4096
     global_subpx_stripe_size_override: int = 0
-    raster_halo_px_override: int = 0
+    raster_halo_px_override: int | None = None
     save_frame_buffer_count: int = 3
     buffer_mode: int = 0
     output_name_format: str = "cam{camera}_frame{frame}_field{field}"
     edge_spacing_px: float = 1.0
+    oneroot_hull_stages: int = 2
+    oneroot_hull_fallback: int = 0
+    oneroot_nodal_bbox_padding_fraction: float = 0.15
+    multiroot_patch_certificate: int = 1
 
     def __post_init__(self) -> None:
         _check_parallel(self.parallel)
@@ -497,11 +501,19 @@ class NormalType(IntEnum):
     averaged = 2
 
 
-class HullMode(IntEnum):
-    """Choose whether adaptive hull construction may fall back to a convex hull."""
+class SingleRootHullMode(IntEnum):
+    """Select the stages that use the adaptive single-root hull."""
 
-    on_no_fallback = 1
-    on_convex_fallback = 2
+    off = 0
+    on_binning_only = 1
+    on_binning_and_pre_newton = 2
+
+
+class AdaptiveHullFallback(IntEnum):
+    """Select the fallback used by adaptive hull construction."""
+
+    none = 0
+    convex = 1
 
 
 class NewtonSeedMode(IntEnum):
@@ -518,11 +530,19 @@ class NewtonSeedReuse(IntEnum):
     last_converged = 1
 
 
-class MultirootSolverMode(IntEnum):
-    """Use child-patch centres alone or also try bounded fallback seeds."""
+class SolverMode(IntEnum):
+    """Select the single-root or multi-root Newton solver policy."""
 
-    fast = 0
-    robust = 1
+    singleroot = 0
+    multiroot_fast = 1
+    multiroot_robust = 2
+
+
+class MultirootPatchCertificate(IntEnum):
+    """Select the certificate used to prune the multi-root search."""
+
+    bernstein = 0
+    bernstein_solzhu = 1
 
 
 class EdgeFunMode(IntEnum):

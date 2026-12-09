@@ -226,17 +226,18 @@ class Case:
                                    + run.stderr.decode(errors="replace")[-3000:])
         return np.frombuffer(run.stdout, dtype=np.float64)
 
-    def render(self, meshes, cameras, fields=False, threads=p.RENDER_THREADS, solver_mode="multiroot_robust", depth=False):
+    def render(self, meshes, cameras, fields=False, threads=p.RENDER_THREADS, solver_mode=None, depth=False):
         width, height = cameras[0]["size"]
         channels = 4 if depth else 3 if fields else 1
         shape = (channels,) if cameras[0]["pixel"] is not None else (channels, height, width)
         worker_reserve = threads * 8 * 1024**2
         per_camera = width * height * channels * 8 + 2 * 1024**2
         limit = max(1, min(p.RENDER_BATCH, (p.MAX_BATCH_BYTES-worker_reserve)//per_camera))
+        solver = {} if solver_mode is None else {"solver_mode": solver_mode}
         for index in range(0, len(cameras), limit):
             batch = cameras[index:index+limit]
             data = self.native("render", batch, meshes=meshes, fields=fields,
-                               threads=min(threads, max(1, len(batch) * 4)), solver_mode=solver_mode, depth=depth)
+                               threads=min(threads, max(1, len(batch) * 4)), depth=depth, **solver)
             yield from data.reshape(len(batch), *shape)
 
     def image(self, meshes, camera_input, fields=False):

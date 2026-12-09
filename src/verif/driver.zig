@@ -82,7 +82,7 @@ const Request = struct {
     surface_depth: bool = false,
     diagnose: bool = false,
     threads: u16 = 1,
-    solver_mode: rasterconfig.SolverMode = .multiroot_robust,
+    solver_mode: rasterconfig.SolverMode = (rasterconfig.SolverTuning{}).mode,
     patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein_solzhu,
     hull: rasterconfig.SingleRootHullConfig = .{},
 };

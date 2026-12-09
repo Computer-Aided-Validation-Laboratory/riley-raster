@@ -83,7 +83,7 @@ pub const DistortionTuning = struct {
 /// Separate tuning for elements classified as single-root or potentially multi-root under
 /// projection.
 pub const SolverTuning = struct {
-    mode: SolverMode = .multiroot_robust,
+    mode: SolverMode = .multiroot_fast,
     oneroot: SolverTuningOneRoot = .{},
     multiroot: SolverTuningMultiroot = .{},
 };
