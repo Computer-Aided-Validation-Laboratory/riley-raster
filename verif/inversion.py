@@ -3,7 +3,7 @@ import json
 import numpy as np
 
 import verif_params as p
-from common import ASSETS, camera, mesh as mesh_data, stats
+from common import A1_A2_INPUTS, EDGE_DATA, camera, mesh as mesh_data, stats
 from reference import (NODES, derivatives, distort, distance_to_parent_boundary, domain,
                        evaluate, from_native, lens_condition, polynomial, project, scene_mesh, tensor)
 
@@ -59,12 +59,11 @@ def a1_evaluate(case,i,element,cam,mesh,geometry,grid,target,canonical):
 
 
 def legacy_a1(case, grid_size):
-    root=ASSETS/"legacy_elements"
-    fixture=json.loads((root/"inputs.json").read_text())
+    fixture=json.loads(A1_A2_INPUTS.read_text())
     cam=camera(size=fixture["size"])
     for entry in fixture["cameras"]:
         element=entry["element"]
-        xyz,connect,displacements=legacy_elements(root,entry)
+        xyz,connect,displacements=legacy_elements(entry)
         source_grid=tensor(element,grid_size)
         excluded = {
             "bulge": p.A1_LEGACY_BULGE_EXCLUDED_FRAMES.get(element, ()),
@@ -94,8 +93,8 @@ def legacy_a1(case, grid_size):
                         (lambda q:q) if element.startswith("tri") else (lambda q:(q+1)/2))
 
 
-def legacy_elements(root,entry):
-    directory=root/entry["directory"]
+def legacy_elements(entry):
+    directory=EDGE_DATA/entry["directory"]
     xyz=np.loadtxt(directory/"coords.csv",delimiter=",",ndmin=2)
     connect=np.loadtxt(directory/"connect.csv",delimiter=",",dtype=int)
     displacements=np.stack([np.loadtxt(directory/f"field_disp_{axis}.csv",delimiter=",",ndmin=2)
@@ -105,7 +104,7 @@ def legacy_elements(root,entry):
 
 def a2(case):
     grid_size = 9 if case.smoke else p.A2_GRID
-    legacy=json.loads((ASSETS/"legacy_elements"/"inputs.json").read_text())
+    legacy=json.loads(A1_A2_INPUTS.read_text())
     for size,lens in itertools.product((p.SIZE,tuple(legacy["size"])),p.LENSES):
         cam = camera(lens=lens,size=size)
         f = cam["focal"]/cam["pitch"]

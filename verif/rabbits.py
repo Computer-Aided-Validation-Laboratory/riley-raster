@@ -1,4 +1,4 @@
-"""Rabbit pixel integration and visibility cases using bundled mesh assets."""
+"""Rabbit pixel integration and visibility cases using the repository rabbit meshes."""
 from functools import lru_cache
 import time
 
@@ -6,12 +6,12 @@ import numpy as np
 from scipy.ndimage import binary_erosion, binary_dilation
 
 import verif_params as p
-from common import ASSETS, camera, mesh
+from common import RABBIT_DATA, camera, mesh
 
 
 @lru_cache
 def load(name,element):
-    directory=ASSETS / f"{name}_{element}"
+    directory=RABBIT_DATA / f"{name}_{element}"
     xyz=np.loadtxt(directory/"coords.csv",delimiter=",",ndmin=2)
     connect=np.loadtxt(directory/"connectivity.csv",delimiter=",",ndmin=2,dtype=int)
     if np.max(np.abs(xyz[:,2]))>p.F_PLANAR_ROUNDOFF:

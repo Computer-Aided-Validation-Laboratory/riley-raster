@@ -25,7 +25,10 @@ import scipy
 import verif_params as p
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = Path(__file__).resolve().parent / "assets"
+VERIF_DATA = Path(__file__).resolve().parent / "data"
+EDGE_DATA = ROOT / "data" / "edge"
+RABBIT_DATA = ROOT / "data" / "rabbits"
+A1_A2_INPUTS = VERIF_DATA / "a1_a2_inputs.json"
 TAGS = dict(zip(("A1","A2","B1","B2","C1","C2","D","E","F"), (
     "element_reprojection", "distortion_reprojection", "silhouette",
     "edge_detection", "material_recovery", "distorted_material_recovery",
@@ -36,6 +39,18 @@ SCHEMA = 1
 
 def stem(case):
     return f"{case.lower()}_{TAGS[case]}"
+
+
+def output_root(smoke, directory=None):
+    if directory is not None:
+        return Path(directory)
+    root = ROOT / p.OUTPUT_DIR
+    return root / "smoke" if smoke else root
+
+
+def case_output_path(case, smoke, directory=None):
+    name = f"verif_{stem(case)}" if directory is None else stem(case)
+    return output_root(smoke, directory) / name
 
 
 def binary(case):
@@ -58,13 +73,12 @@ def preflight(cases):
         raise SystemExit("Missing executable(s):\n" + "\n".join(missing)
                          + "\nRun python verif/verif_compile.py")
     if set(cases)&{"A1","A2"}:
-        root=ASSETS/"legacy_elements"
-        manifest=root/"inputs.json"
+        manifest=A1_A2_INPUTS
         if not manifest.is_file():
             raise SystemExit(f"Missing input fixture: {manifest}")
         if "A1" in cases:
             entries=json.loads(manifest.read_text())["cameras"]
-            paths=[root/entry["directory"]/f"{name}.csv" for entry in entries
+            paths=[EDGE_DATA/entry["directory"]/f"{name}.csv" for entry in entries
                    for name in ("coords","connect","field_disp_x","field_disp_y","field_disp_z")]
             missing=[str(file) for file in paths if not file.is_file()]
             if missing:
@@ -75,7 +89,7 @@ def preflight(cases):
         ) for element in elements if name == "riley" or "F" in cases}
         absent = [str(path) for name, element in sorted(needed)
                   for file in ("coords", "connectivity")
-                  if not (path := ASSETS / f"{name}_{element}" / f"{file}.csv").is_file()]
+                  if not (path := RABBIT_DATA / f"{name}_{element}" / f"{file}.csv").is_file()]
         if absent:
             raise SystemExit("Missing input mesh files:\n" + "\n".join(absent))
 
@@ -167,10 +181,7 @@ class Case:
     def __init__(self, case, smoke, directory=None):
         self.case = case
         self.smoke = smoke
-        root = Path(directory) if directory else ROOT / p.OUTPUT_DIR
-        if directory is None and smoke:
-            root /= "smoke"
-        self.path = root / stem(case)
+        self.path = case_output_path(case, smoke, directory)
         self.path.mkdir(parents=True, exist_ok=True)
         self.failures = self.path / "failures"
         self.failures.mkdir(exist_ok=True)
