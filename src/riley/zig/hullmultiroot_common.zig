@@ -653,7 +653,7 @@ fn prepareChild(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
-    certificate: MultirootPatchCertificate,
+    parent_scale: ?@Vector(3, f64),
 ) struct { points: Points, injective: bool } {
     @setFloatMode(.strict);
     const parents = comptime geometrykernels.parentNodeCoords(N);
@@ -678,15 +678,35 @@ fn prepareChild(
         }
     }
 
-    const injective = if (F == f64 and certificate == .bernstein_solzhu) blk: {
-        var scale: @Vector(3, f64) = @splat(0x1p-100);
-        for (0..N) |ii| {
-            scale = @max(scale, @abs(@as(@Vector(3, f64), .{ coords.x[ii], coords.y[ii], coords.z[ii] })));
+    if (F == f64) {
+        if (parent_scale) |scale| {
+            const K = comptime bernstein.controlCount(N);
+            const controls = elemfacing.buildControls(N, child.x, child.y, child.z);
+            return .{
+                .points = buildPointsFromControls(K, camera, .{
+                    .x = controls.x,
+                    .y = controls.y,
+                    .z = controls.z,
+                }),
+                .injective = patchcertificate.isInjective(N, controls, scale),
+            };
         }
-        const controls = elemfacing.buildControls(N, child.x, child.y, child.z);
-        break :blk patchcertificate.isInjective(N, controls, scale);
-    } else false;
-    return .{ .points = buildPointsFromClip(N, camera, child), .injective = injective };
+    }
+    return .{ .points = buildPointsFromClip(N, camera, child), .injective = false };
+}
+
+fn certificateParentScale(
+    comptime N: usize,
+    coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
+) ?@Vector(3, f64) {
+    @setFloatMode(.strict);
+    if (F != f64 or certificate != .bernstein_solzhu) return null;
+    var scale: @Vector(3, f64) = @splat(0x1p-100);
+    for (0..N) |ii| {
+        scale = @max(scale, @abs(@as(@Vector(3, f64), .{ coords.x[ii], coords.y[ii], coords.z[ii] })));
+    }
+    return scale;
 }
 
 pub fn prepareParentPreCalc(projected: Points, comptime prepare_edges: PrepareEdgesFn) HullPolyPreCalc {
@@ -734,9 +754,9 @@ fn prepareBezierLeafPreCalc(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
-    certificate: MultirootPatchCertificate,
+    parent_scale: ?@Vector(3, f64),
 ) BezierLeafPreCalc {
-    const child = prepareChild(N, camera, coords, region, certificate);
+    const child = prepareChild(N, camera, coords, region, parent_scale);
     const projected = child.points;
     var tol_edge: [9]F = undefined;
     calcEdgeTol(
@@ -765,9 +785,9 @@ fn prepareBezierLeafOnTheFly(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
-    certificate: MultirootPatchCertificate,
+    parent_scale: ?@Vector(3, f64),
 ) BezierLeafOnTheFly {
-    const child = prepareChild(N, camera, coords, region, certificate);
+    const child = prepareChild(N, camera, coords, region, parent_scale);
     const projected = child.points;
     var leaf = BezierLeafOnTheFly{
         .injective = child.injective,
@@ -809,10 +829,10 @@ fn prepareLeaf(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
-    certificate: MultirootPatchCertificate,
+    parent_scale: ?@Vector(3, f64),
 ) Leaf {
-    if (Leaf == BezierLeafPreCalc) return prepareBezierLeafPreCalc(N, prepare_edges, camera, coords, region, certificate);
-    return prepareBezierLeafOnTheFly(N, camera, coords, region, certificate);
+    if (Leaf == BezierLeafPreCalc) return prepareBezierLeafPreCalc(N, prepare_edges, camera, coords, region, parent_scale);
+    return prepareBezierLeafOnTheFly(N, camera, coords, region, parent_scale);
 }
 
 pub fn prepareRefinedPartition(
@@ -825,13 +845,14 @@ pub fn prepareRefinedPartition(
     leaves: []Leaf,
     ancestors: []Leaf,
 ) RefinedPartition {
+    const parent_scale = certificateParentScale(N, coords, tuning.patch_certificate);
     var result: RefinedPartition = .{};
     for (0..4) |coarse_id| {
         const coarse = fixedChildRegion(N, coarse_id);
         const first = coarse_id * 4;
         if (tuning.hull_mode.adaptive() or tuning.hull_mode.hierarchical()) {
-            const certificate = if (tuning.hull_mode.adaptive()) tuning.patch_certificate else .bernstein;
-            const ancestor = prepareLeaf(N, Leaf, prepare_edges, camera, coords, coarse, certificate);
+            const coarse_scale = if (tuning.hull_mode.adaptive()) parent_scale else null;
+            const ancestor = prepareLeaf(N, Leaf, prepare_edges, camera, coords, coarse, coarse_scale);
             if (tuning.hull_mode.adaptive() and ancestor.injective) {
                 leaves[first] = ancestor;
                 result.injective |= @as(u16, 1) << @as(u4, @intCast(first));
@@ -842,7 +863,7 @@ pub fn prepareRefinedPartition(
         result.split |= @as(u8, 1) << @as(u3, @intCast(coarse_id));
         for (0..4) |fine_id| {
             const region = refineRegion(coarse, fixedChildRegion(N, fine_id));
-            const leaf = prepareLeaf(N, Leaf, prepare_edges, camera, coords, region, tuning.patch_certificate);
+            const leaf = prepareLeaf(N, Leaf, prepare_edges, camera, coords, region, parent_scale);
             const slot = first + fine_id;
             leaves[slot] = leaf;
             if (leaf.injective) result.injective |= @as(u16, 1) << @as(u4, @intCast(slot));
@@ -910,6 +931,7 @@ pub fn prepareFourBezierLeavesPreCalc(
     certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
 ) void {
+    const parent_scale = certificateParentScale(N, coords, certificate);
     inline for (0..4) |ii| {
         const region = fixedChildRegion(N, ii);
         output[ii] = prepareBezierLeafPreCalc(
@@ -918,7 +940,7 @@ pub fn prepareFourBezierLeavesPreCalc(
             camera,
             coords,
             region,
-            certificate,
+            parent_scale,
         );
     }
 }
@@ -930,6 +952,7 @@ pub fn prepareFourBezierLeavesOnTheFly(
     certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,
 ) void {
+    const parent_scale = certificateParentScale(N, coords, certificate);
     inline for (0..4) |ii| {
         const region = fixedChildRegion(N, ii);
         output[ii] = prepareBezierLeafOnTheFly(
@@ -937,7 +960,7 @@ pub fn prepareFourBezierLeavesOnTheFly(
             camera,
             coords,
             region,
-            certificate,
+            parent_scale,
         );
     }
 }
