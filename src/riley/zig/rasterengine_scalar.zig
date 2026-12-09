@@ -68,6 +68,7 @@ pub fn initSubpxScratch(
     _: bool,
     _: bool,
     _: bool,
+    _: bool,
 ) !SubpxScratchBuffs {
     const subpx_tile_total: usize = subpx_tile_size * subpx_tile_size;
     const subpx_inv_z_scratch = try arena_alloc.alloc(F, subpx_tile_total);
@@ -847,7 +848,7 @@ fn rasterNewtonMultiKernel(
     else
         &.{};
     const tuning = ctx_rast.config.advanced.solver.multiroot;
-    const seed_bank = @import("hullmultiroot_common.zig").selectSeeds(N, tuning);
+    const seed_bank = @import("hullmultiroot_common.zig").selectSeeds(N, ctx_rast.config.advanced.solver.mode, tuning);
     const seeds = seed_bank.points[0..seed_bank.count];
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {

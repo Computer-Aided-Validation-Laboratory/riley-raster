@@ -177,7 +177,7 @@ class NativeBenchmarkConsumerTests(unittest.TestCase):
                 if study is study_buffer_psf:
                     study.run_case(args, "smoke", "sparse", "tile_local", "none", 1)
                 else:
-                    study.run_case(args, "simd", "smoke", "fast")
+                    study.run_case(args, "simd", "smoke", "multiroot_fast")
                 self.assertEqual(Path(run.call_args.args[0][0]), expected)
 
 

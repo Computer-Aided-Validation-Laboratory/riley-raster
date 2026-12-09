@@ -22,6 +22,7 @@ from common import ROOT, SCHEMA, camera, csv_rows, digest, encode, stats
 from multiroot_geometry import (FOCAL_PX, MIDSIDE_BULGE_LIMITS, exceeds_midside_limits, facing,
                                 geometry_midside_offsets, population, targets)
 from multiroot_oracle import rays_oracle
+from multiroot_sphere import SOLVER_MODES, SPHERE_CASES, verify_sphere
 from reference import domain, evaluate, from_native, polynomial, reverse_native, scene_mesh, world
 
 GOLD_HEADER = (
@@ -215,9 +216,8 @@ def production(case,element,nodes,geo,base):
     for target in targets:
         target["focal"] = base["focal"]
     out={}
-    for robust in (False, True):
-        mode = "auto_robust" if robust else "auto_fast"
-        out[mode] = np.stack(list(case.render([mesh], targets, threads=1, robust=robust, depth=True)))
+    for mode in SOLVER_MODES:
+        out[mode] = np.stack(list(case.render([mesh], targets, threads=1, solver_mode=mode, depth=True)))
     if element!="tri3":
         out["isolated"]=case.native("solve",[base],meshes=[mesh],targets=raster,
                                      diagnose=True).reshape(-1,10)
@@ -289,12 +289,12 @@ def results(case, geo, values, base):
                      **measurement,**details)
             if not ok and not negative:
                 arrays=dict(expected_roots=encode(roots),returned=np.asarray(result),ray=ray)
-                if mode.startswith("auto") and case.can_save_artifact():
+                if mode in SOLVER_MODES and case.can_save_artifact():
                     centre=np.asarray(p.D_CROP)//2
                     cam=camera(size=p.D_CROP,principal=centre+.5-focal_px*ray)
                     cam["focal"]=base["focal"]
                     arrays["image"]=next(case.render([scene_mesh(element,nodes)],[cam],depth=True,
-                                                    robust=mode.endswith("_robust")))
+                                                    solver_mode=mode))
                 case.artifact(f"{idx}_{n}_{mode}",**arrays)
 
 
@@ -308,6 +308,13 @@ def run(case):
     ray_id=getattr(case,"selected_ray_id",None)
     if ray_id:
         selected=ray_id.rsplit(":",2)[0]
+    if selected in ("sphere200", "sphere2000"):
+        selected = f"{selected}_quad9"
+    if selected in SPHERE_CASES:
+        if ray_id:
+            raise ValueError("Sphere cases support full-case replay only")
+        verify_sphere(case, selected)
+        return
     if selected and selected not in inventory:
         raise ValueError(f"Unknown Case D identifier: {selected}")
     entries=[inventory[selected]] if selected else list(inventory.values())
@@ -356,3 +363,6 @@ def run(case):
             if case.verbose and start%240==0:
                 print(f"D comparison: {min(start+p.RENDER_THREADS*2,len(paths))}/{len(paths)} geometries",flush=True)
     csv_rows(case.path / "excluded_midside_offsets.csv", excluded)
+    if not selected and not case.smoke:
+        for case_id in SPHERE_CASES:
+            verify_sphere(case, case_id)

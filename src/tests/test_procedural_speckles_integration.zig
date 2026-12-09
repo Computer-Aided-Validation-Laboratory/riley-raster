@@ -475,8 +475,8 @@ test "folded projection speckles shade the nearest geometric root" {
     var reversed = mesh;
     reversed.connect = riley.Connect.init(&reversed_nodes, 1, 8);
     var config = specklefixture.rasterConfig(.tile_local);
-    for ([_]riley.MultirootSolverMode{ .fast, .robust }) |solver| {
-        config.advanced.solver.multiroot.mode = solver;
+    for ([_]riley.SolverMode{ .multiroot_fast, .multiroot_robust }) |solver| {
+        config.advanced.solver.mode = solver;
         for ([_]riley.MultirootPatchCertificate{ .bernstein, .bernstein_solzhu }) |certificate| {
             config.advanced.solver.multiroot.patch_certificate = certificate;
             const reversed_image = (try render.raster(alloc, std.testing.io, &.{cam_input}, &.{reversed}, config, null)) orelse

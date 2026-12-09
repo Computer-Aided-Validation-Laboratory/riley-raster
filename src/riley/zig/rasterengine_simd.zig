@@ -91,6 +91,7 @@ pub fn initSubpxScratch(
     arena_alloc: std.mem.Allocator,
     fields_num: u8,
     subpx_tile_size: usize,
+    use_multiroot: bool,
     child_scratch: bool,
     order_scratch: bool,
     refined_scratch: bool,
@@ -170,7 +171,7 @@ pub fn initSubpxScratch(
         .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
         .multi_root_candidate_indices = try arena_alloc.alloc(
             u32,
-            subpx_tile_total_padded,
+            if (use_multiroot) subpx_tile_total_padded else 0,
         ),
         .mask = subpx_mask_scratch,
         .xi = subpx_xi_scratch,
@@ -715,9 +716,9 @@ fn rasterNewtonMultiSIMDImpl(
     else
         &.{};
     const tuning = ctx_rast.config.advanced.solver.multiroot;
-    const seed_bank = @import("hullmultiroot_common.zig").selectSeeds(N, tuning);
+    const seed_bank = @import("hullmultiroot_common.zig").selectSeeds(N, ctx_rast.config.advanced.solver.mode, tuning);
     const seeds = seed_bank.points[0..seed_bank.count];
-    const progress = tuning.progressRule();
+    const progress = tuning.progressRule(ctx_rast.config.advanced.solver.mode);
     const order_table = if (hull_mode == .four_children and hull_multiroot.seed_orders.len != 0)
         &hull_multiroot.seed_orders[slot]
     else

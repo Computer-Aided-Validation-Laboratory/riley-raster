@@ -84,7 +84,7 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
         ROOT / args.binary if args.binary
         else native_exe(ROOT / "bin" / binary_name(name, args.precision, args.simd, args.lanes))
     )
-    default_runs = 50 if name == "multiroot" else 5
+    default_runs = 30 if name == "multiroot" else 5
     runs = args.runs or (1 if args.profile == "smoke" else default_runs)
     command = [str(binary), "--out-dir", os.path.relpath(output, ROOT), "--runs", str(runs)]
     custom = name in ("multiroot", "buffer_psf")

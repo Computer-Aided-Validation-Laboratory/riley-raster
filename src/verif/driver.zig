@@ -79,9 +79,10 @@ const Request = struct {
     targets: []const [2]F = &.{},
     fields: bool = false,
     depth: bool = false,
+    surface_depth: bool = false,
     diagnose: bool = false,
     threads: u16 = 1,
-    robust: bool = false,
+    solver_mode: rasterconfig.SolverMode = .multiroot_robust,
     patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein_solzhu,
     hull_mode: rasterconfig.MultirootHullMode = .four_children,
     seed_order: rasterconfig.MultirootSeedOrder = .fixed,
@@ -129,11 +130,12 @@ fn writeRow(comptime n: usize, writer: *std.Io.Writer, values: [n]F) !void {
 }
 
 fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.Io.Writer) !void {
+    if (request.surface_depth and (request.cameras.len != 1 or request.depth)) return error.ExpectedSingleSurfaceDepthCamera;
     const meshes = try alloc.alloc(mesh.MeshInput, request.meshes.len);
     defer alloc.free(meshes);
     const stages = try alloc.alloc([1]shader.ShaderPipeStageInput, meshes.len);
     defer alloc.free(stages);
-    const fields = try alloc.alloc(fieldtypes.Field, if (request.depth) request.meshes.len else 0);
+    const fields = try alloc.alloc(fieldtypes.Field, if (request.depth or request.surface_depth) request.meshes.len else 0);
     defer alloc.free(fields);
     var fields_ready: usize = 0;
     defer for (fields[0..fields_ready]) |*field| field.deinit(alloc);
@@ -161,6 +163,13 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
                 },
                 else => return error.UnsupportedDepthElement,
             }
+        } else if (request.surface_depth) {
+            fields[i] = try fieldtypes.Field.initAlloc(alloc, 1, source.xyz.len, 2);
+            fields_ready += 1;
+            for (source.xyz, 0..) |node, index| {
+                fields[i].array.set(&.{ 0, index, 0 }, 1);
+                fields[i].array.set(&.{ 0, index, 1 }, request.cameras[0].position[2] - node[2]);
+            }
         }
         dest.* = .{
             .mesh_type = source.element,
@@ -168,6 +177,8 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
             .connect = mesh.Connect.init(source.connect, source.connect.len / width, width),
             .disp = null,
             .shaders = if (request.depth) .{ .multifield_pipe = shaderops.identityMulti(4, .{
+                .nodal = .{ .field = fields[i] },
+            }, stage) } else if (request.surface_depth) .{ .multifield_pipe = shaderops.identityMulti(2, .{
                 .nodal = .{ .field = fields[i] },
             }, stage) } else if (request.fields) .{ .multifield_pipe = shaderops.identityMulti(3, .{
                 .func_multi = .{ .channels = &channels },
@@ -179,14 +190,14 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
     }
     const cameras = try alloc.alloc(cameratypes.CameraInput, request.cameras.len);
     defer alloc.free(cameras);
-    for (request.cameras, cameras) |source, *dest| dest.* = try source.input(if (request.depth) 4 else if (request.fields) 3 else 1);
+    for (request.cameras, cameras) |source, *dest| dest.* = try source.input(if (request.depth) 4 else if (request.surface_depth) 2 else if (request.fields) 3 else 1);
     const images = (try riley.raster(alloc, io, cameras, meshes, .{
         .parallel = .{ .threads = request.threads },
         .save_strategy = .memory,
         .advanced = .{ .solver = .{
+            .mode = request.solver_mode,
             .oneroot = .{ .hull = request.hull },
             .multiroot = .{
-                .mode = if (request.robust) .robust else .fast,
                 .patch_certificate = request.patch_certificate,
                 .seed_bank = request.seed_bank,
                 .seed_order = request.seed_order,

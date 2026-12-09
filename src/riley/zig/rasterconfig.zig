@@ -83,6 +83,7 @@ pub const DistortionTuning = struct {
 /// Separate tuning for elements classified as single-root or potentially multi-root under
 /// projection.
 pub const SolverTuning = struct {
+    mode: SolverMode = .multiroot_robust,
     oneroot: SolverTuningOneRoot = .{},
     multiroot: SolverTuningMultiroot = .{},
 };
@@ -97,7 +98,6 @@ pub const SolverTuningOneRoot = struct {
 
 /// Edge-function and search-recovery policies for the potentially multi-root path.
 pub const SolverTuningMultiroot = struct {
-    mode: MultirootSolverMode = .fast,
     hull_mode: MultirootHullMode = .four_children,
     patch_certificate: MultirootPatchCertificate = .bernstein_solzhu,
     seed_order: MultirootSeedOrder = .fixed,
@@ -106,10 +106,10 @@ pub const SolverTuningMultiroot = struct {
     edge_fun_mode: EdgeFunMode = .pre_calc,
     progress: MultirootProgress = .mode_default,
 
-    pub fn progressRule(self: SolverTuningMultiroot) ?NewtonProgress {
+    pub fn progressRule(self: SolverTuningMultiroot, mode: SolverMode) ?NewtonProgress {
         if (!MultirootProgress.supported) return null;
         return switch (self.progress) {
-            .mode_default => if (self.mode == .robust) .{} else null,
+            .mode_default => if (mode == .multiroot_robust) .{} else null,
             .off => null,
             .custom => |rule| rule,
         };
@@ -192,9 +192,10 @@ pub const EdgeFunMode = enum {
     pre_calc,
 };
 
-pub const MultirootSolverMode = enum {
-    fast,
-    robust,
+pub const SolverMode = enum {
+    singleroot,
+    multiroot_fast,
+    multiroot_robust,
 };
 
 /// Input-validation level, from disabled through fast checks to full validation.
@@ -269,22 +270,22 @@ pub const NewtonSeedReuse = enum {
 
 test "multiroot progress defaults, overrides and validation" {
     const testing = @import("std").testing;
-    try testing.expect((SolverTuningMultiroot{}).progressRule() == null);
-    const robust: SolverTuningMultiroot = .{ .mode = .robust };
-    const disabled: SolverTuningMultiroot = .{ .mode = .robust, .progress = .off };
-    try testing.expect(disabled.progressRule() == null);
+    try testing.expect((SolverTuningMultiroot{}).progressRule(.multiroot_fast) == null);
+    const robust: SolverTuningMultiroot = .{};
+    const disabled: SolverTuningMultiroot = .{ .progress = .off };
+    try testing.expect(disabled.progressRule(.multiroot_robust) == null);
 
     const custom: MultirootProgress = .{ .custom = .{ .checkpoint_window = 4 } };
     if (!MultirootProgress.supported) {
-        try testing.expect(robust.progressRule() == null);
+        try testing.expect(robust.progressRule(.multiroot_robust) == null);
         try testing.expectError(error.UnsupportedMultirootProgress, custom.validate());
         return;
     }
 
-    try testing.expectEqual(NewtonProgress{}, robust.progressRule().?);
+    try testing.expectEqual(NewtonProgress{}, robust.progressRule(.multiroot_robust).?);
     try custom.validate();
-    const tuned: SolverTuningMultiroot = .{ .mode = .robust, .progress = custom };
-    try testing.expectEqual(custom.custom, tuned.progressRule().?);
+    const tuned: SolverTuningMultiroot = .{ .progress = custom };
+    try testing.expectEqual(custom.custom, tuned.progressRule(.multiroot_robust).?);
     for ([_]NewtonProgress{
         .{ .checkpoint_window = 0 },
         .{ .checkpoint_window = 17 },

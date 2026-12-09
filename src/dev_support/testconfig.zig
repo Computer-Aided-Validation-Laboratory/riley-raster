@@ -86,7 +86,7 @@ pub fn getRasterConfig(mode: RasterConfigMode) rastcfg.RasterConfig {
         .advanced = .{
             .solver = .{
                 .oneroot = .{ .hull = .{ .mode = HULL_MODE } },
-                .multiroot = .{ .mode = .fast },
+                .mode = .multiroot_fast,
             },
         },
     };

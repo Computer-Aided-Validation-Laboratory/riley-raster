@@ -153,18 +153,20 @@ fn rasterSceneGlobBuffImpl(
     defer for (worker_states[0..initialized_num]) |*worker_state| {
         worker_state.deinit();
     };
+    const use_multiroot = ctx_rast.config.advanced.solver.mode != .singleroot;
     for (worker_states) |*worker_state| {
         worker_state.* = try WorkerState.init(
             arena_alloc,
             image_out_arr.dims[0],
             rasterengine_common.tileScratchSubpxSize(ctx_rast),
-            ctx_rast.config.advanced.solver.multiroot.hull_mode != .parent_only and
+            use_multiroot,
+            use_multiroot and ctx_rast.config.advanced.solver.multiroot.hull_mode != .parent_only and
                 ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
-            ctx_rast.config.advanced.solver.multiroot.hull_mode == .four_children and
+            use_multiroot and ctx_rast.config.advanced.solver.multiroot.hull_mode == .four_children and
                 ctx_rast.config.advanced.solver.multiroot.seed_order.usesCandidateMask(),
-            ctx_rast.config.advanced.solver.multiroot.hull_mode.refined() and
+            use_multiroot and ctx_rast.config.advanced.solver.multiroot.hull_mode.refined() and
                 ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
-            ctx_rast.config.advanced.solver.multiroot.hull_mode.refined() and
+            use_multiroot and ctx_rast.config.advanced.solver.multiroot.hull_mode.refined() and
                 ctx_rast.config.advanced.solver.multiroot.seed_order.usesCandidateMask(),
         );
         initialized_num += 1;
@@ -240,6 +242,7 @@ pub const GlobalBackendScalar = struct {
         arena_alloc: std.mem.Allocator,
         fields_num: u8,
         subpx_tile_size: usize,
+        _: bool,
         _: bool,
         _: bool,
         _: bool,
@@ -360,6 +363,7 @@ pub const GlobalBackendSIMD = struct {
         arena_alloc: std.mem.Allocator,
         fields_num: u8,
         subpx_tile_size: usize,
+        use_multiroot: bool,
         child_scratch: bool,
         order_scratch: bool,
         refined_scratch: bool,
@@ -426,7 +430,7 @@ pub const GlobalBackendSIMD = struct {
             .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
             .multi_root_candidate_indices = try arena_alloc.alloc(
                 u32,
-                subpx_tile_total_padded,
+                if (use_multiroot) subpx_tile_total_padded else 0,
             ),
             .mask = subpx_mask_scratch,
             .xi = subpx_xi_scratch,
@@ -514,6 +518,7 @@ fn ThreadState(
             outer_alloc: std.mem.Allocator,
             fields_num: usize,
             subpx_tile_size: usize,
+            use_multiroot: bool,
             child_scratch: bool,
             order_scratch: bool,
             refined_scratch: bool,
@@ -529,6 +534,7 @@ fn ThreadState(
                     arena_alloc,
                     @intCast(fields_num),
                     subpx_tile_size,
+                    use_multiroot,
                     child_scratch,
                     order_scratch,
                     refined_scratch,

@@ -129,7 +129,7 @@ def flags(element,roots):
     return result
 
 
-def rays_oracle(element,nodes,rays,strategies,info):
+def rays_oracle(element,nodes,rays,strategies,info, *, grids=p.D_SEED_GRIDS):
     focal_px=info.get("focal_px",FOCAL_PX)
     poly=polynomial(element,nodes)
     matrix=horner_matrix(poly)
@@ -138,7 +138,7 @@ def rays_oracle(element,nodes,rays,strategies,info):
     active=np.arange(len(rays))
     accum=[np.empty((0,2)) for _ in rays]
     previous=[None]*len(rays)
-    for level,grid in enumerate(p.D_SEED_GRIDS):
+    for level,grid in enumerate(grids):
         if not len(active):
             break
         remaining=[]
@@ -168,7 +168,7 @@ def rays_oracle(element,nodes,rays,strategies,info):
     for i in active:
         audited=scipy_audit(element,poly,rays[i],start_grid(element,5), focal_px)
         history[i].append(dict(scipy_audit_roots=describe(poly,rays[i],audited, focal_px)))
-        answers[i]=oracle_answer(None,p.D_SEED_GRIDS[-1],["root sets failed stability check"],history[i])
+        answers[i]=oracle_answer(None,grids[-1],["root sets failed stability check"],history[i])
     for i,kind in enumerate(strategies):
         if kind=="analytic_cusp":
             expected=[]

@@ -1041,8 +1041,7 @@ fn checkParentOnlyHierarchyMisses(camera: *const cam.CameraPrepared) !void {
     try std.testing.expect(rejected_misses > 0);
 
     const common = @import("../riley/zig/hullmultiroot_common.zig");
-    const order = common.prepareSeedOrder(9, coords, .{
-        .mode = .robust,
+    const order = common.prepareSeedOrder(9, coords, .multiroot_robust, .{
         .seed_order = .candidate_first,
     });
     try std.testing.expectEqualSlices(u8, &.{ 2, 0, 1, 3, 6, 4, 5, 7 }, order[8][0..8]);
@@ -1061,8 +1060,7 @@ fn checkParentOnlyHierarchyMisses(camera: *const cam.CameraPrepared) !void {
             &fine,
             &coarse,
         );
-        const refined_order = common.prepareRefinedSeedOrder(9, coords, .{
-            .mode = .robust,
+        const refined_order = common.prepareRefinedSeedOrder(9, coords, .multiroot_robust, .{
             .hull_mode = mode,
             .seed_order = .candidate_first,
         }, partition);

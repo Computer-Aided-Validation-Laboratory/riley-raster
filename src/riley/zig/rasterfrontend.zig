@@ -87,6 +87,7 @@ pub fn calcVisibleDistortBBox(
     raster_halo_px: u16,
     ideal_sensor: distortbounds.DistortBounds,
     edge_spacing_px: F,
+    route_multiroot: bool,
     root_class_out: ?*?ElemRootClass,
 ) ?DistortElemBBox {
     const N = comptime MT.getNodesNum();
@@ -108,7 +109,7 @@ pub fn calcVisibleDistortBBox(
         const root_class = classifyControls(N, controls) orelse return null;
         if (root_class_out) |out| out.* = root_class;
 
-        if (root_class == .multi_root) {
+        if (route_multiroot and root_class == .multi_root) {
             const points = buildMultiRootBounds(N, camera, controls);
 
             if (points.count < 3) return null;
@@ -379,6 +380,7 @@ pub fn calcVisibleNodeBBoxHighOrd(
             0,
             ideal_sensor,
             (rasterconfig.DistortionTuning{}).edge_spacing_px,
+            true,
             null,
         ) orelse return null;
         return bounds.box_ints;
@@ -391,6 +393,7 @@ pub fn calcVisibleNodeBBoxHighOrd(
         elem_idx,
         hull,
         0,
+        true,
         null,
     );
 }
@@ -403,6 +406,7 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
     elem_idx: usize,
     hull: rasterconfig.SingleRootHullConfig,
     raster_halo_px: u16,
+    route_multiroot: bool,
     root_class_out: ?*?ElemRootClass,
 ) ?ElemBBox {
     comptime {
@@ -425,7 +429,7 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
     const root_class = classifyControls(N, controls) orelse return null;
     if (root_class_out) |out| out.* = root_class;
 
-    if (root_class == .multi_root) {
+    if (route_multiroot and root_class == .multi_root) {
         const points = buildMultiRootBounds(N, camera, controls);
         if (points.count < 3) return null;
         var bounds = distortbounds.DistortBounds.initEmpty();
@@ -538,7 +542,7 @@ pub fn prepareVisibleAdaptiveHullsRange(
     const NH = comptime MT.getNumHullPoints();
 
     for (visible_start..visible_end) |pp| {
-        if (root_classes[pp] == .multi_root) continue;
+        if (root_classes.len != 0 and root_classes[pp] == .multi_root) continue;
         var coords_elem: ElemCoords(N) = undefined;
         const sx = elem_coords.getSlice(&[_]usize{ pp, 0, 0 }, 1);
         const sy = elem_coords.getSlice(&[_]usize{ pp, 1, 0 }, 1);
@@ -974,6 +978,7 @@ test "fixed scalar and SIMD bounds recover the distorted triangle interior" {
         0,
         sensor,
         1.0,
+        true,
         null,
     )).?;
     const old_bbox = calcVisibleNodeBBoxTri3(
@@ -1594,7 +1599,7 @@ test "single-root hull modes select ideal binning bounds before distortion" {
         .y_min = 0,
         .y_max = 10,
     };
-    const adaptive = calcVisibleDistortBBox(.quad4, &distorted, &coords, &connect, 0, .{}, 0, sensor, 1, null).?;
+    const adaptive = calcVisibleDistortBBox(.quad4, &distorted, &coords, &connect, 0, .{}, 0, sensor, 1, true, null).?;
     const binning_only = calcVisibleDistortBBox(
         .quad4,
         &distorted,
@@ -1605,6 +1610,7 @@ test "single-root hull modes select ideal binning bounds before distortion" {
         0,
         sensor,
         1,
+        true,
         null,
     ).?;
     try std.testing.expectEqualDeep(adaptive, binning_only);
@@ -1618,6 +1624,7 @@ test "single-root hull modes select ideal binning bounds before distortion" {
         0,
         sensor,
         1,
+        true,
         null,
     ).?;
     const expected = distortbounds.sampleRectEdges(&distorted, .{

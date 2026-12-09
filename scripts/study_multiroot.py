@@ -57,7 +57,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Use 1000 elements, 1024x1024, 2x2 subsampling",
     )
-    parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--runs", type=int, default=30)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument(
@@ -153,7 +153,7 @@ def match_flat_shading(args: argparse.Namespace, target: int) -> float:
             args,
             "simd",
             f"calibrate_flat_{attempt}",
-            mode="fast",
+            mode="multiroot_fast",
             scene="one_root",
             flat_scale=scale,
             runs=1,
@@ -184,7 +184,7 @@ def run_shading_study(args: argparse.Namespace) -> None:
         ("multi_root", "one_root"), ("checker", "nodal", "texture", "pipe"),
         ("tile_local", "global_subpx_full", "global_subpx_stripe"),
     ):
-        for mode in (("fast", "robust") if scene == "multi_root" else ("fast",)):
+        for mode in (("multiroot_fast", "multiroot_robust") if scene == "multi_root" else ("multiroot_fast",)):
             name = f"{scene}_{shader}_{buffer_mode}_{mode}"
             samples = run_case(args, "simd", name, mode, scene,
                                buffer_mode=buffer_mode, shader=shader)
@@ -214,7 +214,7 @@ def main() -> None:
         run_shading_study(args)
         return
 
-    modes = ("fast", "robust")
+    modes = ("multiroot_fast", "multiroot_robust")
     raw_rows: list[dict[str, str]] = []
     for backend in backends:
         for mode in modes:
@@ -225,7 +225,7 @@ def main() -> None:
 
     reference = next(
         row for row in raw_rows
-        if row["backend"] == "simd" and row["mode"] == "fast"
+        if row["backend"] == "simd" and row["mode"] == "multiroot_fast"
     )
     target_shaded = int(reference["shaded"])
     if target_shaded == 0:
@@ -238,7 +238,7 @@ def main() -> None:
                 args,
                 backend,
                 f"{backend}_one_root_baseline",
-                mode="fast",
+                mode="multiroot_fast",
                 scene="one_root",
                 flat_scale=flat_scale,
             )
@@ -254,9 +254,9 @@ def main() -> None:
     summary_rows = []
     for backend in backends:
         cases = [
-            ("multi_root", "fast"),
-            ("multi_root", "robust"),
-            ("one_root", "fast"),
+            ("multi_root", "multiroot_fast"),
+            ("multi_root", "multiroot_robust"),
+            ("one_root", "multiroot_fast"),
         ]
         for scene, mode in cases:
             group = [
@@ -315,7 +315,7 @@ def main() -> None:
     experiment3_rows: list[dict[str, str]] = []
     for scene, mode, one_edge, multi_edge in itertools.product(
         ("multi_root", "one_root"),
-        ("fast", "robust"),
+        ("multiroot_fast", "multiroot_robust"),
         ("on_the_fly", "pre_calc"),
         ("on_the_fly", "pre_calc"),
     ):
@@ -380,7 +380,7 @@ def main() -> None:
     ):
         name = f"experiment3_crossover_{scene}_{edge_mode}_{sub_sample}x"
         crossover_rows.extend(run_case(
-            args, "simd", name, "fast", scene,
+            args, "simd", name, "multiroot_fast", scene,
             flat_scale=flat_scale if scene == "one_root" else 1.0,
             one_root_edge_mode=edge_mode,
             multi_root_edge_mode=edge_mode,
@@ -389,7 +389,7 @@ def main() -> None:
     buffer_mode_rows: list[dict[str, str]] = []
     for scene, mode, buff_mode in itertools.product(
         ("multi_root", "one_root"),
-        ("fast", "robust"),
+        ("multiroot_fast", "multiroot_robust"),
         ("tile_local", "global_subpx_full", "global_subpx_stripe"),
     ):
         name = f"buffer_mode_{scene}_{mode}_{buff_mode}"

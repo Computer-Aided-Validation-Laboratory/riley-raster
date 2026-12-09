@@ -40,7 +40,13 @@ EXPERIMENTS["multiroot"] = {
         for elements in (96, 960, 9600, 96000)
         for scene in ("one_root", "multi_root")
     ),
-    "solver": (("--mode", "fast"), ("--mode", "robust")),
+    "solver": tuple(("--mode", mode) for mode in ("singleroot", "multiroot_fast", "multiroot_robust")),
+    "spheres": tuple(
+        ("--scene", scene, "--element-type", element, "--mode", mode, "--multi-root-edge-mode", "pre_calc")
+        for scene in ("sphere200", "sphere2000")
+        for element in ("tri6", "quad8", "quad9")
+        for mode in ("singleroot", "multiroot_fast", "multiroot_robust")
+    ),
     "shaders": tuple(("--shader", shader) for shader in ("checker", "nodal", "texture", "pipe")),
 }
 EXPERIMENTS["buffer_psf"] = {

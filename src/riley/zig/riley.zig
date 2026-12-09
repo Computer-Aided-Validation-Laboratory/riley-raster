@@ -441,10 +441,12 @@ fn validateAndSummarise(
     require_out_buff: bool,
     bench_capt: ?[]report.FrameBenchCapture,
 ) !validateinput.ValidSummary {
-    const multiroot = config.advanced.solver.multiroot;
-    try multiroot.progress.validate();
-    const contraction = multiroot.seed_contraction;
-    if (!(contraction > 0 and contraction <= 1)) return error.InvalidMultirootSeedContraction;
+    if (config.advanced.solver.mode != .singleroot) {
+        const multiroot = config.advanced.solver.multiroot;
+        try multiroot.progress.validate();
+        const contraction = multiroot.seed_contraction;
+        if (!(contraction > 0 and contraction <= 1)) return error.InvalidMultirootSeedContraction;
+    }
     return switch (config.validation) {
         .off => validateinput.summariseRenderInpsAssumeValid(
             cam_inps,
