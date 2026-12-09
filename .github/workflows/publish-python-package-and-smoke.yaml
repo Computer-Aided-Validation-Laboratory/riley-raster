@@ -56,6 +56,16 @@ jobs:
       - name: Build wheel
         uses: pypa/cibuildwheel@v4.2.1
         env:
+          CIBW_BUILD: 'cp3{11,12,13,14,15}-{manylinux_x86_64,macosx_arm64,win_amd64}'
+          CIBW_ARCHS_LINUX: x86_64
+          CIBW_ARCHS_MACOS: arm64
+          CIBW_ARCHS_WINDOWS: AMD64
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_TEST_COMMAND_WINDOWS: >-
+            python -I -c "import riley.cython.riley;
+            from importlib.metadata import files;
+            dlls = [p.as_posix() for p in files('riley-raster') if p.name.lower().startswith('c_riley') and p.suffix.lower() == '.dll'];
+            assert dlls == ['riley/cython/c_riley.dll'], dlls"
           MACOSX_DEPLOYMENT_TARGET: '11.0'
           CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=11.0
         with:
@@ -68,9 +78,29 @@ jobs:
           path: wheelhouse/*.whl
           if-no-files-found: error
 
+  test_alpine_sdist:
+    name: Install sdist on Alpine x86-64
+    needs: build_sdist
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-sdist
+          path: dist
+
+      - name: Build and import Riley on Alpine
+        run: |
+          docker run --rm -v "${{ github.workspace }}/dist:/dist:ro" python:3.13-alpine3.23 sh -ec '
+            apk add --no-cache build-base hdf5-dev netcdf-dev
+            python -m venv /tmp/riley-venv
+            /tmp/riley-venv/bin/python -m pip install /dist/*.tar.gz
+            /tmp/riley-venv/bin/python -I -c "import netCDF4; import riley.cython.riley"
+          '
+
   publish:
     name: Publish distributions to PyPI
-    needs: [build_sdist, build_wheels]
+    needs: [build_sdist, build_wheels, test_alpine_sdist]
     runs-on: ubuntu-latest
     environment:
       name: pypi

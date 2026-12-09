@@ -15,6 +15,7 @@ bin/
 .*/
 !.gitignore
 !.github/
+!.zenodo.json
 
 # Do not keep any large output directories with images or other output in them
 out/
