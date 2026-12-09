@@ -83,6 +83,15 @@ pub const SubpxSimdChunk = struct {
     count: usize,
 };
 
+const MultiRootSimdChunk = struct {
+    scratch_idx: [S]u32,
+    px_f: [S]F,
+    py_f: [S]F,
+    seed_xi: [S]F,
+    seed_eta: [S]F,
+    count: usize,
+};
+
 // --------------------------------------------------------------------------------------
 // Public Entry-Point Func
 // --------------------------------------------------------------------------------------
@@ -749,9 +758,8 @@ fn rasterNewtonMultiSIMDImpl(
         );
     }
 
-    var chunk = SubpxSimdChunk{
-        .scratch_x_u = @as([S]usize, @splat(0)),
-        .scratch_y_u = @as([S]usize, @splat(0)),
+    var chunk = MultiRootSimdChunk{
+        .scratch_idx = @splat(0),
         .px_f = @as([S]F, @splat(0)),
         .py_f = @as([S]F, @splat(0)),
         .seed_xi = @as([S]F, @splat(0)),
@@ -844,8 +852,7 @@ fn rasterNewtonMultiSIMDImpl(
         const injective: Mask = if (seed_idx + 1 < seeds.len) injective_children else 0;
         for (candidates[0..candidates_count]) |idx| {
             const ll = chunk.count;
-            chunk.scratch_x_u[ll] = idx % subpx_dom.tile_size;
-            chunk.scratch_y_u[ll] = idx / subpx_dom.tile_size;
+            chunk.scratch_idx[ll] = idx;
             chunk.px_f[ll] = ideal_x_plane[idx];
             chunk.py_f[ll] = ideal_y_plane[idx];
             const seed = if (per_ray_order)
@@ -933,7 +940,7 @@ fn solveMultiRootChunk(
     injective_children: if (hull_mode.refined()) u16 else u8,
     partition: @import("hullmultiroot_common.zig").RefinedPartition,
     progress: ?rasterconfig.NewtonProgress,
-    chunk: *SubpxSimdChunk,
+    chunk: *MultiRootSimdChunk,
     subpx_scratch: *ScratchBuffs,
 ) void {
     if (chunk.count == 0) return;
@@ -1036,8 +1043,7 @@ fn solveMultiRootChunk(
 
         if (state.norm_resid_mag > tol.newton.norm_resid) continue;
 
-        const scratch_idx = chunk.scratch_y_u[ll] * subpx_dom.tile_size +
-            chunk.scratch_x_u[ll];
+        const scratch_idx = chunk.scratch_idx[ll];
 
         if ((comptime hull_mode.refined()) and injective_children != 0) {
             const remaining = &subpx_scratch.multi_root_refined_remaining[scratch_idx];
