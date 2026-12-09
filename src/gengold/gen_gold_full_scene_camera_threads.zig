@@ -37,7 +37,10 @@ pub fn generate(allocator: std.mem.Allocator, io: std.Io) !void {
 
     const meshes = fullfixtures.buildScene3Meshes(&prep, &textures);
     var cameras = fullfixtures.createScene3Cameras();
-    for (&cameras) |*cam| cam.background_value = 32767.5;
+    for (&cameras) |*cam| {
+        cam.background_value = 32767.5;
+        cam.output_files = tcfg.GOLD_OUTPUT_FILES;
+    }
 
     for (cameras, 0..) |cam_inp, cc| {
         const cam_dir_name = try std.fmt.allocPrint(

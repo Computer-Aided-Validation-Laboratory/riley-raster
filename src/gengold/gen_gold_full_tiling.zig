@@ -64,6 +64,7 @@ pub fn generate(allocator: std.mem.Allocator, io: std.Io) !void {
             const aa = arena.allocator();
 
             var cam_inp = fullfixtures.createScene2Camera(pixel_num, ssaa);
+            cam_inp.output_files = tcfg.GOLD_OUTPUT_FILES;
             cam_inp.background_value = 127.5;
             const case_dir_name = try formatTilingGoldDirName(aa, pixel_num, ssaa);
             const gold_dir = try std.fmt.allocPrint(

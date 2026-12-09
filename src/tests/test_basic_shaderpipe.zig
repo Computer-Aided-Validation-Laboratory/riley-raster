@@ -35,7 +35,10 @@ pub fn generateGold(allocator: std.mem.Allocator, io: std.Io) !void {
                 "{s}/{s}/cam0_frame{d}_field0.fimg",
                 .{ policy.goldRoot(.basic), case_name, frame },
             );
-            try std.Io.Dir.cwd().deleteFile(io, path);
+            std.Io.Dir.cwd().deleteFile(io, path) catch |err| switch (err) {
+                error.FileNotFound => {},
+                else => return err,
+            };
         }
     }
 }
@@ -85,6 +88,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         .shaders = .{ .mono_pipe = pipes[0] },
     };
     const cam_in = cameratypes.CameraInput{
+        .output_files = tcfg.GOLD_OUTPUT_FILES,
         .pixels_num = prepared.camera.pixels_num,
         .pixels_size = prepared.camera.pixels_size,
         .pos_world = prepared.camera.pos_world,

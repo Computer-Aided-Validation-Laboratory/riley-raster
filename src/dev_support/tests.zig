@@ -414,6 +414,34 @@ fn saveResultToFails(
     }
 }
 
+pub fn savePlanarRgbGold(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    path: []const u8,
+    images: *const NDArray(F),
+) !void {
+    std.debug.assert(images.dims.len == 5 and images.dims[2] == 3);
+    var dir = try std.Io.Dir.cwd().openDir(io, path, .{});
+    defer dir.close(io);
+    for (0..images.dims[0]) |camera_idx| {
+        for (0..images.dims[1]) |frame_idx| {
+            var frame = try images.fixedPrefixView(allocator, &.{ camera_idx, frame_idx });
+            defer frame.deinit(allocator);
+            try iio.saveImages(
+                io,
+                dir,
+                camera_idx,
+                frame_idx,
+                3,
+                &frame,
+                1,
+                &.{.{ .format = .fimg, .file_bits = null }},
+                rastcfg.RasterConfig.default_output_name_format,
+            );
+        }
+    }
+}
+
 pub fn extractFrameImage(
     allocator: std.mem.Allocator,
     array: *const NDArray(F),

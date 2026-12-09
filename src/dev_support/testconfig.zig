@@ -12,6 +12,14 @@ const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const RenderMode = rastcfg.RenderMode;
 const HullMode = rastcfg.SingleRootHullMode;
 
+const ImageSaveOpts = @import("../riley/zig/imageio.zig").ImageSaveOpts;
+
+pub const GOLD_BMP: ImageSaveOpts = .{ .format = .bmp, .file_bits = 8, .scaling = .none };
+pub const GOLD_OUTPUT_FILES: []const ImageSaveOpts = &.{
+    .{ .format = .fimg, .file_bits = null },
+    GOLD_BMP,
+};
+
 pub const REL_TOL: F = if (F == f32) 1.0e-3 else 1e-6;
 pub const ABS_TOL: F = if (F == f32) 1.0e-3 else 1e-6;
 

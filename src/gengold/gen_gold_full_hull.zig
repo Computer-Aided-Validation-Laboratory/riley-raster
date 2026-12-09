@@ -76,6 +76,7 @@ fn runOneElemHullCase(
     );
 
     var cam_inp = CameraInput{
+        .output_files = tcfg.GOLD_OUTPUT_FILES,
         .pixels_num = prepared.camera.pixels_num,
         .pixels_size = prepared.camera.pixels_size,
         .pos_world = prepared.camera.pos_world,
@@ -168,6 +169,7 @@ fn runScene2HullCase(
     const aa = arena.allocator();
 
     var cam_inp = fullfixtures.createScene2Camera(pixel_num_hull, 2);
+    cam_inp.output_files = tcfg.GOLD_OUTPUT_FILES;
     cam_inp.background_value = 127.5;
     cam_inp.psf = psf_case.psf;
 
