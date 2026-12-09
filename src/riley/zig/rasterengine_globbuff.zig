@@ -317,6 +317,7 @@ pub const GlobalSubpxBuffsSIMD = struct {
     simd_chunks: []rasterengine_simd.SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
     multi_root_remaining: []u8,
+    multi_root_inv_z: []F,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -409,6 +410,7 @@ pub const GlobalBackendSIMD = struct {
             .filter_tmp = empty_image,
             .simd_chunks = subpx_simd_chunks,
             .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
+            .multi_root_inv_z = try arena_alloc.alloc(F, if (use_multiroot) subpx_tile_total_padded else 0),
             .multi_root_candidate_indices = try arena_alloc.alloc(
                 u32,
                 if (use_multiroot) subpx_tile_total_padded else 0,

@@ -49,6 +49,7 @@ pub const SubpxScratchBuffs = struct {
     simd_chunks: []SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
     multi_root_remaining: []u8,
+    multi_root_inv_z: []F,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -167,6 +168,7 @@ pub fn initSubpxScratch(
         .filter_tmp = filter_tmp,
         .simd_chunks = subpx_simd_chunks,
         .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
+        .multi_root_inv_z = try arena_alloc.alloc(F, if (use_multiroot) subpx_tile_total_padded else 0),
         .multi_root_candidate_indices = try arena_alloc.alloc(
             u32,
             if (use_multiroot) subpx_tile_total_padded else 0,
@@ -956,25 +958,13 @@ fn solveMultiRootChunk(
             remaining.* = patchcertificate.resolve(N, remaining.*, injective_children, xi, eta, state.norm_resid_mag);
         }
 
-        if (subpx_scratch.mask[scratch_idx]) {
-            var old_weights: [N]F = undefined;
-            var d_old_xi: [N]F = undefined;
-            var d_old_eta: [N]F = undefined;
-
-            shapefun.shapeFunc(
-                N,
-                subpx_scratch.xi[scratch_idx],
-                subpx_scratch.eta[scratch_idx],
-                &old_weights,
-                &d_old_xi,
-                &d_old_eta,
-            );
-
-            if (inv_z_arr[ll] <= GeomKern.calcInvZ(nodes_coords, old_weights)) {
-                continue;
-            }
+        if (subpx_scratch.mask[scratch_idx] and
+            inv_z_arr[ll] <= subpx_scratch.multi_root_inv_z[scratch_idx])
+        {
+            continue;
         }
 
+        subpx_scratch.multi_root_inv_z[scratch_idx] = inv_z_arr[ll];
         subpx_scratch.mask[scratch_idx] = true;
         subpx_scratch.xi[scratch_idx] = xi_arr[ll];
         subpx_scratch.eta[scratch_idx] = eta_arr[ll];

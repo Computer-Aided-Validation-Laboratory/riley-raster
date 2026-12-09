@@ -110,11 +110,10 @@ fn classifyTriangle(p: *const [6]Vec3, margin: f64) Facing {
     const h = [3]Vec3{ p[0], p[3], p[5] };
     const n = [3]Vec3{ cross(a[0], b[0]), cross(a[1], b[1]), cross(a[2], b[2]) };
     const corner = [3]f64{ dot(h[0], n[0]), dot(h[1], n[1]), dot(h[2], n[2]) };
-    const sign = classifyRange(@reduce(.Min, @as(@Vector(3, f64), corner)), @reduce(.Max, @as(@Vector(3, f64), corner)), margin);
-    if (sign == .uncertain) return sign;
-
     var lo = @reduce(.Min, @as(@Vector(3, f64), corner));
     var hi = @reduce(.Max, @as(@Vector(3, f64), corner));
+    if (classifyRange(lo, hi, margin) == .uncertain) return .uncertain;
+
     var centre: f64 = 0;
     for (0..3) |ii| {
         const jj = (ii + 1) % 3;

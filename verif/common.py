@@ -39,7 +39,8 @@ def stem(case):
 
 
 def binary(case):
-    return ROOT / "bin" / f"verif_{stem(case)}"
+    bin_dir = Path(os.environ.get("RILEY_VERIF_BIN_DIR", ROOT / "bin"))
+    return bin_dir / f"verif_{stem(case)}"
 
 
 def preflight(cases):

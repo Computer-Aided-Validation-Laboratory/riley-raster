@@ -93,34 +93,17 @@ pub fn calcVisibleDistortBBox(
     const N = comptime MT.getNodesNum();
     const coords = gatherElemNodeCoords(N, coords_nodes, connect, elem_idx);
 
-    if (isElemBehindCamera(N, coords) or !isNodeZInvertible(N, coords)) {
-        return null;
-    }
+    const ideal_bounds = if (comptime MT == .tri3 or MT == .tri3opt) blk: {
+        if (isElemBehindCamera(N, coords) or !isNodeZInvertible(N, coords)) return null;
 
-    var ideal_bounds = distortbounds.DistortBounds.initEmpty();
-    if (comptime MT == .tri3 or MT == .tri3opt) {
         const nodes = RasterCoords2D(N){ .x = coords.x, .y = coords.y };
-
         if (isTri3BackfaceRaster(nodes)) return null;
-
-        ideal_bounds = distortbounds.DistortBounds.fromCoords2D(N, nodes);
-    } else {
-        const controls = elemfacing.buildControls(N, coords.x, coords.y, coords.z);
-        const root_class = classifyControls(N, controls) orelse return null;
-        if (root_class_out) |out| out.* = root_class;
-
-        if (route_multiroot and root_class == .multi_root) {
-            const points = buildMultiRootBounds(N, camera, controls);
-
-            if (points.count < 3) return null;
-
-            for (0..points.count) |nn| {
-                ideal_bounds.include(points.x[nn], points.y[nn]);
-            }
-        } else {
-            ideal_bounds = singleRootIdealBounds(N, camera, coords, hull);
-        }
-    }
+        break :blk distortbounds.DistortBounds.fromCoords2D(N, nodes);
+    } else blk: {
+        const visibility = calcHighOrdVisibility(N, camera, coords, hull, route_multiroot) orelse return null;
+        if (root_class_out) |out| out.* = visibility.root_class;
+        break :blk visibility.ideal_bounds;
+    };
 
     const walk = ideal_bounds.intersect(ideal_sensor) orelse return null;
 
@@ -418,16 +401,27 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
     const N = comptime MT.getNodesNum();
     const coords_clip = gatherElemNodeCoords(N, coords_nodes, connect, elem_idx);
 
-    if (isElemBehindCamera(N, coords_clip)) {
-        return null;
-    }
-    if (!isNodeZInvertible(N, coords_clip)) {
-        return null;
-    }
+    const visibility = calcHighOrdVisibility(N, camera, coords_clip, hull, route_multiroot) orelse return null;
+    if (root_class_out) |out| out.* = visibility.root_class;
+    return calcBBoxFromBounds(camera, elem_idx, visibility.ideal_bounds, raster_halo_px);
+}
+
+const HighOrdVisibility = struct {
+    ideal_bounds: distortbounds.DistortBounds,
+    root_class: ElemRootClass,
+};
+
+fn calcHighOrdVisibility(
+    comptime N: usize,
+    camera: *const cameraprojops.CameraPrepared,
+    coords_clip: ElemCoords(N),
+    hull: rasterconfig.SingleRootHullConfig,
+    route_multiroot: bool,
+) ?HighOrdVisibility {
+    if (isElemBehindCamera(N, coords_clip) or !isNodeZInvertible(N, coords_clip)) return null;
 
     const controls = elemfacing.buildControls(N, coords_clip.x, coords_clip.y, coords_clip.z);
     const root_class = classifyControls(N, controls) orelse return null;
-    if (root_class_out) |out| out.* = root_class;
 
     if (route_multiroot and root_class == .multi_root) {
         const points = buildMultiRootBounds(N, camera, controls);
@@ -436,15 +430,13 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
         for (0..points.count) |nn| {
             bounds.include(points.x[nn], points.y[nn]);
         }
-        return calcBBoxFromBounds(camera, elem_idx, bounds, raster_halo_px);
+        return .{ .ideal_bounds = bounds, .root_class = root_class };
     }
 
-    return calcBBoxFromBounds(
-        camera,
-        elem_idx,
-        singleRootIdealBounds(N, camera, coords_clip, hull),
-        raster_halo_px,
-    );
+    return .{
+        .ideal_bounds = singleRootIdealBounds(N, camera, coords_clip, hull),
+        .root_class = root_class,
+    };
 }
 
 fn singleRootIdealBounds(
