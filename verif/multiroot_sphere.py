@@ -1,4 +1,4 @@
-"""All-element depth oracle for the production sphere benchmark views."""
+"""All-element depth oracle for the production sphere meshes with the standard verification camera."""
 import numpy as np
 
 from common import ROOT, camera, mesh
@@ -12,11 +12,11 @@ SPHERE_CASES = {
     for scene in ("sphere200", "sphere2000")
     for element in ("tri6", "quad8", "quad9")
 }
-# Match bench_multiroot's 512 px camera and its 4 by 4 subpixel lattice.
-SIZE = 512
-SUBSAMPLES = 4
-VIEW_RADIUS = 0.49 * SIZE
-POSITION = np.array([0, 0, 5 + np.sqrt(1 + 1 / 0.49**2)])
+SPHERE_CENTRE = np.array([0, 0, 5])
+SPHERE_RADIUS = 1.0
+SENSOR_FILL_RADIUS = 0.49
+LIMB_HALF_WIDTH_PX = 2
+CONTROL_STRIDE_PX = 16
 POWER_TO_BERNSTEIN = np.array([[1, 0, 0], [1, .5, 0], [1, 1, 1]])
 
 
@@ -55,23 +55,24 @@ def split_controls(controls, axis):
     return np.stack((np.stack((a, ab, mid), axis=axis), np.stack((mid, bc, c), axis=axis)))
 
 
-def sample_pixels():
-    width = SIZE * SUBSAMPLES
-    y, x = np.ogrid[:width, :width]
-    radius = np.hypot(x + .5 - width / 2, y + .5 - width / 2) / SUBSAMPLES
-    # Coarse sensor-wide control grid plus dense samples on both sides of the limb.
-    limb = (np.abs(radius - VIEW_RADIUS) <= 1) & (x % 2 == 0) & (y % 2 == 0)
-    control = (x % 32 == 16) & (y % 32 == 16)
+def sample_pixels(size, principal, view_radius):
+    width, height = size
+    y, x = np.ogrid[:height, :width]
+    radius = np.hypot(x + .5 - principal[0], y + .5 - principal[1])
+    # Sample pixel centres densely at the projected limb and sparsely across the sensor.
+    limb = np.abs(radius - view_radius) <= LIMB_HALF_WIDTH_PX
+    centre = CONTROL_STRIDE_PX // 2
+    control = (x % CONTROL_STRIDE_PX == centre) & (y % CONTROL_STRIDE_PX == centre)
     rows, cols = np.nonzero(limb | control)
     return rows, cols, np.where(limb[rows, cols], "limb", "sensor_grid")
 
 
-def sphere_oracle(element, nodes, rays, focal):
+def sphere_oracle(element, nodes, rays, focal, sensor_bounds):
     hits = [[] for _ in rays]
     issues = [[] for _ in rays]
     for element_id, coords in enumerate(nodes):
         lo, hi = projected_bounds(element, coords)
-        if np.any(lo <= -.5) or np.any(hi >= .5):
+        if np.any(lo <= sensor_bounds[0]) or np.any(hi >= sensor_bounds[1]):
             raise ValueError("A projected sphere control bound reaches the sensor edge")
         # Scan both hemispheres, with no facing predicate in candidate admission.
         candidates = np.flatnonzero(((rays >= lo - 1e-12) & (rays <= hi + 1e-12)).all(axis=1))
@@ -94,21 +95,31 @@ def verify_sphere(case, case_id):
     path = ROOT / "data" / "bench" / f"{element}_{scene}"
     xyz = np.loadtxt(path / "coords.csv", delimiter=",")
     connect = np.loadtxt(path / "connect.csv", delimiter=",", dtype=int)
-    nodes = world(xyz - POSITION)[connect[:, swap_order(element)]]
-    width = SIZE * SUBSAMPLES
-    cam = camera(size=(width, width))
-    cam.update(position=POSITION, roi=[0, 0, 5], pitch=1, focal=width)
+    cam = camera()
+    width, height = cam["size"]
+    principal = cam["principal"]
+    focal_px = cam["focal"] / cam["pitch"]
+    view_radius = SENSOR_FILL_RADIUS * min(cam["size"])
+    # A unit sphere at distance d projects to radius f_px / sqrt(d^2 - 1).
+    distance = SPHERE_RADIUS * np.hypot(1, focal_px / view_radius)
+    position = SPHERE_CENTRE + (0, 0, distance)
+    cam.update(position=position, roi=SPHERE_CENTRE)
+    nodes = world(xyz - position)[connect[:, swap_order(element)]]
     mesh_input = mesh(element, xyz, connect)
-    config_id = case.config(case_id=case_id, element=element, sphere=scene, family="sphere", population="production_mesh",
-                            element_count=len(connect), mesh_directory=str(path.relative_to(ROOT)),
-                            camera=cam, benchmark_size=SIZE, benchmark_subsamples=SUBSAMPLES)
-    rows, cols, strategies = sample_pixels()
-    rays = (np.column_stack((cols, rows)) + .5 - width / 2) / width
-    roots, issues = sphere_oracle(element, nodes, rays, width)
+    config_id = case.config(
+        case_id=case_id, element=element, sphere=scene, family="sphere", population="production_mesh",
+        element_count=len(connect), mesh_directory=str(path.relative_to(ROOT)),
+        camera=cam, centre_distance_m=distance, limb_radius_px=view_radius,
+        limb_half_width_px=LIMB_HALF_WIDTH_PX, control_stride_px=CONTROL_STRIDE_PX,
+    )
+    rows, cols, strategies = sample_pixels(cam["size"], principal, view_radius)
+    rays = (np.column_stack((cols, rows)) + .5 - principal) / focal_px
+    sensor_bounds = (-principal / focal_px, (np.asarray(cam["size"]) - principal) / focal_px)
+    roots, issues = sphere_oracle(element, nodes, rays, focal_px, sensor_bounds)
     results = {}
     for mode in SOLVER_MODES:
         data = case.native("render", [cam], meshes=[mesh_input], threads=p.RENDER_THREADS,
-                           solver_mode=mode, surface_depth=True).reshape(2, width, width)
+                           solver_mode=mode, surface_depth=True).reshape(2, height, width)
         results[mode] = data[:, rows, cols]
 
     for i, (ray_roots, uncertainty) in enumerate(zip(roots, issues, strict=True)):

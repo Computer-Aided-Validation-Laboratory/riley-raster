@@ -17,7 +17,10 @@ def configurations(element, smoke):
         families += "F"
     base = (p.B_DEFAULT_WIDTH, p.B_DEFAULT_ANGLE, p.CENTRE, p.B_SHEARS[0], p.B_BULGES[1])
     for family in families:
-        width, angle, position, shear, bulge = base
+        family_base = base
+        if family == "D" and element == "tri6":
+            family_base = (*base[:-1], p.B_TRI_INWARD_BULGE_MAX)
+        width, angle, position, shear, bulge = family_base
         variations = [(w,angle,position,shear,bulge) for w in p.B_WIDTHS] if family != "F" else [base]
         if family == "A":
             variations += [(width,a,position,shear,bulge) for a in p.B_ROTATIONS if a != angle]
@@ -27,7 +30,7 @@ def configurations(element, smoke):
             variations.append((width,angle,position,p.B_SHEARS[1],bulge))
         if family in "CD":
             variations.append((width,angle,position,shear,p.B_BULGES[0]))
-        for values in ([base] if smoke else variations):
+        for values in ([family_base] if smoke else variations):
             yield "none", family, values
     for lens in (p.PIPELINE_LENSES[:1] if smoke else p.PIPELINE_LENSES):
         for family,position in itertools.product(("A","C" if high else "B"), (p.CENTRE,p.CORNER)):
@@ -39,31 +42,51 @@ def configurations(element, smoke):
 
 def nodes_for(element, family, settings, cam):
     width, angle, centre, shear, bulge = settings
-    u,v = NODES[element].T
-    x,y = u.copy(),v.copy()
-    high = element in p.HIGH_ORDER
+    parent = NODES[element]
+    xy = parent - anchor(element)
+    corners = 4
+    if element.startswith("tri"):
+        corners = 3
+        xy = xy @ np.array(((1, 0), (.5, np.sqrt(3) / 2)))
     if family == "B":
-        x += shear*v
-    if high and family in "CDE":
-        a = -bulge if family == "D" else bulge
-        if element.startswith("tri"):
-            x += 4*a*u*v
-            y += 4*a*u*v
-        else:
-            y += 4*a*u*(1-u)*v
+        xy[:, 0] += shear * xy[:, 1]
+    if element in p.HIGH_ORDER and family in "CDE":
+        vertices = xy[:corners]
+        sides = np.roll(vertices, -1, axis=0) - vertices
+        normals_scaled_by_length = sides[:, (1, 0)] * (1, -1)
+        offset = -bulge if family == "D" else bulge
+        xy[corners:2*corners] += offset * normals_scaled_by_length
     if family == "F":
-        x += 16*p.B_CENTRE_BUBBLE*u*(1-u)*v*(1-v)
-    f = cam["focal"]/cam["pitch"]
-    xy = (np.column_stack((x,y))-anchor(element))*width/f
-    z = np.ones_like(x)
+        xy[-1, 0] += p.B_CENTRE_BUBBLE
+
+    focal_px = cam["focal"] / cam["pitch"]
+    turn = rotation(angle)
+    offset = (np.asarray(centre) - cam["principal"]) / focal_px
+    transverse = xy * width / focal_px
+    z_delta = np.zeros(len(xy))
     if family == "E":
         inclination = np.deg2rad(p.B_INCLINATION)
-        z -= xy[:,0]*np.sin(inclination)
-        xy[:,0] *= np.cos(inclination)
-    xy = xy@rotation(angle).T + z[:,None]*(np.asarray(centre)-cam["principal"])/f
-    if (z <= 0).any():
-        raise ValueError("manufactured geometry has invalid depth")
-    return np.column_stack((xy,z))
+        z_delta = -transverse[:, 0] * np.sin(inclination)
+        transverse[:, 0] *= np.cos(inclination)
+    transverse = transverse @ turn.T
+
+    def place(scale):
+        depth = 1 + scale * z_delta
+        return np.column_stack((scale * transverse + depth[:, None] * offset, depth))
+
+    # Fit the full projected boundary, with room for the half-pixel probe shifts.
+    samples = np.linspace(0, 1, 513)
+    size = np.asarray(cam["size"])
+
+    def clearance(scale):
+        nodes = place(scale)
+        boundary = np.concatenate([curve(edge, samples)[0] for edge in edges(element, nodes)])
+        raster = project(boundary, cam)
+        return min(raster.min(), (size - raster).min()) - p.B_FRAME_MARGIN_PX
+
+    if clearance(1) >= 0:
+        return place(1)
+    return place(brentq(clearance, 0, 1))
 
 
 def edges(element, nodes):

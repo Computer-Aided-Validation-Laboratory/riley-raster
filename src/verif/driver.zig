@@ -1,6 +1,7 @@
 const std = @import("std");
 const riley = @import("../riley/zig/riley.zig");
 const cameratypes = @import("../riley/zig/cameratypes.zig");
+const model_kernels = @import("../riley/zig/cameramodels_common.zig");
 const models = @import("../riley/zig/cameramodels.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
 const mesh = @import("../riley/zig/meshtypes.zig");
@@ -102,11 +103,11 @@ pub fn main(init: std.process.Init) !void {
         .distort => {
             const lens = try models.DistortModel.init(try request.cameras[0].lens.input());
             for (request.targets) |target| {
-                const result = models.invDistortModelScal(lens, target[0], target[1]) catch {
-                    try writeRow(2, writer, .{ std.math.nan(F), std.math.nan(F) });
+                const result = invertLens(lens, target) catch {
+                    try writeRow(3, writer, @splat(std.math.nan(F)));
                     continue;
                 };
-                try writeRow(2, writer, .{ result.x, result.y });
+                try writeRow(3, writer, result);
             }
         },
         .audit_hull_masks => switch (request.meshes[0].element) {
@@ -119,6 +120,19 @@ pub fn main(init: std.process.Init) !void {
         },
     }
     try writer.flush();
+}
+
+fn invertLens(lens: models.DistortModel, target: [2]F) ![3]F {
+    const measured = switch (lens) {
+        .none => return .{ target[0], target[1], 0 },
+        .brown_con => |params| try model_kernels.BrownCon.invMeasured(params, target[0], target[1]),
+        .brown_con_ext => |model| try model.invMeasured(target[0], target[1]),
+        else => {
+            const coords = try models.invDistortModelScal(lens, target[0], target[1]);
+            return .{ coords.x, coords.y, std.math.nan(F) };
+        },
+    };
+    return .{ measured.coords.x, measured.coords.y, @floatFromInt(measured.iterations) };
 }
 
 fn writeRow(comptime n: usize, writer: *std.Io.Writer, values: [n]F) !void {

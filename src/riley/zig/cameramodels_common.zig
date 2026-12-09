@@ -41,6 +41,11 @@ pub const BrownConParams = struct {
     p2: F = 0,
 };
 
+pub const DistortInverse = struct {
+    coords: DistortCoords,
+    iterations: usize,
+};
+
 pub const BrownCon = struct {
     pub const Params = BrownConParams;
 
@@ -75,7 +80,10 @@ pub const BrownCon = struct {
     }
 
     pub fn inv(params: Params, x_d: F, y_d: F) !DistortCoords {
-        return invFromFordWithJac(BrownCon, params, x_d, y_d);
+        return invFromFordWithJac(DistortCoords, BrownCon, params, x_d, y_d);
+    }
+    pub fn invMeasured(params: Params, x_d: F, y_d: F) !DistortInverse {
+        return invFromFordWithJac(DistortInverse, BrownCon, params, x_d, y_d);
     }
 };
 
@@ -131,8 +139,17 @@ pub const BrownConExt = struct {
     }
 
     pub inline fn inv(self: @This(), x_d: F, y_d: F) !DistortCoords {
+        return self.invert(DistortCoords, x_d, y_d);
+    }
+
+    pub fn invMeasured(self: @This(), x_d: F, y_d: F) !DistortInverse {
+        return self.invert(DistortInverse, x_d, y_d);
+    }
+
+    inline fn invert(self: @This(), comptime Result: type, x_d: F, y_d: F) !Result {
         const untilted = try removeTilt(self.tilt, x_d, y_d);
         return invFromFordWithJac(
+            Result,
             BrownConExt,
             BrownConExt{ .params = self.params },
             untilted.x,
@@ -347,7 +364,7 @@ pub const PolyMap = struct {
 
     /// Local numerical inversion of the same forward map; uniqueness is not guaranteed.
     pub fn inv(self: PolyMap, x_d: F, y_d: F) !DistortCoords {
-        return invFromFordWithJac(PolyMap, self, x_d, y_d);
+        return invFromFordWithJac(DistortCoords, PolyMap, self, x_d, y_d);
     }
 };
 
@@ -695,11 +712,12 @@ fn buildKernel1D(
 }
 
 fn invFromFordWithJac(
+    comptime Result: type,
     comptime Evaluator: type,
     params: anytype,
     x_d: F,
     y_d: F,
-) !DistortCoords {
+) !Result {
     if (!std.math.isFinite(x_d) or !std.math.isFinite(y_d)) return error.NonFiniteDistort;
     var x = x_d;
     var y = y_d;
@@ -709,7 +727,10 @@ fn invFromFordWithJac(
         const f0 = fwd.coords.x - x_d;
         const f1 = fwd.coords.y - y_d;
         if (!std.math.isFinite(f0) or !std.math.isFinite(f1)) return error.NonFiniteDistort;
-        if (@max(@abs(f0), @abs(f1)) < tol.distort.resid) return .{ .x = x, .y = y };
+        if (@max(@abs(f0), @abs(f1)) < tol.distort.resid) {
+            const coords: DistortCoords = .{ .x = x, .y = y };
+            return if (Result == DistortInverse) .{ .coords = coords, .iterations = iteration } else coords;
+        }
         if (iteration == cfg.distort_newton_iter_max) break;
         for (fwd.jac.mat) |row| {
             for (row) |value| {

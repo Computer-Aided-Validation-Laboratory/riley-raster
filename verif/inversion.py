@@ -46,7 +46,9 @@ def a1_evaluate(case,i,element,cam,mesh,geometry,grid,target,canonical):
     q=xyz[:,:2]/xyz[:,2,None]
     projected_jac=(jac[:,:2]-q[...,None]*jac[:,2,None,:])/xyz[:,2,None,None]
     determinant=np.linalg.det(projected_jac)
+    accepted_iterations = rec[~bad, 2]
     case.row(i, "FAIL" if bad.any() else "PASS", failures=bad.sum(),
+             iterations_mean=accepted_iterations.mean() if accepted_iterations.size else None,
              boundary_failures=(bad&boundary).sum(),interior_failures=(bad&~boundary).sum(),
              sampled_projected_jacobian_sign_change=bool(determinant.min()<0<determinant.max()),
              sampled_min_abs_projected_jacobian=float(np.abs(determinant).min()),
@@ -56,11 +58,12 @@ def a1_evaluate(case,i,element,cam,mesh,geometry,grid,target,canonical):
              **stats(error,"reprojection_px"), **stats(parent,"parent"), **stats(rec[:, 2],"iterations"))
     if bad.any():
         case.artifact(str(i),parent=grid[bad],raster=target[bad],recovered=rec[bad],error_px=error[bad])
+    return error, bad
 
 
-def legacy_a1(case, grid_size):
+def legacy_a1(case, grid_size, *, size=None, error_maps=None):
     fixture=json.loads(A1_A2_INPUTS.read_text())
-    cam=camera(size=fixture["size"])
+    cam=camera(size=fixture["size"] if size is None else size)
     for entry in fixture["cameras"]:
         element=entry["element"]
         xyz,connect,displacements=legacy_elements(entry)
@@ -89,8 +92,16 @@ def legacy_a1(case, grid_size):
                 # frames are restricted to the ±20% displacement sweep.
                 case.row(i,"SKIP_NOT_APPLICABLE", reason="outside legacy stable deformation range")
                 continue
-            a1_evaluate(case,i,element,cam,rendered,geometry,source_grid,project(geometry(source_grid),cam),
-                        (lambda q:q) if element.startswith("tri") else (lambda q:(q+1)/2))
+            error, bad = a1_evaluate(
+                case, i, element, cam, rendered, geometry, source_grid, project(geometry(source_grid), cam),
+                (lambda q: q) if element.startswith("tri") else (lambda q: (q + 1) / 2),
+            )
+            key = (element, entry["kind"], frame)
+            if error_maps is not None and key in error_maps:
+                rows, cols = np.rint(source_grid.T[::-1] * (grid_size - 1)).astype(int)
+                image = np.full((grid_size, grid_size), np.nan)
+                image[rows[~bad], cols[~bad]] = error[~bad]
+                error_maps[key] = image
 
 
 def legacy_elements(entry):
@@ -102,10 +113,12 @@ def legacy_elements(entry):
     return xyz,connect,displacements
 
 
-def a2(case):
+def a2(case, error_maps=None, *, sizes=None):
     grid_size = 9 if case.smoke else p.A2_GRID
-    legacy=json.loads(A1_A2_INPUTS.read_text())
-    for size,lens in itertools.product((p.SIZE,tuple(legacy["size"])),p.LENSES):
+    if sizes is None:
+        legacy = json.loads(A1_A2_INPUTS.read_text())
+        sizes = (p.SIZE, tuple(legacy["size"]))
+    for size, lens in itertools.product(sizes, p.A2_LENSES):
         cam = camera(lens=lens,size=size)
         f = cam["focal"]/cam["pitch"]
         source = np.stack(np.meshgrid(*(np.linspace(.5,n-.5,grid_size) for n in cam["size"])),axis=-1)
@@ -116,11 +129,20 @@ def a2(case):
         if lens_condition(cam) <= 0:
             case.row(i,"UNRESOLVED",reason="lens failed sampled injectivity check")
             continue
-        rec = case.native("distort", [cam], targets=observed).reshape(-1,2)
+        raw = case.native("distort", [cam], targets=observed)
+        if raw.size != len(q) * 3:
+            raise RuntimeError("Unexpected A2 result shape. Rebuild the driver with verif/compile_verif.py.")
+        solved = raw.reshape(len(q), 3)
+        rec, iterations = solved[:, :2], solved[:, 2]
         reproj = f*np.linalg.norm(distort(rec,cam["lens"])-observed,axis=-1)
         recovery = f*np.linalg.norm(rec-q,axis=-1)
         bad = ~np.isfinite(reproj) | ~np.isfinite(recovery) | (reproj>p.ACCURACY) | (recovery>p.ACCURACY)
+        measured = iterations[~bad & np.isfinite(iterations)]
+        if error_maps is not None and tuple(size) == p.SIZE:
+            error_maps[lens] = reproj.reshape(grid_size, grid_size)
         case.row(i,"FAIL" if bad.any() else "PASS", failures=bad.sum(),
+                 iterations_mean=measured.mean() if measured.size else None,
+                 iterations_max=measured.max() if measured.size else None,
                  **stats(reproj,"reprojection_px"), **stats(recovery,"recovery_px"))
         if bad.any():
             case.artifact(f"{i}", known=q[bad], observed=observed[bad], recovered=rec[bad])

@@ -39,6 +39,8 @@ B_WIDTHS = (5, 50, 500, 1000)
 B_ROTATIONS = (0, 1, 30, 45)
 B_SHEARS = (.25, .5)
 B_BULGES = (.05, .15)
+B_TRI_INWARD_BULGE_MAX = .10
+B_FRAME_MARGIN_PX = 2
 B_INCLINATION = 45
 B_CENTRE_BUBBLE = .05
 B_DEFAULT_WIDTH = 500
@@ -135,4 +137,8 @@ LENSES = {
     "brown_conrady_polynomial": dict(kind="brown_polynomial", brown=COMBINED, polynomial=QUADRATIC),
     "brown_conrady_ext_polynomial": dict(kind="extended_polynomial", extended=EXTENDED, polynomial=QUADRATIC),
 }
+A2_CONTROL_LENS = "brown_conrady_zero"
+A2_LENSES = (A2_CONTROL_LENS, *(lens for lens in LENSES if lens != "none"))
+LENSES[A2_CONTROL_LENS] = dict(kind="brown", brown=brown(0, 0))
+
 PIPELINE_LENSES = ("mild_barrel", "mild_pincushion", "mixed_asymmetric", "brown_conrady_polynomial")

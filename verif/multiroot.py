@@ -299,11 +299,6 @@ def results(case, geo, values, base):
 
 
 def run(case):
-    manifest_path=ROOT / "verif" / "verif_d_cases.json"
-    inventory={}
-    if manifest_path.is_file() and not case.smoke:
-        manifest=json.loads(manifest_path.read_text())
-        inventory={entry["case_id"]:entry for entry in manifest["cases"]}
     selected=getattr(case,"selected_case_id",None)
     ray_id=getattr(case,"selected_ray_id",None)
     if ray_id:
@@ -315,6 +310,11 @@ def run(case):
             raise ValueError("Sphere cases support full-case replay only")
         verify_sphere(case, selected)
         return
+    manifest_path=ROOT / "verif" / "verif_d_cases.json"
+    inventory={}
+    if manifest_path.is_file() and not case.smoke:
+        manifest=json.loads(manifest_path.read_text())
+        inventory={entry["case_id"]:entry for entry in manifest["cases"]}
     if selected and selected not in inventory:
         raise ValueError(f"Unknown Case D identifier: {selected}")
     entries=[inventory[selected]] if selected else list(inventory.values())

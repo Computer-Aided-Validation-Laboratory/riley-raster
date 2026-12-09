@@ -188,7 +188,7 @@ pub const NewtonTol = struct {
 };
 
 pub const DistortTol = struct {
-    resid: Scal = 1e-10,
+    resid: Scal = 1e-12,
     delta: Scal = 1e-10,
     det: Scal = 1e-12,
     tilt_identity: Scal = 1e-12,
