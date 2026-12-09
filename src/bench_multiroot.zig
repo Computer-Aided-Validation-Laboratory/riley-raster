@@ -47,6 +47,7 @@ const BenchArgs = struct {
     mode: rastcfg.MultirootSolverMode = .fast,
     hull_mode: rastcfg.MultirootHullMode = .four_children,
     patch_certificate: rastcfg.MultirootPatchCertificate = .bernstein_solzhu,
+    seed_order: rastcfg.MultirootSeedOrder = .fixed,
     seed_bank: ?rastcfg.MultirootSeedBank = null,
     seed_contraction: F = (rastcfg.SolverTuningMultiroot{}).seed_contraction,
     save_image: bool = false,
@@ -106,6 +107,9 @@ fn parseArgs(args: anytype) !BenchArgs {
         } else if (std.mem.eql(u8, key, "--patch-certificate")) {
             result.patch_certificate = std.meta.stringToEnum(rastcfg.MultirootPatchCertificate, value) orelse
                 return error.InvalidPatchCertificate;
+        } else if (std.mem.eql(u8, key, "--seed-order")) {
+            result.seed_order = std.meta.stringToEnum(rastcfg.MultirootSeedOrder, value) orelse
+                return error.InvalidSeedOrder;
         } else if (std.mem.eql(u8, key, "--seed-bank")) {
             result.seed_bank = std.meta.stringToEnum(rastcfg.MultirootSeedBank, value) orelse
                 return error.InvalidSeedBank;
@@ -453,6 +457,7 @@ pub fn main(init: std.process.Init) !void {
                     .hull_mode = args.hull_mode,
                     .patch_certificate = args.patch_certificate,
                     .seed_bank = args.seed_bank,
+                    .seed_order = args.seed_order,
                     .seed_contraction = args.seed_contraction,
                     .edge_fun_mode = args.multi_root_edge_mode,
                 },
@@ -471,7 +476,7 @@ pub fn main(init: std.process.Init) !void {
             "run,elements,width,height,sub_sample," ++
             "visible,shaded,solver_calls,solver_iters,solver_diverged," ++
             "geometry_ms,prepare_ms,raster_ms,active_ms,e2e_ms," ++
-            "melems_s,mpx_s,element_type,patch_certificate,hull_mode,hull_checks,hull_passes\n",
+            "melems_s,mpx_s,element_type,patch_certificate,hull_mode,hull_checks,hull_passes,seed_order,binning_ms,multiroot_admitted,multiroot_attempts,multiroot_lane_slots,certified_early,early_1,early_2,early_3,early_4,early_5,early_6,early_7,early_8,early_9\n",
     );
     for (0..args.warmup + args.runs) |rr| {
         var capture: [1]report.FrameBenchCapture = undefined;
@@ -501,7 +506,7 @@ pub fn main(init: std.process.Init) !void {
         try writer.print(
             "{s},{s},{d:.6},{s},{s},{s},{s},{d},{d},{d},{d},{d}," ++
                 "{d},{d},{d},{d},{d},{d:.6},{d:.6},{d:.6}," ++
-                "{d:.6},{d:.6},{d:.6},{d:.6},{s},{s},{s},{d},{d}\n",
+                "{d:.6},{d:.6},{d:.6},{d:.6},{s},{s},{s},{d},{d}",
             .{
                 @tagName(args.scene),
                 @tagName(args.shader),
@@ -534,6 +539,16 @@ pub fn main(init: std.process.Init) !void {
                 log.tess_passes,
             },
         );
+        try writer.print(",{s},{d:.6},{d},{d},{d},{d}", .{
+            @tagName(args.seed_order),
+            times.tile_overlap / 1e6,
+            log.multiroot_admitted,
+            log.multiroot_attempts,
+            log.multiroot_lane_slots,
+            @reduce(.Add, @as(@Vector(9, u64), log.multiroot_early)),
+        });
+        for (log.multiroot_early) |count| try writer.print(",{d}", .{count});
+        try writer.writeByte('\n');
         std.debug.print(
             "{s} bench {s} run {d}: e2e={d:.3} ms " ++
                 "raster={d:.3} ms Newton={d}\n",

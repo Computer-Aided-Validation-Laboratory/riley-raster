@@ -171,6 +171,36 @@ pub fn childMaskOnTheFlySIMD(
     return masks;
 }
 
+pub fn refinedMaskSIMD(
+    comptime Leaf: type,
+    leaves: []const Leaf,
+    ancestors: []const Leaf,
+    partition: hullmultiroot_common.RefinedPartition,
+    x: VecSF,
+    y: VecSF,
+    valid: VecSB,
+) [S]u16 {
+    const maskFn = if (Leaf == hullmultiroot_common.BezierLeafPreCalc)
+        childMaskPreCalcSIMD
+    else
+        childMaskOnTheFlySIMD;
+    var result: @Vector(S, u16) = @splat(0);
+    for (0..4) |group| {
+        const split = partition.split & (@as(u8, 1) << @as(u3, @intCast(group))) != 0;
+        var candidate = valid;
+        if (split and ancestors.len != 0) {
+            const coarse: @Vector(S, u8) = maskFn(ancestors[group..][0..1], x, y, valid);
+            candidate = coarse != @as(@Vector(S, u8), @splat(0));
+            if (!@reduce(.Or, candidate)) continue;
+        }
+        const start = group * 4;
+        const local: @Vector(S, u8) = maskFn(leaves[start..][0..if (split) 4 else 1], x, y, candidate);
+        const bits: @Vector(S, u16) = local;
+        result |= bits << @as(@Vector(S, u4), @splat(@intCast(start)));
+    }
+    return result;
+}
+
 pub fn prepareFourBezierLeavesPreCalcSIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,

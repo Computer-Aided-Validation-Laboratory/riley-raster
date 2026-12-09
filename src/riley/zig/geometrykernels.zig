@@ -513,6 +513,7 @@ pub fn Tri6Kernel() type {
             v_eta_seed: VecSF,
             x_offset: F,
             y_offset: F,
+            progress: ?rasterconfig.NewtonProgress,
         ) GeometryResultSIMD(nodes_num) {
             const v_targ_x = v_pixel_x - @as(VecSF, @splat(x_offset));
             const v_targ_y = v_pixel_y - @as(VecSF, @splat(y_offset));
@@ -529,6 +530,7 @@ pub fn Tri6Kernel() type {
                 v_xi_seed,
                 v_eta_seed,
                 &v_weights,
+                progress,
             );
 
             if (comptime cfg.newton_solver_mode == .robust) {
@@ -563,7 +565,7 @@ pub fn Tri6Kernel() type {
                     var v_status = v_status_fail_iter_lim;
                     v_status = @select(
                         u8,
-                        !res.v_hit_iter_lim & !res.v_pre_dom_conv,
+                        !res.v_hit_iter_lim & !res.v_pre_dom_conv & !res.v_stopped_for_progress,
                         v_status_fail_near_singular,
                         v_status,
                     );
@@ -579,7 +581,8 @@ pub fn Tri6Kernel() type {
                         v_status_fail_dom,
                         v_status,
                     );
-                    break :blk v_status;
+                    const v_status_no_progress: VecSU8 = @splat(@backingInt(newton.NewtonStatus.fail_no_progress));
+                    break :blk @select(u8, res.v_stopped_for_progress, v_status_no_progress, v_status);
                 },
                 .v_pre_dom_conv = res.v_pre_dom_conv,
                 .v_iters = res.v_iters,
@@ -724,6 +727,7 @@ pub fn Quad4Kernel() type {
             v_eta_seed: VecSF,
             x_offset: F,
             y_offset: F,
+            progress: ?rasterconfig.NewtonProgress,
         ) GeometryResultSIMD(nodes_num) {
             const v_targ_x = v_pixel_x - @as(VecSF, @splat(x_offset));
             const v_targ_y = v_pixel_y - @as(VecSF, @splat(y_offset));
@@ -740,6 +744,7 @@ pub fn Quad4Kernel() type {
                 v_xi_seed,
                 v_eta_seed,
                 &v_weights,
+                progress,
             );
 
             if (comptime cfg.newton_solver_mode == .robust) {
@@ -774,7 +779,7 @@ pub fn Quad4Kernel() type {
                     var v_status = v_status_fail_iter_lim;
                     v_status = @select(
                         u8,
-                        !res.v_hit_iter_lim & !res.v_pre_dom_conv,
+                        !res.v_hit_iter_lim & !res.v_pre_dom_conv & !res.v_stopped_for_progress,
                         v_status_fail_near_singular,
                         v_status,
                     );
@@ -790,7 +795,8 @@ pub fn Quad4Kernel() type {
                         v_status_fail_dom,
                         v_status,
                     );
-                    break :blk v_status;
+                    const v_status_no_progress: VecSU8 = @splat(@backingInt(newton.NewtonStatus.fail_no_progress));
+                    break :blk @select(u8, res.v_stopped_for_progress, v_status_no_progress, v_status);
                 },
                 .v_pre_dom_conv = res.v_pre_dom_conv,
                 .v_iters = res.v_iters,
@@ -934,6 +940,7 @@ pub fn Quad89Kernel(comptime N: usize) type {
             v_eta_seed: VecSF,
             x_offset: F,
             y_offset: F,
+            progress: ?rasterconfig.NewtonProgress,
         ) GeometryResultSIMD(nodes_num) {
             const v_targ_x = v_pixel_x - @as(VecSF, @splat(x_offset));
             const v_targ_y = v_pixel_y - @as(VecSF, @splat(y_offset));
@@ -950,6 +957,7 @@ pub fn Quad89Kernel(comptime N: usize) type {
                 v_xi_seed,
                 v_eta_seed,
                 &v_weights,
+                progress,
             );
 
             if (comptime cfg.newton_solver_mode == .robust) {
@@ -984,7 +992,7 @@ pub fn Quad89Kernel(comptime N: usize) type {
                     var v_status = v_status_fail_iter_lim;
                     v_status = @select(
                         u8,
-                        !res.v_hit_iter_lim & !res.v_pre_dom_conv,
+                        !res.v_hit_iter_lim & !res.v_pre_dom_conv & !res.v_stopped_for_progress,
                         v_status_fail_near_singular,
                         v_status,
                     );
@@ -1000,7 +1008,8 @@ pub fn Quad89Kernel(comptime N: usize) type {
                         v_status_fail_dom,
                         v_status,
                     );
-                    break :blk v_status;
+                    const v_status_no_progress: VecSU8 = @splat(@backingInt(newton.NewtonStatus.fail_no_progress));
+                    break :blk @select(u8, res.v_stopped_for_progress, v_status_no_progress, v_status);
                 },
                 .v_pre_dom_conv = res.v_pre_dom_conv,
                 .v_iters = res.v_iters,

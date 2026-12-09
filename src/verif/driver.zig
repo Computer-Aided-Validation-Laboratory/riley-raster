@@ -73,7 +73,7 @@ const Mesh = struct {
 };
 
 const Request = struct {
-    operation: enum { render, solve, distort },
+    operation: enum { render, solve, distort, audit_hull_masks },
     cameras: []const Camera,
     meshes: []Mesh = &.{},
     targets: []const [2]F = &.{},
@@ -83,6 +83,8 @@ const Request = struct {
     threads: u16 = 1,
     robust: bool = false,
     patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein_solzhu,
+    hull_mode: rasterconfig.MultirootHullMode = .four_children,
+    seed_order: rasterconfig.MultirootSeedOrder = .fixed,
     seed_bank: ?rasterconfig.MultirootSeedBank = null,
     seed_contraction: F = (rasterconfig.SolverTuningMultiroot{}).seed_contraction,
     hull: rasterconfig.SingleRootHullConfig = .{},
@@ -109,6 +111,10 @@ pub fn main(init: std.process.Init) !void {
                 };
                 try writeRow(2, writer, .{ result.x, result.y });
             }
+        },
+        .audit_hull_masks => switch (request.meshes[0].element) {
+            inline .tri6, .quad8, .quad9 => |element| try auditHullMasks(element, alloc, request, writer),
+            else => return error.UnsupportedSolverElement,
         },
         .solve => switch (request.meshes[0].element) {
             inline .tri6, .quad4, .quad8, .quad9 => |element| try solve(element, request, writer),
@@ -183,6 +189,8 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
                 .mode = if (request.robust) .robust else .fast,
                 .patch_certificate = request.patch_certificate,
                 .seed_bank = request.seed_bank,
+                .seed_order = request.seed_order,
+                .hull_mode = request.hull_mode,
                 .seed_contraction = request.seed_contraction,
             },
         } },
@@ -199,6 +207,76 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
         } else {
             const start = cc * images.strides[0];
             try writer.writeAll(std.mem.sliceAsBytes(images.slice[start .. start + images.strides[0]]));
+        }
+    }
+}
+
+fn auditHullMasks(
+    comptime element: gk.MeshType,
+    alloc: std.mem.Allocator,
+    request: Request,
+    writer: *std.Io.Writer,
+) !void {
+    const hull = @import("../riley/zig/hullmultiroot_common.zig");
+    const simd_hull = @import("../riley/zig/hullmultiroot_simd.zig");
+    const camera_ops = @import("../riley/zig/cameraprojops.zig");
+    const N = element.getNodesNum();
+    const source = request.meshes[0];
+    if (source.xyz.len != N or source.connect.len != N) return error.InvalidSolverNodes;
+    const input = request.cameras[0];
+    const focal = input.focal / input.pitch;
+    var coords: frontend.ElemCoords(N) = undefined;
+    for (source.connect, 0..) |nn, ii| {
+        const xyz = source.xyz[nn];
+        coords.x[ii] = focal * xyz[0];
+        coords.y[ii] = -focal * xyz[1];
+        coords.z[ii] = -xyz[2];
+    }
+    if (frontend.classifyHighOrdFacing(N, coords) != .multi_root) {
+        try writeRow(5, writer, @splat(0));
+        return;
+    }
+
+    const camera = try camera_ops.CameraPrepared.init(alloc, try input.input(1));
+    var original: [4]hull.BezierLeafPreCalc = undefined;
+    simd_hull.prepareFourBezierLeavesPreCalcSIMD(N, &camera, coords, .bernstein_solzhu, &original);
+    var fixed: [16]hull.BezierLeafPreCalc = undefined;
+    var adaptive: [16]hull.BezierLeafPreCalc = undefined;
+    var fixed_coarse: [4]hull.BezierLeafPreCalc = undefined;
+    var adaptive_coarse: [4]hull.BezierLeafPreCalc = undefined;
+    const fixed_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .{ .hull_mode = .fixed_hierarchy }, &fixed, &fixed_coarse);
+    const adaptive_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .{ .hull_mode = .adaptive_hierarchy }, &adaptive, &adaptive_coarse);
+    const certificate = @import("../riley/zig/patchcertificate.zig");
+    try writeRow(5, writer, .{
+        1,
+        @floatFromInt(@popCount(certificate.injectiveChildMask(&original))),
+        @floatFromInt(@popCount(fixed_partition.injective)),
+        @floatFromInt(adaptive_partition.split),
+        @floatFromInt(@popCount(adaptive_partition.injective)),
+    });
+
+    const W = buildconfig.SimdWidth;
+    var first: usize = 0;
+    while (first < request.targets.len) : (first += W) {
+        const count = @min(W, request.targets.len - first);
+        var x: [W]F = @splat(0);
+        var y: [W]F = @splat(0);
+        var valid: [W]bool = @splat(false);
+        for (request.targets[first..][0..count], 0..) |point, lane| {
+            x[lane] = point[0];
+            y[lane] = point[1];
+            valid[lane] = true;
+        }
+        const h0 = simd_hull.childMaskPreCalcSIMD(&original, x, y, valid);
+        const h1 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &fixed, &.{}, fixed_partition, x, y, valid);
+        const h2 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &fixed, &fixed_coarse, fixed_partition, x, y, valid);
+        const h3 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &adaptive, &.{}, adaptive_partition, x, y, valid);
+        const h4 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &adaptive, &adaptive_coarse, adaptive_partition, x, y, valid);
+        for (0..count) |lane| {
+            try writeRow(5, writer, .{
+                @floatFromInt(h0[lane]), @floatFromInt(h1[lane]), @floatFromInt(h2[lane]),
+                @floatFromInt(h3[lane]), @floatFromInt(h4[lane]),
+            });
         }
     }
 }

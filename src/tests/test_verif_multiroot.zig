@@ -1039,6 +1039,48 @@ fn checkParentOnlyHierarchyMisses(camera: *const cam.CameraPrepared) !void {
         }
     }
     try std.testing.expect(rejected_misses > 0);
+
+    const common = @import("../riley/zig/hullmultiroot_common.zig");
+    const order = common.prepareSeedOrder(9, coords, .{
+        .mode = .robust,
+        .seed_order = .candidate_first,
+    });
+    try std.testing.expectEqualSlices(u8, &.{ 2, 0, 1, 3, 6, 4, 5, 7 }, order[8][0..8]);
+    try std.testing.expectEqualSlices(u8, &.{ 0, 1, 2, 3, 4, 5, 6, 7 }, order[0][0..8]);
+
+    for ([_]@import("../riley/zig/rasterconfig.zig").MultirootHullMode{ .fixed_hierarchy, .adaptive_hierarchy }) |mode| {
+        var fine: [16]common.BezierLeafPreCalc = undefined;
+        var coarse: [4]common.BezierLeafPreCalc = undefined;
+        const partition = common.prepareRefinedPartition(
+            9,
+            common.BezierLeafPreCalc,
+            common.prepareEdgesScalar,
+            camera,
+            coords,
+            .{ .hull_mode = mode },
+            &fine,
+            &coarse,
+        );
+        const refined_order = common.prepareRefinedSeedOrder(9, coords, .{
+            .mode = .robust,
+            .hull_mode = mode,
+            .seed_order = .candidate_first,
+        }, partition);
+        const candidate = refined_order.masks[2];
+        try std.testing.expect(candidate != 0);
+        const priority = refined_order.order(candidate);
+        try std.testing.expectEqual(@as(usize, 2), common.seedAt(priority, 0));
+        try std.testing.expectEqual(@as(usize, 6), common.seedAt(priority, 4));
+        for (0..100) |yy| {
+            const y: F = @as(F, @floatFromInt(yy)) + 0.5;
+            for (0..100) |xx| {
+                const x: F = @as(F, @floatFromInt(xx)) + 0.5;
+                const flat = common.refinedMaskScalar(common.BezierLeafPreCalc, &fine, &.{}, partition, x, y);
+                const hierarchy = common.refinedMaskScalar(common.BezierLeafPreCalc, &fine, &coarse, partition, x, y);
+                try std.testing.expectEqual(flat, hierarchy);
+            }
+        }
+    }
 }
 
 fn checkThreeRootQuad8(camera: *const cam.CameraPrepared) !void {

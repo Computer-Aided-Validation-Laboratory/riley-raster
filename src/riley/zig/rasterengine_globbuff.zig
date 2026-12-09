@@ -158,8 +158,14 @@ fn rasterSceneGlobBuffImpl(
             arena_alloc,
             image_out_arr.dims[0],
             rasterengine_common.tileScratchSubpxSize(ctx_rast),
-            ctx_rast.config.advanced.solver.multiroot.hull_mode == .four_children and
+            ctx_rast.config.advanced.solver.multiroot.hull_mode != .parent_only and
                 ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
+            ctx_rast.config.advanced.solver.multiroot.hull_mode == .four_children and
+                ctx_rast.config.advanced.solver.multiroot.seed_order.usesCandidateMask(),
+            ctx_rast.config.advanced.solver.multiroot.hull_mode.refined() and
+                ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
+            ctx_rast.config.advanced.solver.multiroot.hull_mode.refined() and
+                ctx_rast.config.advanced.solver.multiroot.seed_order.usesCandidateMask(),
         );
         initialized_num += 1;
     }
@@ -234,6 +240,9 @@ pub const GlobalBackendScalar = struct {
         arena_alloc: std.mem.Allocator,
         fields_num: u8,
         subpx_tile_size: usize,
+        _: bool,
+        _: bool,
+        _: bool,
         _: bool,
     ) !GlobalSubpxBuffsScalar {
         const total = subpx_tile_size * subpx_tile_size;
@@ -315,6 +324,9 @@ pub const GlobalSubpxBuffsSIMD = struct {
     simd_chunks: []rasterengine_simd.SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
     multi_root_remaining: []u8,
+    multi_root_refined_remaining: []u16,
+    multi_root_initial_mask: []u8,
+    multi_root_refined_order: []u64,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -349,6 +361,9 @@ pub const GlobalBackendSIMD = struct {
         fields_num: u8,
         subpx_tile_size: usize,
         child_scratch: bool,
+        order_scratch: bool,
+        refined_scratch: bool,
+        refined_order_scratch: bool,
     ) !GlobalSubpxBuffsSIMD {
         const subpx_tile_total = subpx_tile_size * subpx_tile_size;
         const subpx_tile_total_padded = std.mem.alignForward(
@@ -405,6 +420,9 @@ pub const GlobalBackendSIMD = struct {
             .image = empty_image,
             .filter_tmp = empty_image,
             .simd_chunks = subpx_simd_chunks,
+            .multi_root_refined_order = try arena_alloc.alloc(u64, if (refined_order_scratch) subpx_tile_total_padded else 0),
+            .multi_root_initial_mask = try arena_alloc.alloc(u8, if (order_scratch) subpx_tile_total_padded else 0),
+            .multi_root_refined_remaining = try arena_alloc.alloc(u16, if (F == f64 and refined_scratch) subpx_tile_total_padded else 0),
             .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
             .multi_root_candidate_indices = try arena_alloc.alloc(
                 u32,
@@ -497,6 +515,9 @@ fn ThreadState(
             fields_num: usize,
             subpx_tile_size: usize,
             child_scratch: bool,
+            order_scratch: bool,
+            refined_scratch: bool,
+            refined_order_scratch: bool,
         ) !Self {
             var arena = std.heap.ArenaAllocator.init(outer_alloc);
             errdefer arena.deinit();
@@ -509,6 +530,9 @@ fn ThreadState(
                     @intCast(fields_num),
                     subpx_tile_size,
                     child_scratch,
+                    order_scratch,
+                    refined_scratch,
+                    refined_order_scratch,
                 ),
                 .log = initThreadReportLog(report_mode),
             };

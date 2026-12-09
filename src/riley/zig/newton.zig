@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const buildconfig = @import("buildconfig.zig");
+const rasterconfig = @import("rasterconfig.zig");
 const newton_common = @import("newton_common.zig");
 const newton_scalar = @import("newton_scalar.zig");
 const newton_simd = @import("newton_simd.zig");
@@ -70,6 +71,7 @@ pub fn solveSIMD(
     v_xi_seed: buildconfig.VecSF,
     v_eta_seed: buildconfig.VecSF,
     v_node_vals: *[N]buildconfig.VecSF,
+    progress: ?rasterconfig.NewtonProgress,
 ) if (buildconfig.config.newton_solver_mode == .robust)
     newton_common.NewtonResRobustSIMD
 else
@@ -100,6 +102,7 @@ else
         v_xi_seed,
         v_eta_seed,
         v_node_vals,
+        progress,
     );
 }
 

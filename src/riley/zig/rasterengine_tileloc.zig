@@ -150,8 +150,14 @@ fn rasterSceneTileLocImpl(
             arena_alloc,
             image_out_arr.dims[0],
             rasterengine_common.tileScratchSubpxSize(ctx_rast),
-            ctx_rast.config.advanced.solver.multiroot.hull_mode == .four_children and
+            ctx_rast.config.advanced.solver.multiroot.hull_mode != .parent_only and
                 ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
+            ctx_rast.config.advanced.solver.multiroot.hull_mode == .four_children and
+                ctx_rast.config.advanced.solver.multiroot.seed_order.usesCandidateMask(),
+            ctx_rast.config.advanced.solver.multiroot.hull_mode.refined() and
+                ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
+            ctx_rast.config.advanced.solver.multiroot.hull_mode.refined() and
+                ctx_rast.config.advanced.solver.multiroot.seed_order.usesCandidateMask(),
         );
         worker_states_initialized += 1;
     }
@@ -333,6 +339,9 @@ fn ThreadState(
             fields_num: usize,
             subpx_tile_size: usize,
             child_scratch: bool,
+            order_scratch: bool,
+            refined_scratch: bool,
+            refined_order_scratch: bool,
         ) !Self {
             var arena = std.heap.ArenaAllocator.init(outer_alloc);
             errdefer arena.deinit();
@@ -345,6 +354,9 @@ fn ThreadState(
                     @intCast(fields_num),
                     subpx_tile_size,
                     child_scratch,
+                    order_scratch,
+                    refined_scratch,
+                    refined_order_scratch,
                 ),
                 .log = initThreadReportLog(report_mode),
             };
