@@ -10,7 +10,8 @@ import numpy as np
 import verif_params as p
 from boundary import converged_mask
 from common import camera, preflight
-from material import FAMILIES, ref_checks
+from material import FAMILIES, forward as material_forward, parent_nodes, ref_checks
+from material import project as project_material
 from multiroot import GOLD_HEADER, checkpoint, csv_write
 from multiroot_geometry import interior_fold, manufactured, validate
 from multiroot_oracle import oracle_answer, qualify_answers
@@ -58,6 +59,21 @@ class References(unittest.TestCase):
             for family in families:
                 with self.subTest(element=element,family=family):
                     ref_checks(family,element)
+
+    def test_material_baseline_uses_native_winding(self):
+        cam = camera(size=(40,32))
+        focal_px = cam["focal"]/cam["pitch"]
+        for element, families in FAMILIES.items():
+            parent = parent_nodes(element)
+            for family in families:
+                with self.subTest(element=element, family=family):
+                    xyz = material_forward(family, 0, parent)
+                    np.testing.assert_array_equal(xyz[:, :2], parent)
+                    np.testing.assert_array_equal(xyz[:, 2], -np.ones(len(parent)))
+                    normal = np.cross(xyz[1]-xyz[0], xyz[2]-xyz[0])
+                    self.assertGreater(normal @ -xyz[0], 0)
+                    expected = np.column_stack((20+focal_px*parent[:, 0], 16-focal_px*parent[:, 1]))
+                    np.testing.assert_allclose(project_material(xyz, cam), expected)
 
     def test_fold_topology_and_csv_schema(self):
         for element in ("quad8","quad9"):

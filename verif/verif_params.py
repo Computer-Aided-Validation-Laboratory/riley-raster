@@ -45,7 +45,6 @@ B_INCLINATION = 45
 B_CENTRE_BUBBLE = .05
 B_DEFAULT_WIDTH = 500
 B_DEFAULT_ANGLE = 30
-B_DIST_WIDTHS = (50, 500, 1000)
 B1_EDGE_SAMPLES = 4096
 B1_DOUBLINGS = 4
 B1_STABLE = 2
@@ -65,6 +64,8 @@ B2_MIN_NORMAL = .1
 C1_BOUNDARY_TOL = 1e-9
 C_WIDTHS = (5, 10, 50, 100, 500, 1000)
 C_LEVELS = (-.9, -.5, -.25, 0, .25, .5, .9)
+# The in-plane Tri6 warp moves a midside node by |delta|/4 of its edge length.
+C_TRI6_IN_PLANE_LEVELS = (-.75, -.5, -.25, 0, .25, .5, .75)
 C_ROTATIONS = (0, 15, 30, 45)
 C_RATIOS = (1, 2, 5)
 C_POSITIONS = (CENTRE, (512.25, 512.75), (900, 512), CORNER)

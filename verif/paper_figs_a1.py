@@ -26,14 +26,20 @@ def panel_cases():
             yield element, "bulge", 6, "bulge_regular"
 
 
-def plot_panel(image, path):
+def plot_panel(image, path, element):
     exponent = int(np.floor(np.log10(np.nanmax(image)))) if np.nanmax(image) > 0 else 0
+    lower = 0 if element.startswith("tri") else -1
+    ticks = (lower, (lower + 1) / 2, 1)
+    half_step = (1 - lower) / (2 * (image.shape[0] - 1))
     fig, axis = plt.subplots(figsize=(3.65, 3.65))
     plot = axis.imshow(
-        image / (10.0**exponent), extent=(0, 1, 0, 1), origin="lower",
+        image / (10.0**exponent),
+        extent=(lower - half_step, 1 + half_step, lower - half_step, 1 + half_step),
+        origin="lower",
         cmap="viridis", interpolation="nearest", vmin=0,
     )
-    axis.set(xlabel="$u$", ylabel="$v$", xticks=(0, .5, 1), yticks=(0, .5, 1))
+    axis.set(xlabel=r"$\xi$", ylabel=r"$\eta$", xticks=ticks, yticks=ticks,
+             xlim=(lower, 1), ylim=(lower, 1))
     axis.set_title(rf"$\epsilon_{{rp}}$ [$10^{{{exponent}}}$ px]")
     fig.colorbar(plot, ax=axis, fraction=.046, pad=.04)
     fig.savefig(path, dpi=300, bbox_inches="tight")
@@ -96,7 +102,7 @@ def main():
         image = maps[element, family, frame]
         if image is None or not np.isfinite(image).any():
             raise RuntimeError(f"No A1 map samples for {element} {family} frame {frame}")
-        plot_panel(image, output / f"fig_verifa_{element}_{panel}.png")
+        plot_panel(image, output / f"fig_verifa_{element}_{panel}.png", element)
     (output / "figs_a1.tex").write_text(layout, encoding="utf-8")
     (output / "tabs_a1.tex").write_text(table, encoding="utf-8")
     (output / "figures.tex").write_text(ASSEMBLY, encoding="utf-8")

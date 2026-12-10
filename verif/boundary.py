@@ -1,6 +1,5 @@
 """Independent boundary masks and manufactured principal-point brackets."""
 import hashlib
-import itertools
 import numpy as np
 from scipy.optimize import brentq
 
@@ -16,6 +15,7 @@ def configurations(element, smoke):
     if element == "quad9":
         families += "F"
     base = (p.B_DEFAULT_WIDTH, p.B_DEFAULT_ANGLE, p.CENTRE, p.B_SHEARS[0], p.B_BULGES[1])
+    geometries = []
     for family in families:
         family_base = base
         if family == "D" and element == "tri6":
@@ -30,14 +30,11 @@ def configurations(element, smoke):
             variations.append((width,angle,position,p.B_SHEARS[1],bulge))
         if family in "CD":
             variations.append((width,angle,position,shear,p.B_BULGES[0]))
-        for values in ([family_base] if smoke else variations):
-            yield "none", family, values
-    for lens in (p.PIPELINE_LENSES[:1] if smoke else p.PIPELINE_LENSES):
-        for family,position in itertools.product(("A","C" if high else "B"), (p.CENTRE,p.CORNER)):
-            yield lens, family, (base[0],base[1],position,*base[3:])
-        yield lens, "E", base
-        for width in (p.B_DIST_WIDTHS[0], p.B_DIST_WIDTHS[-1]):
-            yield lens, "C" if high else "B", (width,base[1],p.CORNER,*base[3:])
+        geometries.extend((family, values) for values in ([family_base] if smoke else variations))
+    lenses = p.PIPELINE_LENSES[:1] if smoke else p.PIPELINE_LENSES
+    for lens in ("none", *lenses):
+        for family, settings in geometries:
+            yield lens, family, settings
 
 
 def nodes_for(element, family, settings, cam):

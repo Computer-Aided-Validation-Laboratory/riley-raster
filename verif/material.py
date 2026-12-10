@@ -7,34 +7,35 @@ import numpy as np
 from scipy.stats import qmc
 
 import verif_params as p
-from common import camera, csv_rows, stats
-from reference import (NODES, align, anchor, distance_to_parent_boundary, domain, evaluate,
-                       from_native, lens_condition, midside_offset_fraction, pixels, polynomial, project, rotation,
-                       scene_mesh, sensor, tensor)
+from common import camera, csv_rows, mesh as make_mesh, stats
+from reference import (NODES, anchor, distort, evaluate, lens_condition,
+                       midside_offset_fraction, pixels, polynomial, rotation, sensor, tensor)
+
 
 FAMILIES = dict(tri3=("T3-A","T3-B"),tri6=("T6-A","T6-B","T6-C"),quad4=("Q4-A","Q4-B"),
                 quad8=("Q8-A","Q8-B","Q8-C"),quad9=("Q9-A","Q9-B","Q9-C"))
 
 
-def forward(family, level, uv):
-    u,v = np.moveaxis(uv,-1,0)
-    x,y,z = u,v,np.ones_like(u)
+def forward(family, level, parent):
+    """Evaluate the manufactured surface in OpenGL camera coordinates."""
+    xi,eta = np.moveaxis(parent,-1,0)
+    x,y,depth = xi,eta,np.ones_like(xi)
     match family:
-        case "T3-A": x = (1+level/2)*u+level*v/2
-        case "T3-B": z = 1+level*u/2+level*v/4
-        case "Q4-A": y = v*(1+level*u)
-        case "Q4-B": z = 1+level*u*v
-        case "T6-A": x = u+level*u*u/2
-        case "T6-B": x = u+level*u*(1-u-v)
-        case "T6-C": z = 1+level*u*u
-        case "Q8-A": y = v*(1+level*u*u)
-        case "Q8-B": x = u+(level/1.5)*u*(1-u)*(1+.5*v)
-        case "Q8-C": y,z = v*(1+level*u*u),1+level*u*u/2
-        case "Q9-A": y = v+level*u*u*v*v/2
-        case "Q9-B": x = u+4*level*u*(1-u)*v*(1-v)
-        case "Q9-C": y,z = v+level*u*u*v*v/2,1+level*u*u
+        case "T3-A": x = (1+level/2)*xi+level*eta/2
+        case "T3-B": depth = 1+level*xi/2+level*eta/4
+        case "Q4-A": y = eta*(1+level*xi/2)
+        case "Q4-B": depth = 1+level*xi*eta/4
+        case "T6-A": x = xi+level*xi*xi/2
+        case "T6-B": x = xi+level*xi*(1-xi-eta)
+        case "T6-C": depth = 1+level*xi*xi
+        case "Q8-A": y = eta*(1+level*xi*xi/4)
+        case "Q8-B": x = xi+(level/6)*(1-xi*xi)*(1+.5*eta)
+        case "Q8-C": y,depth = eta*(1+level*xi*xi/4),1+level*xi*xi/8
+        case "Q9-A": y = eta+level*xi*xi*eta*eta/4
+        case "Q9-B": x = xi+level*(1-xi*xi)*(1-eta*eta)/4
+        case "Q9-C": y,depth = eta+level*xi*xi*eta*eta/4,1+level*xi*xi/4
         case _: raise ValueError(family)
-    return np.stack((x,y,z),axis=-1)
+    return np.stack((x,y,-depth),axis=-1)
 
 
 def divide(numerator, denominator):
@@ -57,44 +58,68 @@ def invparabolic(x,h):
 
 def inverse(family,l,q):
     x,y = np.moveaxis(q,-1,0)
-    u,v = x,y
+    xi,eta = x,y
     match family:
-        case "T3-A": u = (x-l*y/2)/(1+l/2)
+        case "T3-A": xi = (x-l*y/2)/(1+l/2)
         case "T3-B":
             d = 1-l*x/2-l*y/4
-            u,v = divide(x,d),divide(y,d)
-        case "Q4-A": v = divide(y,1+l*x)
+            xi,eta = divide(x,d),divide(y,d)
+        case "Q4-A": eta = divide(y,1+l*x/2)
         case "Q4-B":
-            z = divide(2,1+sqrt(1-4*l*x*y))
-            u,v = x*z,y*z
-        case "T6-A": u = invquadratic(x,1,l/2)
-        case "T6-B": u = invquadratic(x,1+l*(1-y),-l)
+            depth = divide(2,1+sqrt(1-l*x*y))
+            xi,eta = x*depth,y*depth
+        case "T6-A": xi = invquadratic(x,1,l/2)
+        case "T6-B": xi = invquadratic(x,1+l*(1-y),-l)
         case "T6-C":
-            u = invparabolic(x,l)
-            v = y*(1+l*u*u)
-        case "Q8-A": v = divide(y,1+l*x*x)
+            xi = invparabolic(x,l)
+            eta = y*(1+l*xi*xi)
+        case "Q8-A": eta = divide(y,1+l*x*x/4)
         case "Q8-B":
-            d = l*(1+.5*y)/1.5
-            u = invquadratic(x,1+d,-d)
+            d = l*(1+.5*y)/6
+            xi = invquadratic(x-d,1,-d)
         case "Q8-C":
-            u = invparabolic(x,l/2)
-            v = divide(y*(1+l*u*u/2),1+l*u*u)
-        case "Q9-A": v = invquadratic(y,1,l*x*x/2)
+            xi = invparabolic(x,l/8)
+            eta = divide(y*(1+l*xi*xi/8),1+l*xi*xi/4)
+        case "Q9-A": eta = invquadratic(y,1,l*x*x/4)
         case "Q9-B":
-            d = 4*l*y*(1-y)
-            u = invquadratic(x,1+d,-d)
+            d = l*(1-y*y)/4
+            xi = invquadratic(x-d,1,-d)
         case "Q9-C":
-            u = invparabolic(x,l)
-            v = invquadratic(y*(1+l*u*u),1,l*u*u/2)
+            xi = invparabolic(x,l/4)
+            eta = invquadratic(y*(1+l*xi*xi/4),1,l*xi*xi/4)
         case _: raise ValueError(family)
-    return np.stack((u,v),axis=-1)
+    return np.stack((xi,eta),axis=-1)
+
+
+# OpenGL camera y points up. Only the raster projection points down.
+RASTER_AXES = np.array((1, -1))
+
+
+def parent_nodes(element):
+    nodes = NODES[element]
+    return nodes if element.startswith("tri") else 2*nodes-1
+
+
+def parent_samples(element, count, margin=0):
+    grid = tensor(element, count, margin)
+    return grid if element.startswith("tri") else 2*grid-1
+
+
+def parent_anchor(element):
+    return anchor(element) if element.startswith("tri") else np.zeros(2)
 
 
 def transform(family, level, element, uv, matrix, centre, cam):
-    values = forward(family,level,uv)
-    z=values[...,2]
-    xy = (values[...,:2]@matrix.T + z[...,None]*(np.asarray(centre)-cam["principal"]-matrix@anchor(element)))
-    return np.concatenate((xy/(cam["focal"]/cam["pitch"]),z[...,None]),axis=-1)
+    xyz = forward(family, level, uv)
+    depth = -xyz[..., 2, None]
+    offset = (centre-cam["principal"])*RASTER_AXES - matrix@parent_anchor(element)
+    xy = xyz[..., :2]@matrix.T + depth*offset
+    return np.concatenate((xy/(cam["focal"]/cam["pitch"]), -depth), axis=-1)
+
+
+def project(xyz, cam):
+    ray = xyz[..., :2]*RASTER_AXES / -xyz[..., 2, None]
+    return distort(ray, cam["lens"])*(cam["focal"]/cam["pitch"]) + cam["principal"]
 
 
 def norm_error(error,matrix):
@@ -102,16 +127,23 @@ def norm_error(error,matrix):
 
 
 def ref_checks(family,element):
-    uv=tensor(element,17)
-    for level in (min(p.C_LEVELS),0,max(p.C_LEVELS)):
+    uv=parent_samples(element,17)
+    levels = c1_deformation_levels(family)
+    for level in (min(levels),0,max(levels)):
         xyz=forward(family,level,uv)
-        q=xyz[:,:2]/xyz[:,2,None]
+        q=xyz[:,:2]/-xyz[:,2,None]
         result=inverse(family,level,q)
-        if np.max(np.linalg.norm((uv-result)*max(p.C_WIDTHS),axis=-1))>p.REFERENCE_ACCURACY:
+        if not np.all(np.linalg.norm((uv-result)*max(p.C_WIDTHS),axis=-1) <= p.REFERENCE_ACCURACY):
             raise ValueError(f"independent inverse closure failed for {family}")
-        interp=evaluate(polynomial(element,forward(family,level,NODES[element])),uv)
+        # The independent polynomial interpolator takes a unit-domain grid.
+        interpolation_grid = tensor(element,17)
+        interp=evaluate(polynomial(element,forward(family,level,parent_nodes(element))),interpolation_grid)
         if np.max(np.abs(interp-xyz))>p.REFERENCE_ACCURACY/max(p.C_WIDTHS):
             raise ValueError(f"independent interpolation failed for {family}")
+
+
+def c1_deformation_levels(family):
+    return p.C_TRI6_IN_PLANE_LEVELS if family == "T6-B" else p.C_LEVELS
 
 
 def c1_settings(family,smoke):
@@ -119,7 +151,8 @@ def c1_settings(family,smoke):
     if smoke:
         yield "deterministic",base
         return
-    axes = (p.C_WIDTHS,p.C_LEVELS,p.C_ROTATIONS,p.C_RATIOS,p.C_POSITIONS)
+    levels = c1_deformation_levels(family)
+    axes = (p.C_WIDTHS,levels,p.C_ROTATIONS,p.C_RATIOS,p.C_POSITIONS)
     yield "deterministic",base
     for i,values in enumerate(axes):
         for value in values:
@@ -127,8 +160,8 @@ def c1_settings(family,smoke):
                 yield "deterministic",(*base[:i],value,*base[i+1:])
     seed = p.SEED+int.from_bytes(hashlib.sha256(family.encode()).digest()[:4],"little")
     cube=qmc.LatinHypercube(d=6,seed=seed).random(p.C_LHS)
-    low=(np.log(min(p.C_WIDTHS)),min(p.C_LEVELS),min(p.C_ROTATIONS),min(p.C_RATIOS),*p.CENTRE)
-    high=(np.log(max(p.C_WIDTHS)),max(p.C_LEVELS),max(p.C_ROTATIONS),max(p.C_RATIOS),*p.CORNER)
+    low=(np.log(min(p.C_WIDTHS)),min(levels),min(p.C_ROTATIONS),min(p.C_RATIOS),*p.CENTRE)
+    high=(np.log(max(p.C_WIDTHS)),max(levels),max(p.C_ROTATIONS),max(p.C_RATIOS),*p.CORNER)
     for width,level,angle,ratio,x,y in qmc.scale(cube,low,high):
         yield "lhs",(np.exp(width),level,angle,ratio,(x,y))
 
@@ -139,24 +172,27 @@ def raster_grid(size):
 
 
 def c1(case,i,element,family,level,matrix,centre,cam,mesh):
-    q=anchor(element)+(raster_grid(cam["size"])-centre)@np.linalg.inv(matrix).T
+    q=parent_anchor(element)+((raster_grid(cam["size"])-centre)*RASTER_AXES)@np.linalg.inv(matrix).T
     uv=inverse(family,level,q)
     xyz=forward(family,level,uv)
-    forward_q=divide(xyz[...,:2],xyz[...,2,None])
+    forward_q=divide(xyz[...,:2],-xyz[...,2,None])
     closure=norm_error(forward_q-q,matrix)
-    valid=np.isfinite(uv).all(axis=-1)&(xyz[...,2]>0)&(closure<=p.REFERENCE_ACCURACY)
-    signed_distance=distance_to_parent_boundary(element,uv)
+    valid=np.isfinite(uv).all(axis=-1)&(xyz[...,2]<0)&(closure<=p.REFERENCE_ACCURACY)
+    signed_distance = (
+        np.minimum(uv.min(axis=-1), 1-uv.sum(axis=-1))
+        if element.startswith("tri") else 1-np.abs(uv).max(axis=-1)
+    )
     # Scale parent distance conservatively relative to the pixel-space map.
     boundary_tol=p.C1_BOUNDARY_TOL/max(np.linalg.norm(matrix,ord=2),1)
     ties=valid&(abs(signed_distance)<=boundary_tol)
     expected=valid&(signed_distance>=0)
     image=case.image([mesh],cam,fields=True)
-    recovered=from_native(element,np.moveaxis(image[:2],0,-1))
+    recovered=np.moveaxis(image[:2],0,-1)
     actual=image[2]==1
     both=actual&expected&~ties
     mat=norm_error(recovered[both]-uv[both],matrix)
     rec=forward(family,level,recovered[both])
-    rp=norm_error(divide(rec[:,:2],rec[:,2,None])-q[both],matrix)
+    rp=norm_error(divide(rec[:,:2],-rec[:,2,None])-q[both],matrix)
     over=~np.isfinite(mat)|~np.isfinite(rp)|(mat>p.ACCURACY)|(rp>p.ACCURACY)
     fp=actual&~expected&~ties
     fn=expected&~actual&~ties
@@ -187,7 +223,7 @@ def c2_settings(element,smoke):
 
 
 def c2(case,i,element,family,level,matrix,centre,cam,mesh):
-    points=tensor(element,3 if case.smoke else p.C2_POINTS,p.C2_MARGIN)
+    points=parent_samples(element,3 if case.smoke else p.C2_POINTS,p.C2_MARGIN)
     xyz=transform(family,level,element,points,matrix,centre,cam)
     projected=project(xyz,cam)
     cameras,probes=[],[]
@@ -196,7 +232,10 @@ def c2(case,i,element,family,level,matrix,centre,cam,mesh):
             # An off-sensor projection has no recorded pixel for material recovery.
             case.row(i,"SKIP_NOT_APPLICABLE",reason="off sensor",parent=uv,projected=observed)
             continue
-        aligned,pixel,err=align(cam,node,observed)
+        index = np.floor(observed).astype(int)
+        pixel = index + .5
+        aligned = dict(cam, principal=cam["principal"]+pixel-observed, pixel=index)
+        err = np.linalg.norm(project(node,aligned)-pixel)
         probe=dict(parent=uv,pixel=pixel,camera=aligned,reference_error_px=err)
         if err>p.ALIGNMENT:
             case.row(i,"UNRESOLVED",reason="reference alignment",**probe)
@@ -209,7 +248,7 @@ def c2(case,i,element,family,level,matrix,centre,cam,mesh):
     errors=[]
     for image,probe in zip(case.render([mesh],cameras,fields=True),probes,strict=True):
         hit=image[2]==1
-        uv=from_native(element,image[:2])
+        uv=image[:2]
         mat=norm_error(uv-probe["parent"],matrix) if hit else np.nan
         xyz=transform(family,level,element,uv,matrix,centre,cam)
         rp=np.linalg.norm(project(xyz,probe["camera"])-probe["pixel"]) if hit else np.nan
@@ -245,21 +284,23 @@ def jobs(case):
             candidate_id += 1
             width,level,angle,ratio,centre=settings
             cam=camera(lens=lens)
-            matrix=rotation(angle)@np.diag((width,width/ratio))
+            # The native quadrilateral domain spans two units along each axis.
+            scale = width if element.startswith("tri") else width/2
+            matrix=rotation(angle)@np.diag((scale,scale/ratio))
             requested_level = level
             maximum_offset = None
             if element in p.HIGH_ORDER:
-                undeformed = transform(family,0,element,NODES[element],matrix,centre,cam)
+                undeformed = transform(family,0,element,parent_nodes(element),matrix,centre,cam)
                 if family in p.C_RESCALED_MIDSIDE_FAMILIES:
                     # These manufactured nodal maps are affine in deformation,
                     # so one scale applies to both signs and the entire local sweep.
-                    at_peak = transform(family,peak_level,element,NODES[element],matrix,centre,cam)
+                    at_peak = transform(family,peak_level,element,parent_nodes(element),matrix,centre,cam)
                     peak_offset = midside_offset_fraction(element,at_peak,undeformed)
                     target = p.C_MAX_MIDSIDE_OFFSET_FRACTION-p.C_MIDSIDE_ROUNDOFF_MARGIN
                     if peak_offset > target:
                         level *= target/peak_offset
                         settings = (width,level,angle,ratio,centre)
-                nodes = transform(family,level,element,NODES[element],matrix,centre,cam)
+                nodes = transform(family,level,element,parent_nodes(element),matrix,centre,cam)
                 maximum_offset = midside_offset_fraction(element,nodes,undeformed)
                 if maximum_offset > p.C_MAX_MIDSIDE_OFFSET_FRACTION:
                     excluded.append(dict(candidate_id=candidate,element=element,family=family,
@@ -268,9 +309,9 @@ def jobs(case):
                                          limit=p.C_MAX_MIDSIDE_OFFSET_FRACTION))
                     continue
             else:
-                nodes = transform(family,level,element,NODES[element],matrix,centre,cam)
-            mesh=scene_mesh(element,nodes)
-            condition=lens_condition(cam,nodes[:,:2]/nodes[:,2,None])
+                nodes = transform(family,level,element,parent_nodes(element),matrix,centre,cam)
+            mesh=make_mesh(element,nodes)
+            condition=lens_condition(cam,nodes[:,:2]*RASTER_AXES / -nodes[:,2,None])
             i=case.config(candidate_id=candidate,element=element,family=family,study=study,settings=settings,
                           camera=cam,lens=lens,mesh=mesh,tolerance_px=p.ACCURACY,
                           requested_deformation=requested_level,

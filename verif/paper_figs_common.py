@@ -18,14 +18,18 @@ ASSEMBLY = r"""\documentclass[11pt,a4paper]{article}
 \IfFileExists{tabs_a1.tex}{\input{tabs_a1}}{}
 \IfFileExists{figs_a2.tex}{\input{figs_a2}}{}
 \IfFileExists{tabs_a2.tex}{\input{tabs_a2}\clearpage}{}
+\IfFileExists{tabs_b_inputs.tex}{\input{tabs_b_inputs}}{}
 \IfFileExists{figs_b1.tex}{\input{figs_b1}}{}
+\IfFileExists{tabs_c1_inputs.tex}{\input{tabs_c1_inputs}}{}
+\IfFileExists{tabs_c1.tex}{\input{tabs_c1}}{}
+\IfFileExists{tabs_c2.tex}{\input{tabs_c2}}{}
 \IfFileExists{figs_e.tex}{\input{figs_e}}{}
 \IfFileExists{figs_f.tex}{\input{figs_f}}{}
 \end{document}
 """
 
 
-def parse_args(description):
+def parse_args(description, *, results_dir=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
         "--paper-dir", type=Path,
@@ -33,6 +37,9 @@ def parse_args(description):
         help="original paper checkout (default: %(default)s)",
     )
     parser.add_argument("--output", type=Path, default=OUTPUT, help="figure bundle directory")
+    if results_dir is not None:
+        parser.add_argument("--results", type=Path, default=results_dir,
+                            help="verification case directory (default: %(default)s)")
     return parser.parse_args()
 
 

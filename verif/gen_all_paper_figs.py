@@ -8,7 +8,10 @@ import sys
 from paper_figs_common import parse_args
 
 
-GENERATORS = ("paper_figs_a1.py", "paper_figs_a2.py", "paper_figs_b1.py", "paper_figs_e.py", "paper_figs_f.py")
+GENERATORS = (
+    "paper_figs_a1.py", "paper_figs_a2.py", "paper_figs_b_inputs.py", "paper_figs_b1.py",
+    "paper_figs_c1.py", "paper_figs_c2.py", "paper_figs_e.py", "paper_figs_f.py",
+)
 
 
 def main():
