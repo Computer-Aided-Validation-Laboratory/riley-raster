@@ -9,26 +9,25 @@ from PIL import Image
 
 from boundary import converged_mask, configurations, nodes_for
 from common import Case, camera, preflight
+from paper_figs_b_inputs import CASE_NAMES
 from paper_figs_common import ASSEMBLY, parse_args
 from reference import lens_condition, scene_mesh
 import verif_params as p
 
 
-FAMILIES = {
-    "A": "Regular",
-    "B": "Shear",
-    "C": "Outward bulge",
-    "D": "Inward bulge",
-    "E": "Oblique view",
-}
+OVERVIEW_CAPTION = (
+    "B1 silhouettes at the baseline settings with the Control preset. All panels use the same raster crop. "
+    "Dashes mark unavailable combinations."
+)
+BARREL_CAPTION = "B1 silhouettes of regular elements at the baseline settings with the Strong barrel preset."
 
 
 def render_panels(case):
     panels = {}
-    cam = camera()
+    cam = camera(lens=p.CONTROL_LENS)
     for element in p.ELEMENTS:
         for lens, family, settings in configurations(element, smoke=True):
-            if lens != "none" or family not in FAMILIES:
+            if lens != p.CONTROL_LENS or family not in CASE_NAMES:
                 continue
             nodes = nodes_for(element, family, settings, cam)
             image = case.image([scene_mesh(element, nodes)], cam)[0]
@@ -39,12 +38,11 @@ def render_panels(case):
 
 
 def render_barrel_panels(case):
-    cam = camera()
-    cam["focal"] = .013
-    cam["lens"] = dict(kind="brown", brown=dict(k1=p.B1_STRESS_RADIAL_K1["stress_barrel"]))
-    settings = (780, 0, p.CENTRE, p.B_SHEARS[0], p.B_BULGES[1])
+    cam = camera(lens="strong_barrel")
     panels = {}
     for element in p.ELEMENTS:
+        settings = next(settings for lens, family, settings in configurations(element, smoke=True)
+                        if lens == "strong_barrel" and family == "A")
         nodes = nodes_for(element, "A", settings, cam)
         if lens_condition(cam, nodes[:, :2] / nodes[:, 2, None]) <= 0:
             raise ValueError(f"Barrel lens failed the sampled injectivity check for {element}")
@@ -75,7 +73,8 @@ def save_panels(output, panels):
 
 
 def panel_name(element, family):
-    return f"fig_b1_{element}_{family.lower()}.png"
+    case_tag = CASE_NAMES.get(family, family).lower().replace(" ", "_")
+    return f"verif_b1_fig_{element}_{case_tag}.png"
 
 
 def panel_cell(element, family):
@@ -90,9 +89,9 @@ def panel_cell(element, family):
 
 def figure_tex(panels):
     headings = [rf"\texttt{{{element}}}" for element in p.ELEMENTS]
-    lines = [" & ".join(["Family", *headings]) + r" \\[2pt]"]
-    for family, name in FAMILIES.items():
-        cells = [rf"\makecell[l]{{{family}\\{name}}}"]
+    lines = [" & ".join(["Case", *headings]) + r" \\[2pt]"]
+    for family, name in CASE_NAMES.items():
+        cells = [name]
         cells.extend(
             panel_cell(element, family) if (element, family) in panels else r"\textemdash"
             for element in p.ELEMENTS
@@ -104,7 +103,7 @@ def figure_tex(panels):
 \begin{tabular}{@{}lccccc@{}}
 """ + "\n".join(lines) + r"""
 \end{tabular}
-\caption{Case B1 silhouette families shown at the baseline pinhole setting with nominal width 500 px, rotation $30^\circ$, and a centred anchor on the $1024\times1024$ sensor. The regular triangles are equilateral. Shear uses $s=0.25$. Bulge moves every midside node normal to its edge by 15\% of the edge length, or 10\% for inward Tri6. The oblique view uses a $45^\circ$ tilt and adds an outward bulge for higher-order elements. All panels use the same raster crop. Dashes mark the bulge families that require midside nodes.}
+\caption{""" + OVERVIEW_CAPTION + r"""}
 \label{fig:verification_silhouette_overview}
 \end{figure*}
 """
@@ -119,7 +118,7 @@ def barrel_figure_tex():
 \begin{tabular}{@{}ccccc@{}}
 """ + headings + r" \\[2pt]" + "\n" + panels + r""" \\
 \end{tabular}
-\caption{Face-on regular elements under strong radial barrel distortion. This additional B1 comparison uses the stress lens with $k_1=-1$ and all other coefficients zero, a 13 mm focal length, $5.3\,\mu$m pitch, a $1024\times1024$ sensor with principal point $(512,512)$, and one sample per pixel. The ideal element scale is 780 px with zero in-plane rotation. All five rendered masks match the independently refined reference masks.}
+\caption{""" + BARREL_CAPTION + r"""}
 \label{fig:verification_silhouette_barrel}
 \end{figure*}
 """
@@ -136,8 +135,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     save_panels(output, panels)
     save_panels(output, barrel)
-    (output / "figs_b1.tex").write_text(figure_tex(panels) + "\n" + barrel_figure_tex(), encoding="utf-8")
-    (output / "figures.tex").write_text(ASSEMBLY, encoding="utf-8")
+    (output / "verif_b1_fig_silhouettes.tex").write_text(figure_tex(panels) + "\n" + barrel_figure_tex(), encoding="utf-8")
+    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
     print(f"B1: generated {len(panels)} overview and {len(barrel)} barrel-distortion panels in {output}")
 
 

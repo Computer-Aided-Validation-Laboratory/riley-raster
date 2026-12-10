@@ -34,7 +34,7 @@ class References(unittest.TestCase):
         cam=camera(size=(40,32))
         f=cam["focal"]/cam["pitch"]
         np.testing.assert_allclose(project(point,cam),[20+.05*f,16+.025*f])
-        for lens in ("none",*p.PIPELINE_LENSES):
+        for lens in ("none", *p.DISTORTION_CASES):
             cam=camera(lens=lens)
             raster=project(point,cam)
             for delta in ((-p.B2_TOL,0),(p.B2_TOL,0),(0,-p.B2_TOL),(0,p.B2_TOL)):

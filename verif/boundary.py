@@ -31,8 +31,7 @@ def configurations(element, smoke):
         if family in "CD":
             variations.append((width,angle,position,shear,p.B_BULGES[0]))
         geometries.extend((family, values) for values in ([family_base] if smoke else variations))
-    lenses = p.PIPELINE_LENSES[:1] if smoke else p.PIPELINE_LENSES
-    for lens in ("none", *lenses):
+    for lens in p.DISTORTION_CASES:
         for family, settings in geometries:
             yield lens, family, settings
 
@@ -42,11 +41,14 @@ def nodes_for(element, family, settings, cam):
     parent = NODES[element]
     xy = parent - anchor(element)
     corners = 4
+    height = 1.0
     if element.startswith("tri"):
         corners = 3
-        xy = xy @ np.array(((1, 0), (.5, np.sqrt(3) / 2)))
+        height = np.sqrt(3) / 2
+        xy = xy @ np.array(((1, 0), (.5, height)))
     if family == "B":
-        xy[:, 0] += shear * xy[:, 1]
+        # In the unit-edge geometry, shear is the displacement across its height.
+        xy[:, 0] += (shear / height) * xy[:, 1]
     if element in p.HIGH_ORDER and family in "CDE":
         vertices = xy[:corners]
         sides = np.roll(vertices, -1, axis=0) - vertices
@@ -180,15 +182,9 @@ def targeted_b1(case, equivalence):
     for element in p.ELEMENTS:
         parent = np.asarray(p.B1_TARGET_PARENT_TRI if element.startswith("tri")
                             else p.B1_TARGET_PARENT_QUAD)
-        lenses = {"none": None}
-        if element in p.HIGH_ORDER:
-            lenses.update(p.B1_STRESS_RADIAL_K1)
-        for lens, k1 in lenses.items():
-            cam = camera()
-            bulge = p.B_BULGES[-1] if k1 is None else p.B1_STRESS_OUTWARD_BULGE
-            if k1 is not None:
-                cam["lens"] = dict(kind="brown", brown=dict(k1=k1))
-            settings = (p.B_DEFAULT_WIDTH,p.B_DEFAULT_ANGLE,p.CENTRE,p.B_SHEARS[0],bulge)
+        for lens in p.DISTORTION_CASES:
+            cam = camera(lens=lens)
+            settings = (p.B_DEFAULT_WIDTH,p.B_DEFAULT_ANGLE,p.CENTRE,p.B_SHEARS[0],p.B_BULGES[-1])
             nodes = nodes_for(element,"E",settings,cam)
             xyz = evaluate(polynomial(element,nodes),parent)
             observed = project(xyz,cam)

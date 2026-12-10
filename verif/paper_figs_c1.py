@@ -131,7 +131,7 @@ def results_table(results_dir):
 \label{tab:verification_case_c1_material}
 \begin{tabular}{@{}llrr@{}}
 \hline
-Element & Geometry & RMS [px] & Max [px] \\
+Element & Geometry & RMS Err. [px] & Max Err. [px] \\
 \hline
 """ + "\n".join(lines) + r"""
 \hline
@@ -146,10 +146,10 @@ def main():
     inputs, table = results_table(args.results.expanduser())
     output = args.output.expanduser()
     output.mkdir(parents=True, exist_ok=True)
-    (output / "tabs_c1_inputs.tex").write_text(inputs + "\n" + sweep_table(), encoding="utf-8")
-    (output / "tabs_c1.tex").write_text(table, encoding="utf-8")
-    (output / "figures.tex").write_text(ASSEMBLY, encoding="utf-8")
-    print(f"C1: wrote {output / 'tabs_c1.tex'}")
+    (output / "verif_c1_tab_inputs.tex").write_text(inputs + "\n" + sweep_table(), encoding="utf-8")
+    (output / "verif_c1_tab_results.tex").write_text(table, encoding="utf-8")
+    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
+    print(f"C1: wrote {output / 'verif_c1_tab_results.tex'}")
 
 
 if __name__ == "__main__":

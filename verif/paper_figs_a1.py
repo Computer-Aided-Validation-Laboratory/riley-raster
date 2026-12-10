@@ -4,13 +4,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 
 from common import Case, preflight
 from inversion import legacy_a1
+import paper_figs_a_params as style
+from paper_figs_a_plot import plot_panel, subfigure
 from paper_figs_common import ASSEMBLY, parse_args, scientific
 import verif_params as p
 
@@ -26,24 +25,39 @@ def panel_cases():
             yield element, "bulge", 6, "bulge_regular"
 
 
-def plot_panel(image, path, element):
-    exponent = int(np.floor(np.log10(np.nanmax(image)))) if np.nanmax(image) > 0 else 0
+def plot_parent_panel(image, path, element):
     lower = 0 if element.startswith("tri") else -1
-    ticks = (lower, (lower + 1) / 2, 1)
+    ticks = (0, 1) if lower == 0 else (-1, 0, 1)
     half_step = (1 - lower) / (2 * (image.shape[0] - 1))
-    fig, axis = plt.subplots(figsize=(3.65, 3.65))
-    plot = axis.imshow(
-        image / (10.0**exponent),
-        extent=(lower - half_step, 1 + half_step, lower - half_step, 1 + half_step),
-        origin="lower",
-        cmap="viridis", interpolation="nearest", vmin=0,
+    plot_panel(
+        image, path, extent=(lower - half_step, 1 + half_step) * 2,
+        origin="lower", xlim=(lower, 1), ylim=(lower, 1),
+        xticks=ticks, yticks=ticks, xlabel=r"$\xi$", ylabel=r"$\eta$",
     )
-    axis.set(xlabel=r"$\xi$", ylabel=r"$\eta$", xticks=ticks, yticks=ticks,
-             xlim=(lower, 1), ylim=(lower, 1))
-    axis.set_title(rf"$\epsilon_{{rp}}$ [$10^{{{exponent}}}$ px]")
-    fig.colorbar(plot, ax=axis, fraction=.046, pad=.04)
-    fig.savefig(path, dpi=300, bbox_inches="tight")
-    plt.close(fig)
+
+
+def figures():
+    layouts = (
+        ("shear", ("quad4", "tri6", "quad8", "quad9"),
+         (("Regular", "regular"), ("Shear", "shear")), style.A1_SHEAR_CAPTION),
+        ("bulge", ("tri6", "quad8", "quad9"),
+         (("Outward", "bulge_out"), ("Regular", "bulge_regular"), ("Inward", "bulge_in")),
+         style.A1_BULGE_CAPTION),
+    )
+    fragments = []
+    for family, elements, panels, caption in layouts:
+        rows = [" & ".join(["Element", *(name for name, _ in panels)])]
+        for element in elements:
+            images = [subfigure(f"verif_a1_fig_{element}_{key}.png") for _, key in panels]
+            rows.append(" & ".join([rf"\texttt{{{element}}}", *images]))
+        fragments.append("\n".join([
+            r"\begin{figure}[htbp]", r"\centering",
+            rf"\begin{{tabular}}{{{'c' * (len(panels) + 1)}}}",
+            *(row + r" \\" for row in rows), r"\end{tabular}",
+            rf"\caption{{{caption}}}", rf"\label{{fig:verification_case_a_{family}}}",
+            r"\end{figure}",
+        ]))
+    return "\n\n".join(fragments) + "\n"
 
 
 def results_table(case):
@@ -68,11 +82,12 @@ def results_table(case):
             )
     return r"""\begin{table}[htbp]
 \centering
-\caption{Newton inverse solver reprojection accuracy for the original stable geometries evaluated on the current A1 parent grid using the standard $1024\times1024$ sensor.}
+\caption{""" + style.A1_RESULTS_CAPTION + r"""}
 \label{tab:verification_case_a_reprojection}
+""" + style.TABLE_STYLE + r"""
 \begin{tabular}{llrrrr}
 \hline
-Element & Case & RMS [px] & Max [px] & Mean iters. & Max iters. \\
+Element & Case & RMS Err. [px] & Max Err. [px] & Mean iters. & Max iters. \\
 \hline
 """ + "\n".join(lines) + r"""
 \hline
@@ -84,12 +99,6 @@ Element & Case & RMS [px] & Max [px] & Mean iters. & Max iters. \\
 def main():
     args = parse_args(__doc__)
     preflight(("A1",))
-    paper = args.paper_dir.expanduser()
-    layout = (paper / "figs_verif_1.tex").read_text(encoding="utf-8")
-    layout = layout.replace(
-        "in verification case 1.",
-        r"for the original A1 geometries using the standard $1024\times1024$ sensor.",
-    )
     output = args.output.expanduser()
     maps = {(element, family, frame): None for element, family, frame, _ in panel_cases()}
     with TemporaryDirectory(prefix="riley-paper-a1-") as work:
@@ -102,10 +111,10 @@ def main():
         image = maps[element, family, frame]
         if image is None or not np.isfinite(image).any():
             raise RuntimeError(f"No A1 map samples for {element} {family} frame {frame}")
-        plot_panel(image, output / f"fig_verifa_{element}_{panel}.png", element)
-    (output / "figs_a1.tex").write_text(layout, encoding="utf-8")
-    (output / "tabs_a1.tex").write_text(table, encoding="utf-8")
-    (output / "figures.tex").write_text(ASSEMBLY, encoding="utf-8")
+        plot_parent_panel(image, output / f"verif_a1_fig_{element}_{panel}.png", element)
+    (output / "verif_a1_fig_reprojection.tex").write_text(figures(), encoding="utf-8")
+    (output / "verif_a1_tab_results.tex").write_text(table, encoding="utf-8")
+    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
     print(f"A1: generated {len(maps)} reprojection maps and the results table in {output}")
 
 

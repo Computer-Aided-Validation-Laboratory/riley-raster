@@ -118,7 +118,7 @@ def a2(case, error_maps=None, *, sizes=None):
     if sizes is None:
         legacy = json.loads(A1_A2_INPUTS.read_text())
         sizes = (p.SIZE, tuple(legacy["size"]))
-    for size, lens in itertools.product(sizes, p.A2_LENSES):
+    for size, lens in itertools.product(sizes, p.DISTORTION_CASES):
         cam = camera(lens=lens,size=size)
         f = cam["focal"]/cam["pitch"]
         source = np.stack(np.meshgrid(*(np.linspace(.5,n-.5,grid_size) for n in cam["size"])),axis=-1)

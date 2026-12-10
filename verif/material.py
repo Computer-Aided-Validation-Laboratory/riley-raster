@@ -212,7 +212,7 @@ def c1(case,i,element,family,level,matrix,centre,cam,mesh):
 
 def c2_settings(element,smoke):
     names = FAMILIES[element]
-    for lens in (p.PIPELINE_LENSES[:1] if smoke else p.PIPELINE_LENSES):
+    for lens in p.DISTORTION_CASES:
         for family in names:
             yield lens,family,(500,p.C_BASE_LEVEL,30,1,p.CENTRE)
         if not smoke:

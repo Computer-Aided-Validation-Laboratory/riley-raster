@@ -10,21 +10,32 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "out" / "paper_new_figs"
 
 ASSEMBLY = r"""\documentclass[11pt,a4paper]{article}
-\usepackage[margin=24mm]{geometry}
-\usepackage{graphicx,makecell,subcaption}
+\usepackage[margin=20mm]{geometry}
+\usepackage{lmodern}
+\usepackage{graphicx,makecell,subcaption,tabulary}
+\newcommand{\verifcase}[2]{%
+  \clearpage
+  \section*{Verif. #1}%
+  \suppressfloats[t]%
+  #2%
+}
 \begin{document}
-\section*{Riley verification figures}
-\IfFileExists{figs_a1.tex}{\input{figs_a1}}{}
-\IfFileExists{tabs_a1.tex}{\input{tabs_a1}}{}
-\IfFileExists{figs_a2.tex}{\input{figs_a2}}{}
-\IfFileExists{tabs_a2.tex}{\input{tabs_a2}\clearpage}{}
-\IfFileExists{tabs_b_inputs.tex}{\input{tabs_b_inputs}}{}
-\IfFileExists{figs_b1.tex}{\input{figs_b1}}{}
-\IfFileExists{tabs_c1_inputs.tex}{\input{tabs_c1_inputs}}{}
-\IfFileExists{tabs_c1.tex}{\input{tabs_c1}}{}
-\IfFileExists{tabs_c2.tex}{\input{tabs_c2}}{}
-\IfFileExists{figs_e.tex}{\input{figs_e}}{}
-\IfFileExists{figs_f.tex}{\input{figs_f}}{}
+\IfFileExists{verif_0_tab_camera.tex}{\verifcase{Overview}{%
+  \input{verif_0_tab_camera}\InputIfFileExists{verif_0_tab_distortion.tex}{}{}}}{}
+\IfFileExists{verif_a1_fig_reprojection.tex}{\verifcase{A1}{%
+  \input{verif_a1_fig_reprojection}\InputIfFileExists{verif_a1_tab_results.tex}{}{}}}{}
+\IfFileExists{verif_a2_fig_reprojection.tex}{\verifcase{A2}{%
+  \input{verif_a2_fig_reprojection}%
+  \InputIfFileExists{verif_a2_tab_lenses.tex}{}{}%
+  \InputIfFileExists{verif_a2_tab_results.tex}{}{}}}{}
+\IfFileExists{verif_b1_fig_silhouettes.tex}{\verifcase{B1 and B2}{%
+  \InputIfFileExists{verif_b1_tab_configurations.tex}{}{}\input{verif_b1_fig_silhouettes}}}{%
+  \IfFileExists{verif_b1_tab_configurations.tex}{\verifcase{B1 and B2}{\input{verif_b1_tab_configurations}}}{}}
+\IfFileExists{verif_c1_tab_results.tex}{\verifcase{C1}{%
+  \InputIfFileExists{verif_c1_tab_inputs.tex}{}{}\input{verif_c1_tab_results}}}{}
+\IfFileExists{verif_c2_tab_results.tex}{\verifcase{C2}{\input{verif_c2_tab_results}}}{}
+\IfFileExists{verif_e_fig_pixel_integration.tex}{\verifcase{E}{\input{verif_e_fig_pixel_integration}}}{}
+\IfFileExists{verif_f_fig_visibility.tex}{\verifcase{F}{\input{verif_f_fig_visibility}}}{}
 \end{document}
 """
 
@@ -43,16 +54,26 @@ def parse_args(description, *, results_dir=None):
     return parser.parse_args()
 
 
-def export_case(args, case, fragments, captions):
+def export_case(args, case, fragments, captions, *, panel_prefix):
     paper = args.paper_dir.expanduser()
     output = args.output.expanduser()
 
     # Resolve every input before writing so a missing panel cannot leave a broken fragment.
     tex_files = {}
-    panels = set()
+    panels = {}
+    include_graphics = re.compile(r"(\\includegraphics(?:\[[^\]]*\])?\{)([^{}]+)\}")
+
+    def rename_panel(match):
+        source = match[2]
+        if not source.startswith(panel_prefix):
+            raise ValueError(f"Expected a panel starting with {panel_prefix}: {source}")
+        destination = f"verif_{case.lower()}_fig_{source.removeprefix(panel_prefix)}"
+        panels[source] = destination
+        return match[1] + destination + "}"
+
     for source, destination in fragments.items():
         tex = (paper / source).read_text(encoding="utf-8")
-        panels.update(re.findall(r"\\includegraphics(?:\[[^\]]*\])?\{([^{}]+)\}", tex))
+        tex = include_graphics.sub(rename_panel, tex)
         for original, caption in captions.items():
             tex = tex.replace(original, caption)
         tex_files[destination] = "% Exported from the original Riley manuscript.\n" + tex
@@ -61,11 +82,11 @@ def export_case(args, case, fragments, captions):
             raise FileNotFoundError(paper / name)
 
     output.mkdir(parents=True, exist_ok=True)
-    for name in sorted(panels):
-        shutil.copyfile(paper / name, output / name)
+    for source, destination in sorted(panels.items()):
+        shutil.copyfile(paper / source, output / destination)
     for name, tex in tex_files.items():
         (output / name).write_text(tex, encoding="utf-8")
-    (output / "figures.tex").write_text(ASSEMBLY, encoding="utf-8")
+    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
     print(f"{case}: exported {len(panels)} panels and {len(tex_files)} TeX fragments to {output}")
 
 def scientific(value):
