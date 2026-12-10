@@ -4,7 +4,7 @@
 from collections import Counter
 
 from boundary import configurations
-from paper_figs_common import ASSEMBLY, parse_args, scientific
+from paper_figs_common import finalize_bundle, parse_args, scientific
 import verif_params as p
 
 
@@ -106,7 +106,7 @@ def main():
     output = args.output.expanduser()
     output.mkdir(parents=True, exist_ok=True)
     (output / "verif_b1_tab_configurations.tex").write_text(section_tex(), encoding="utf-8")
-    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
+    finalize_bundle(args)
 
 
 if __name__ == "__main__":

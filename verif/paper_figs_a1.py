@@ -10,7 +10,7 @@ from common import Case, preflight
 from inversion import legacy_a1
 import paper_figs_a_params as style
 from paper_figs_a_plot import plot_panel, subfigure
-from paper_figs_common import ASSEMBLY, parse_args, scientific
+from paper_figs_common import finalize_bundle, parse_args, scientific
 import verif_params as p
 
 
@@ -114,7 +114,7 @@ def main():
         plot_parent_panel(image, output / f"verif_a1_fig_{element}_{panel}.png", element)
     (output / "verif_a1_fig_reprojection.tex").write_text(figures(), encoding="utf-8")
     (output / "verif_a1_tab_results.tex").write_text(table, encoding="utf-8")
-    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
+    finalize_bundle(args)
     print(f"A1: generated {len(maps)} reprojection maps and the results table in {output}")
 
 

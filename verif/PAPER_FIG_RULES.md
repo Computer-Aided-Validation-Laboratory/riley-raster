@@ -34,5 +34,11 @@ verification entry points.
 Generate the review bundle in `out/paper_new_figs/` and assemble it with
 `paper_new.tex`. Name figure assets and TeX inputs
 `verif_<case>_<fig|tab>_<tag>.<ext>`, using `verif_0_tab_<tag>.tex` for the
-common camera and distortion tables. Keep editable caption text separate from
-the code that lays out panels and tables.
+common camera and distortion tables.
+
+Define every figure, panel and table caption as a named uppercase constant
+near the top of its generator or shared parameters file. Keep the complete
+caption there, including captions for figures imported from the original
+manuscript. Use placeholders in caption constants for values computed from
+verification results. The LaTeX layout should insert the caption constant
+without embedding caption prose.

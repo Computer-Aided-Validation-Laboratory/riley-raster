@@ -5,8 +5,17 @@ from collections import Counter, defaultdict
 import csv
 
 from paper_figs_c1 import GEOMETRIES, statistics_row
-from paper_figs_common import ASSEMBLY, ROOT, parse_args
+from paper_figs_common import ROOT, finalize_bundle, parse_args
 from verif_params import DISTORTION_CASES, OUTPUT_DIR
+
+
+RESULTS_CAPTION = (
+    "Distorted material-point recovery accuracy (C2). RMS and maximum material-coordinate "
+    "errors pool finite on-sensor probe errors across the Brown--Conrady presets and "
+    "placements for each geometry. Errors are reported in pixel-equivalent units using "
+    "the nominal element scale and aspect ratio. {passed:,} of {on_sensor:,} on-sensor "
+    "probes passed, and {off_sensor:,} off-sensor probes were skipped."
+)
 
 
 def results_table(results_dir):
@@ -32,16 +41,13 @@ def results_table(results_dir):
         for (element, family), rows in families.items()
     ]
     on_sensor = counts.total() - counts["SKIP_NOT_APPLICABLE"]
+    caption = RESULTS_CAPTION.format(
+        passed=counts["PASS"], on_sensor=on_sensor, off_sensor=counts["SKIP_NOT_APPLICABLE"],
+    )
     return r"""\begin{table}[htbp]
 \centering
 \small
-\caption{Distorted material-point recovery accuracy (C2). RMS and maximum
-material-coordinate errors pool finite on-sensor probe errors across the
-Brown--Conrady presets and placements for each geometry. Errors are reported
-in pixel-equivalent units using the nominal element scale and aspect ratio. """ + (
-        f"{counts['PASS']:,} of {on_sensor:,} on-sensor probes passed, "
-        f"and {counts['SKIP_NOT_APPLICABLE']:,} off-sensor probes were skipped."
-    ) + r"""}
+\caption{""" + caption + r"""}
 \label{tab:verification_case_c2_material}
 \begin{tabular}{@{}llrr@{}}
 \hline
@@ -60,7 +66,7 @@ def main():
     output = args.output.expanduser()
     output.mkdir(parents=True, exist_ok=True)
     (output / "verif_c2_tab_results.tex").write_text(table, encoding="utf-8")
-    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
+    finalize_bundle(args)
     print(f"C2: wrote {output / 'verif_c2_tab_results.tex'}")
 
 

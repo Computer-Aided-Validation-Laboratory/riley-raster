@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the A2 Brown–Conrady maps and tables from the native verification driver."""
+"""Generate the A2 Brown–Conrady maps and results table from the native verification driver."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,7 +8,7 @@ from common import Case, preflight
 from inversion import a2
 import paper_figs_a_params as style
 from paper_figs_a_plot import plot_panel, subfigure
-from paper_figs_common import ASSEMBLY, parse_args, scientific
+from paper_figs_common import finalize_bundle, parse_args, scientific
 import verif_params as p
 
 
@@ -40,13 +40,7 @@ def plot_maps(output, maps):
         )
 
 
-def tables(case):
-    parameters = []
-    for lens, name in p.DISTORTION_CASES.items():
-        coefficients = p.LENSES[lens]["brown"]
-        values = [f"{coefficients[key]:g}" for key in ("k1", "k2", "k3", "p1", "p2")]
-        parameters.append(" & ".join([name, *values]) + r" \\")
-
+def results_table(case):
     results = []
     for config, row in zip(case.configs, case.rows, strict=True):
         lens = config["lens"]
@@ -58,21 +52,7 @@ def tables(case):
             rf"{p.DISTORTION_CASES[lens]} & {rms} & {max_error} & "
             rf"{row['iterations_mean']:.3f} & {row['iterations_max']:.0f} \\"
         )
-    lenses_tex = r"""\begin{table}[htbp]
-\centering
-\caption{""" + style.A2_LENSES_CAPTION + r"""}
-\label{tab:verif_a2_lenses}
-""" + style.TABLE_STYLE + r"""
-\begin{tabular}{lrrrrr}
-\hline
-Case & $k_1$ & $k_2$ & $k_3$ & $p_1$ & $p_2$ \\
-\hline
-""" + "\n".join(parameters) + r"""
-\hline
-\end{tabular}
-\end{table}
-"""
-    results_tex = r"""\begin{table}[htbp]
+    return r"""\begin{table}[htbp]
 \centering
 \caption{""" + style.A2_RESULTS_CAPTION + r"""}
 \label{tab:verif_a2_results}
@@ -86,7 +66,6 @@ Case & RMS Err. [px] & Max Err. [px] & Mean iters. & Max iters. \\
 \end{tabular}
 \end{table}
 """
-    return lenses_tex, results_tex
 
 
 def main():
@@ -96,15 +75,14 @@ def main():
         case = Case("A2", False, Path(work))
         maps = {}
         a2(case, maps, sizes=(p.SIZE,))
-        lenses_tex, results_tex = tables(case)
+        results_tex = results_table(case)
     output = args.output.expanduser()
     output.mkdir(parents=True, exist_ok=True)
     plot_maps(output, maps)
     (output / "verif_a2_fig_reprojection.tex").write_text(figures(), encoding="utf-8")
-    (output / "verif_a2_tab_lenses.tex").write_text(lenses_tex, encoding="utf-8")
     (output / "verif_a2_tab_results.tex").write_text(results_tex, encoding="utf-8")
-    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
-    print(f"A2: generated {len(p.DISTORTION_CASES)} reprojection maps and two tables in {output}")
+    finalize_bundle(args)
+    print(f"A2: generated {len(p.DISTORTION_CASES)} reprojection maps and the results table in {output}")
 
 
 if __name__ == "__main__":

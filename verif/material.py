@@ -147,9 +147,12 @@ def c1_deformation_levels(family):
 
 
 def c1_settings(family,smoke):
-    base = (500,p.C_BASE_LEVEL,30,1,p.CENTRE)
+    base = p.C1_BASE_SETTINGS
+    paired = family in p.C_RESCALED_MIDSIDE_FAMILIES
     if smoke:
         yield "deterministic",base
+        if paired:
+            yield "deterministic",(base[0],-base[1],*base[2:])
         return
     levels = c1_deformation_levels(family)
     axes = (p.C_WIDTHS,levels,p.C_ROTATIONS,p.C_RATIOS,p.C_POSITIONS)
@@ -157,13 +160,21 @@ def c1_settings(family,smoke):
     for i,values in enumerate(axes):
         for value in values:
             if value!=base[i]:
-                yield "deterministic",(*base[:i],value,*base[i+1:])
+                settings = (*base[:i],value,*base[i+1:])
+                yield "deterministic",settings
+                if paired and i != 1:
+                    yield "deterministic",(settings[0],-settings[1],*settings[2:])
     seed = p.SEED+int.from_bytes(hashlib.sha256(family.encode()).digest()[:4],"little")
-    cube=qmc.LatinHypercube(d=6,seed=seed).random(p.C_LHS)
-    low=(np.log(min(p.C_WIDTHS)),min(levels),min(p.C_ROTATIONS),min(p.C_RATIOS),*p.CENTRE)
+    count = (p.C_LHS + 1) // 2 if paired else p.C_LHS
+    cube=qmc.LatinHypercube(d=6,seed=seed).random(count)
+    low=(np.log(min(p.C_WIDTHS)),0 if paired else min(levels),min(p.C_ROTATIONS),min(p.C_RATIOS),*p.CENTRE)
     high=(np.log(max(p.C_WIDTHS)),max(levels),max(p.C_ROTATIONS),max(p.C_RATIOS),*p.CORNER)
-    for width,level,angle,ratio,x,y in qmc.scale(cube,low,high):
+    for index,(width,level,angle,ratio,x,y) in enumerate(qmc.scale(cube,low,high)):
+        if paired and 2 * index + 1 == p.C_LHS:
+            level = 0
         yield "lhs",(np.exp(width),level,angle,ratio,(x,y))
+        if paired and level:
+            yield "lhs",(np.exp(width),-level,angle,ratio,(x,y))
 
 
 @lru_cache
@@ -267,10 +278,32 @@ def c2(case,i,element,family,level,matrix,centre,cam,mesh):
     case.configs[i].update(stats(errors[:,0],"material_px"),**stats(errors[:,1],"reprojection_px"))
 
 
+def material_matrix(element, width, angle, ratio):
+    # The native quadrilateral domain spans two units along each axis.
+    scale = width if element.startswith("tri") else width / 2
+    return rotation(angle) @ np.diag((scale, scale / ratio))
+
+
+def c1_baseline_midside_offsets(peak_level):
+    offsets = {}
+    width, _, angle, ratio, centre = p.C1_BASE_SETTINGS
+    cam = camera()
+    for element, families in FAMILIES.items():
+        matrix = material_matrix(element, width, angle, ratio)
+        for family in families:
+            if family in p.C_RESCALED_MIDSIDE_FAMILIES:
+                parent = parent_nodes(element)
+                undeformed = transform(family, 0, element, parent, matrix, centre, cam)
+                at_peak = transform(family, peak_level, element, parent, matrix, centre, cam)
+                offsets[family] = midside_offset_fraction(element, at_peak, undeformed)
+    return offsets
+
+
 def jobs(case):
     excluded = []
     candidate_id = 0
     peak_level = max(map(abs,p.C_LEVELS)) if case.case=="C1" else abs(p.C_BASE_LEVEL)
+    baseline_offsets = c1_baseline_midside_offsets(peak_level) if case.case == "C1" else {}
     for element,names in FAMILIES.items():
         for family in names:
             ref_checks(family,element)
@@ -284,9 +317,7 @@ def jobs(case):
             candidate_id += 1
             width,level,angle,ratio,centre=settings
             cam=camera(lens=lens)
-            # The native quadrilateral domain spans two units along each axis.
-            scale = width if element.startswith("tri") else width/2
-            matrix=rotation(angle)@np.diag((scale,scale/ratio))
+            matrix = material_matrix(element, width, angle, ratio)
             requested_level = level
             maximum_offset = None
             if element in p.HIGH_ORDER:
@@ -295,7 +326,8 @@ def jobs(case):
                     # These manufactured nodal maps are affine in deformation,
                     # so one scale applies to both signs and the entire local sweep.
                     at_peak = transform(family,peak_level,element,parent_nodes(element),matrix,centre,cam)
-                    peak_offset = midside_offset_fraction(element,at_peak,undeformed)
+                    peak_offset = max(midside_offset_fraction(element,at_peak,undeformed),
+                                      baseline_offsets.get(family, 0))
                     target = p.C_MAX_MIDSIDE_OFFSET_FRACTION-p.C_MIDSIDE_ROUNDOFF_MARGIN
                     if peak_offset > target:
                         level *= target/peak_offset
@@ -311,10 +343,10 @@ def jobs(case):
             else:
                 nodes = transform(family,level,element,parent_nodes(element),matrix,centre,cam)
             mesh=make_mesh(element,nodes)
-            condition=lens_condition(cam,nodes[:,:2]*RASTER_AXES / -nodes[:,2,None])
+            condition=lens_condition(cam)
             i=case.config(candidate_id=candidate,element=element,family=family,study=study,settings=settings,
                           camera=cam,lens=lens,mesh=mesh,tolerance_px=p.ACCURACY,
-                          requested_deformation=requested_level,
+                          requested_deformation=requested_level,effective_deformation=level,
                           max_midside_offset_fraction=maximum_offset,sampled_lens_condition=condition)
             if condition<=0:
                 case.row(i,"UNRESOLVED",reason="lens failed sampled injectivity check")

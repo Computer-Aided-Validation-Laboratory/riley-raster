@@ -10,7 +10,7 @@ from PIL import Image
 from boundary import converged_mask, configurations, nodes_for
 from common import Case, camera, preflight
 from paper_figs_b_inputs import CASE_NAMES
-from paper_figs_common import ASSEMBLY, parse_args
+from paper_figs_common import finalize_bundle, parse_args
 from reference import lens_condition, scene_mesh
 import verif_params as p
 
@@ -19,7 +19,11 @@ OVERVIEW_CAPTION = (
     "B1 silhouettes at the baseline settings with the Control preset. All panels use the same raster crop. "
     "Dashes mark unavailable combinations."
 )
-BARREL_CAPTION = "B1 silhouettes of regular elements at the baseline settings with the Strong barrel preset."
+BARREL_CAPTION = (
+    r"B1 silhouettes of sensor-aligned ($0^\circ$), $1000\,\mathrm{px}$ regular elements across the full "
+    r"$1024\times1024$ sensor under the Strong barrel preset."
+)
+BARREL_SETTINGS = (1000, 0, p.CENTRE, p.B_SHEARS[0], p.B_BULGES[1])
 
 
 def render_panels(case):
@@ -39,12 +43,11 @@ def render_panels(case):
 
 def render_barrel_panels(case):
     cam = camera(lens="strong_barrel")
+    pinhole_cam = camera(lens=p.CONTROL_LENS)
     panels = {}
     for element in p.ELEMENTS:
-        settings = next(settings for lens, family, settings in configurations(element, smoke=True)
-                        if lens == "strong_barrel" and family == "A")
-        nodes = nodes_for(element, "A", settings, cam)
-        if lens_condition(cam, nodes[:, :2] / nodes[:, 2, None]) <= 0:
+        nodes = nodes_for(element, "A", BARREL_SETTINGS, pinhole_cam)
+        if lens_condition(cam) <= 0:
             raise ValueError(f"Barrel lens failed the sampled injectivity check for {element}")
         image = case.image([scene_mesh(element, nodes)], cam)[0]
         if image[[0, -1], :].any() or image[:, [0, -1]].any():
@@ -54,6 +57,11 @@ def render_barrel_panels(case):
             raise ValueError(f"Barrel silhouette disagrees with the independent mask for {element}")
         panels[element, "barrel"] = image.astype(bool)
     return panels
+
+
+def save_barrel_panels(output, panels):
+    for (element, family), image in panels.items():
+        Image.fromarray(image.astype(np.uint8) * 255).save(output / panel_name(element, family))
 
 
 def save_panels(output, panels):
@@ -134,9 +142,9 @@ def main():
     output = args.output.expanduser()
     output.mkdir(parents=True, exist_ok=True)
     save_panels(output, panels)
-    save_panels(output, barrel)
+    save_barrel_panels(output, barrel)
     (output / "verif_b1_fig_silhouettes.tex").write_text(figure_tex(panels) + "\n" + barrel_figure_tex(), encoding="utf-8")
-    (output / "paper_new.tex").write_text(ASSEMBLY, encoding="utf-8")
+    finalize_bundle(args)
     print(f"B1: generated {len(panels)} overview and {len(barrel)} barrel-distortion panels in {output}")
 
 

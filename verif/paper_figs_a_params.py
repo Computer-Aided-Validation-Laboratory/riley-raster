@@ -3,11 +3,11 @@
 PLOT_SIZE_IN = (4.52, 3.84)
 PLOT_MARGINS = {"left": 0.30, "right": 0.77, "bottom": 0.17, "top": 0.89}
 PLOT_DPI = 300
-AXIS_FONT_SIZE = 25
-AXIS_TICK_FONT_SIZE = 24
-COLORBAR_TICK_FONT_SIZE = 25
-TITLE_FONT_SIZE = 26
-TITLE_PAD_PT = 16
+AXIS_FONT_SIZE = 28
+AXIS_TICK_FONT_SIZE = 27
+COLORBAR_TICK_FONT_SIZE = 28
+TITLE_FONT_SIZE = 29
+TITLE_PAD_PT = 22
 COLORBAR_WIDTH = "4.5%"
 COLORBAR_PAD_IN = 0.05
 X_TICK_PAD_PT = 12
@@ -34,11 +34,6 @@ A2_MAP_CAPTION = (
     r"Each panel shows a $101\times101$ probe grid with its own linear error "
     r"scale marked with its maximum error. Raster coordinates run right and down. "
     r"The zero-coefficient Brown--Conrady control has zero error."
-)
-A2_LENSES_CAPTION = (
-    r"Dimensionless lens coefficients for the Case A2 configurations shown in the figure. "
-    r"The control uses zero coefficients. The Mild barrel pair differs only in $k_3$. "
-    r"Coefficients omitted from the table are zero."
 )
 A2_RESULTS_CAPTION = (
     r"Case A2 lens-inversion reprojection errors and Newton updates on a "

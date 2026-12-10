@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from paper_figs_common import parse_args
+from paper_figs_common import parse_args, sync_to_paper
 
 
 GENERATORS = (
@@ -22,9 +22,13 @@ def main():
         result = subprocess.run([
             sys.executable, str(directory / generator),
             "--paper-dir", str(args.paper_dir), "--output", str(args.output),
+            "--no-sync-paper",
         ])
         if result.returncode:
             return result.returncode
+    if args.sync_paper:
+        copied = sync_to_paper(args.output, args.paper_dir)
+        print(f"Synced {copied} verif_* assets to {args.paper_dir.expanduser()}")
     return 0
 
 

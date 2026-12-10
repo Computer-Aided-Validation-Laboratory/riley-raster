@@ -1,7 +1,18 @@
 """Paper verification settings. Lengths in metres, raster distances in pixels."""
+
+import json
+from pathlib import Path
+
+DISTORTION_CASES_PATH = Path(__file__).with_name("distortion_cases.json")
+_DISTORTION_CONFIG = json.loads(DISTORTION_CASES_PATH.read_text(encoding="utf-8"))
+_SENSOR = _DISTORTION_CONFIG["sensor"]
+_PRESETS = _DISTORTION_CONFIG["presets"]
+
 RUN_CASES = ("A1", "A2", "B1", "B2", "C1", "C2", "D", "E", "F")
 ELEMENTS = ("tri3", "tri6", "quad4", "quad8", "quad9")
 HIGH_ORDER = ("tri6", "quad8", "quad9")
+CONTROL_LENS = "brown_conrady_zero"
+DISTORTION_CASES = {name: cfg["label"] for name, cfg in _PRESETS.items()}
 BUILD_MODE = "ReleaseFast"
 BUILD_TARGET = "native"
 SMOKE_MODE = False
@@ -12,9 +23,9 @@ FAILURE_ARTIFACT_LIMIT = 32
 OUTPUT_DIR = "out"
 GOLD_ROOT = "gold/verif_new"
 SEED = 20261205
-SIZE = (1024, 1024)
-PITCH = 5.3e-6
-FOCAL = .05
+SIZE = (int(_SENSOR["width_px"]), int(_SENSOR["height_px"]))
+PITCH = _SENSOR["pixel_pitch_um"] * 1e-6
+FOCAL = _SENSOR["focal_length_mm"] * 1e-3
 ACCURACY = 1e-4
 ALIGNMENT = 1e-9
 REFERENCE_ACCURACY = 1e-8
@@ -67,6 +78,7 @@ C_ROTATIONS = (0, 15, 30, 45)
 C_RATIOS = (1, 2, 5)
 C_POSITIONS = (CENTRE, (512.25, 512.75), (900, 512), CORNER)
 C_BASE_LEVEL = .25
+C1_BASE_SETTINGS = (500, C_BASE_LEVEL, 30, 1, CENTRE)
 C_MAX_MIDSIDE_OFFSET_FRACTION = .20  # Relative to the undeformed 3D edge length.
 C_RESCALED_MIDSIDE_FAMILIES = ("T6-C", "Q8-C", "Q9-C")
 C_MIDSIDE_ROUNDOFF_MARGIN = 1e-8
@@ -113,22 +125,13 @@ def brown(k1, k2, p1=0, p2=0, *, k3=0):
     return dict(k1=k1, k2=k2, k3=k3, p1=p1, p2=p2)
 
 
-CONTROL_LENS = "brown_conrady_zero"
-DISTORTION_CASES = {
-    CONTROL_LENS: "Control",
-    "mild_barrel": "Mild barrel",
-    "mild_pincushion": "Mild pincushion",
-    "strong_barrel": "Strong barrel",
-    "mixed_asymmetric": "Mixed asymmetric",
-    "mild_barrel_k3": r"Mild barrel + $k_3$",
-}
-MILD_BARREL = brown(-.05, .01)
 LENSES = {
     "none": {},
-    CONTROL_LENS: dict(kind="brown", brown=brown(0, 0)),
-    "mild_barrel": dict(kind="brown", brown=MILD_BARREL),
-    "mild_pincushion": dict(kind="brown", brown=brown(.05,-.01)),
-    "strong_barrel": dict(kind="brown", brown=brown(-.15,.03)),
-    "mixed_asymmetric": dict(kind="brown", brown=brown(-.08,.015,.001,-.001)),
-    "mild_barrel_k3": dict(kind="brown", brown=dict(MILD_BARREL, k3=-.04)),
+    **{
+        name: dict(
+            kind="brown",
+            brown=brown(cfg["k1"], cfg["k2"], cfg["p1"], cfg["p2"], k3=cfg["k3"]),
+        )
+        for name, cfg in _PRESETS.items()
+    },
 }
