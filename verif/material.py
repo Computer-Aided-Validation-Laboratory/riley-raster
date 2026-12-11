@@ -8,8 +8,9 @@ from scipy.stats import qmc
 
 import verif_params as p
 from common import camera, csv_rows, mesh as make_mesh, stats
-from reference import (NODES, anchor, distort, evaluate, lens_condition,
-                       midside_offset_fraction, pixels, polynomial, rotation, sensor, tensor)
+from reference import (MIDSIDE_BULGE_LIMITS, NODES, anchor, distort, evaluate,
+                       exceeds_midside_bulge_limits, lens_condition, midside_offset_fraction,
+                       pixels, polynomial, rotation, sensor, tensor)
 
 
 FAMILIES = dict(tri3=("T3-A","T3-B"),tri6=("T6-A","T6-B","T6-C"),quad4=("Q4-A","Q4-B"),
@@ -320,25 +321,29 @@ def jobs(case):
             matrix = material_matrix(element, width, angle, ratio)
             requested_level = level
             maximum_offset = None
+            maximum_inward = None
             if element in p.HIGH_ORDER:
                 undeformed = transform(family,0,element,parent_nodes(element),matrix,centre,cam)
+                limits = MIDSIDE_BULGE_LIMITS[element]
                 if family in p.C_RESCALED_MIDSIDE_FAMILIES:
                     # These manufactured nodal maps are affine in deformation,
                     # so one scale applies to both signs and the entire local sweep.
                     at_peak = transform(family,peak_level,element,parent_nodes(element),matrix,centre,cam)
                     peak_offset = max(midside_offset_fraction(element,at_peak,undeformed),
                                       baseline_offsets.get(family, 0))
-                    target = p.C_MAX_MIDSIDE_OFFSET_FRACTION-p.C_MIDSIDE_ROUNDOFF_MARGIN
+                    target = limits["outward"] - p.C_MIDSIDE_ROUNDOFF_MARGIN
                     if peak_offset > target:
                         level *= target/peak_offset
                         settings = (width,level,angle,ratio,centre)
                 nodes = transform(family,level,element,parent_nodes(element),matrix,centre,cam)
-                maximum_offset = midside_offset_fraction(element,nodes,undeformed)
-                if maximum_offset > p.C_MAX_MIDSIDE_OFFSET_FRACTION:
+                exceeds, maximum_offset, maximum_inward = exceeds_midside_bulge_limits(element, nodes, undeformed)
+                if exceeds:
                     excluded.append(dict(candidate_id=candidate,element=element,family=family,
                                          study=study,settings=settings,lens=lens,
                                          max_midside_offset_fraction=maximum_offset,
-                                         limit=p.C_MAX_MIDSIDE_OFFSET_FRACTION))
+                                         max_inward_bulge_fraction=maximum_inward,
+                                         outward_limit=limits["outward"],
+                                         inward_limit=limits["inward"]))
                     continue
             else:
                 nodes = transform(family,level,element,parent_nodes(element),matrix,centre,cam)
@@ -347,7 +352,8 @@ def jobs(case):
             i=case.config(candidate_id=candidate,element=element,family=family,study=study,settings=settings,
                           camera=cam,lens=lens,mesh=mesh,tolerance_px=p.ACCURACY,
                           requested_deformation=requested_level,effective_deformation=level,
-                          max_midside_offset_fraction=maximum_offset,sampled_lens_condition=condition)
+                          max_midside_offset_fraction=maximum_offset,
+                          max_inward_bulge_fraction=maximum_inward,sampled_lens_condition=condition)
             if condition<=0:
                 case.row(i,"UNRESOLVED",reason="lens failed sampled injectivity check")
                 continue

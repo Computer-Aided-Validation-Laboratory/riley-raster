@@ -113,7 +113,7 @@ def compose_visibility(image_a,image_b,gap):
 
 def visibility(case):
     size=(240,120) if case.smoke else p.E_SIZE
-    gaps=(p.E_GAPS[0],p.E_GAPS[-1]) if case.smoke else p.E_GAPS
+    rel_gaps=(p.E_REL_GAPS[0],p.E_REL_GAPS[-1]) if case.smoke else p.E_REL_GAPS
     full_cam=camera(size=p.E_SIZE)
     cam=camera(size=size)
     if case.smoke:
@@ -126,7 +126,8 @@ def visibility(case):
         (a,b),depth=place([mesh(left,ax+move,ac),mesh(right,bx-move,bc,.5)],
                           full_cam["size"],p.E_FOV_SCALE)
         image_a=case.image([a],cam)[0]
-        for magnitude in gaps:
+        for rel_gap in rel_gaps:
+            magnitude=rel_gap*depth
             for sign in (-1,1):
                 gap=sign*magnitude
                 other=dict(b,xyz=b["xyz"]-(0,0,gap))

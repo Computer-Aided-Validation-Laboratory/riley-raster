@@ -95,7 +95,7 @@ E_PLANAR_ROUNDOFF = 1e-14
 E_SIZE = (1200, 600)
 E_FOV_SCALE = 1.01
 E_OVERLAP = (.85, .8)
-E_GAPS = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6)
+E_REL_GAPS = (1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8)
 E_PAIRS = (("tri3", "tri6"), ("quad4", "quad8"), ("quad4", "quad9"))
 
 F_ACCEPTED = 1000

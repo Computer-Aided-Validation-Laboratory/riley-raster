@@ -107,14 +107,14 @@ C2_TAB_RESULTS = (
 D_FIG_SUBSAMPLING = (
     r"Anti-aliasing convergence for the \texttt{tri6} rabbit mesh with a "
     r"checker analytic function shader at low resolution ($160\times100\,\mathrm{px}$) "
-    r"for Case D. $SS$ denotes pixel sub-sampling. The $SS=128$ reference render "
-    r"is shown at the top, followed by representative difference maps at $SS=16$, $4$, and $1$, "
-    r"and the $SS=1$ render at the bottom. Difference images are plotted in 8-bit grey levels (GL)."
+    r"for Case D. $r_{\mathrm{px}}$ denotes pixel sub-sampling. The $r_{\mathrm{px}}=128$ reference render "
+    r"is shown at the top, followed by representative difference maps at $r_{\mathrm{px}}=16$, $4$, and $1$, "
+    r"and the $r_{\mathrm{px}}=1$ render at the bottom. Difference images are plotted in 8-bit grey levels (GL)."
 )
 D_FIG_RMSE = (
-    r"Convergence of the root mean square error (RMSE) relative to the $SS=128$ "
+    r"Convergence of the root mean square error (RMSE) relative to the $r_{\mathrm{px}}=128$ "
     r"reference for the high-resolution ($640\times400\,\mathrm{px}$) images in Case D "
-    r"across all five supported element types. $SS$ is the number of samples per pixel "
+    r"across all five supported element types. $r_{\mathrm{px}}$ is the number of samples per pixel "
     r"axis and GL denotes 8-bit grey levels."
 )
 
@@ -122,9 +122,11 @@ D_FIG_RMSE = (
 # Case E — Visibility / depth buffer
 # ---------------------------------------------------------------------------
 E_FIG_VISIBILITY = (
-    r"Rabbit visibility illustration from the original depth-buffer study, "
-    r"using the \texttt{tri6} example that preceded Case E. Panels show (a) "
-    r"both meshes, (b) the front mesh only, and (c) the difference image."
+    r"Case E depth-buffer visibility example (\texttt{tri3}/\texttt{tri6}, "
+    r"$\Delta z / z = 10^{-8}$). Panels show (a) the front Riley mesh rendered "
+    r"alone (intensity $1.0$), (b) the rear Feebs mesh rendered alone (intensity "
+    r"$0.5$), and (c) their analytic combination, which matches the two-mesh "
+    r"\texttt{Riley} render pixel-for-pixel."
 )
 
 # ---------------------------------------------------------------------------

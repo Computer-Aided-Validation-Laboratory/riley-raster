@@ -100,7 +100,7 @@ def save_rmse_plot(rmse_data, dst_path):
             label=rf"\texttt{{{element}}}",
         )
     ax.set_xticks(range(len(x_ticks)), [str(ss) for ss in x_ticks])
-    ax.set_xlabel("Sub-sample [px]", fontsize=FONT_LABEL)
+    ax.set_xlabel(r"Pixel sub-sampling, $r_{\mathrm{px}}$", fontsize=FONT_LABEL)
     ax.set_ylabel("RMSE [GL]", fontsize=FONT_LABEL)
     ax.tick_params(labelsize=FONT_TICK)
     ax.grid(True, which="both", alpha=0.3)
@@ -126,18 +126,18 @@ def figure_tex(ss_levels):
     highest, lowest = descending[0], descending[-1]
     selected_diffs = [ss for ss in FIG6_DIFF_SS if ss in ss_levels and ss != highest]
     rows = [
-        rf"\makecell[c]{{Ref.\\SS {highest}}} & "
+        rf"\makecell[c]{{Ref.\\$r_{{\mathrm{{px}}}}={highest}$}} & "
         + subfigure_block("verif_d_fig_ssaa_high.png", FIG_TILE_WIDTH, "fig:verifd_ssaa_high", inner_width=r"0.8\linewidth")
         + r" \\"
     ]
     for ss in selected_diffs:
         rows.append(
-            rf"\makecell[c]{{Diff.\\SS {ss}}} & "
+            rf"\makecell[c]{{Diff.\\$r_{{\mathrm{{px}}}}={ss}$}} & "
             + subfigure_block(f"verif_d_fig_ssaa{ss}_diff.png", FIG_TILE_WIDTH, f"fig:verifd_ssaa{ss}_diff")
             + r" \\"
         )
     rows.append(
-        rf"\makecell[c]{{Render.\\SS {lowest}}} & "
+        rf"\makecell[c]{{Render.\\$r_{{\mathrm{{px}}}}={lowest}$}} & "
         + subfigure_block("verif_d_fig_ssaa_low.png", FIG_TILE_WIDTH, "fig:verifd_ssaa_low", inner_width=r"0.8\linewidth")
         + r" \\"
     )

@@ -105,12 +105,12 @@ C_MIDSIDE_RULES = rf"""C1 recovers material coordinates with an undistorted
 camera. C2 probes material-point recovery under the six shared distortion
 presets.
 
-For each higher-order edge, the limit uses the three-dimensional distance
-from the midside node to the midpoint of the chord joining the two deformed
-corner nodes. The distance includes both motion along the chord and motion
-perpendicular to it. Each distance is divided by the length of its undeformed
-edge, and the largest ratio across the element must be at most
-{100 * p.C_MAX_MIDSIDE_OFFSET_FRACTION:g}\%.
+For each higher-order edge, we enforce the same element-specific midside-node
+deformation limits identified in Case A1 (stored in
+\texttt{{midside\_bulge\_limits.json}}): the three-dimensional chord-midpoint
+offset relative to the undeformed edge length must be at most 20\% for all
+higher-order elements, and the inward normal bulge component must be at most
+10\% for \texttt{{tri6}} and 15\% for \texttt{{quad8}} and \texttt{{quad9}}.
 
 C1 uses a narrower \(\delta\) range for the in-plane triangular warp
 (T6-B), from \(-{max(p.C_TRI6_IN_PLANE_LEVELS):g}\) to

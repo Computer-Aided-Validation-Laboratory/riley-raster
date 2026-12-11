@@ -1,9 +1,13 @@
 """Independent FP64 camera and finite-element reference calculations."""
 from functools import lru_cache
+import json
+from pathlib import Path
 import numpy as np
 
 import verif_params as p
 from common import camera, mesh
+
+MIDSIDE_BULGE_LIMITS = json.loads(Path(__file__).with_name("midside_bulge_limits.json").read_text(encoding="utf-8"))
 
 TRI = np.array(((0,0), (1,0), (0,1), (.5,0), (.5,.5), (0,.5)))
 QUAD = np.array(((0,0), (1,0), (1,1), (0,1), (.5,0), (1,.5), (.5,1), (0,.5), (.5,.5)))
@@ -27,6 +31,35 @@ def midside_offset_fraction(element, deformed, undeformed):
     original = undeformed[:corners]
     lengths = np.linalg.norm(np.roll(original, -1, axis=0)-original, axis=1)
     return float(np.max(np.linalg.norm(offset, axis=1)/lengths))
+
+
+def midside_inward_bulge_fraction(element, deformed, undeformed):
+    corners = 3 if element.startswith("tri") else 4
+    start = deformed[:corners]
+    end = np.roll(start, -1, axis=0)
+    midpoints = (start + end) / 2
+    offset = deformed[corners:2*corners] - midpoints
+    edges = end - start
+    tangent = edges / np.linalg.norm(edges, axis=1, keepdims=True)
+    inward = start.mean(axis=0) - midpoints
+    inward -= np.sum(inward * tangent, axis=1, keepdims=True) * tangent
+    inward /= np.linalg.norm(inward, axis=1, keepdims=True)
+    original = undeformed[:corners]
+    lengths = np.linalg.norm(np.roll(original, -1, axis=0) - original, axis=1)
+    return float(max(np.max(np.sum(offset * inward, axis=1) / lengths), 0.0))
+
+
+def exceeds_midside_bulge_limits(element, deformed, undeformed):
+    limits = MIDSIDE_BULGE_LIMITS.get(element)
+    if limits is None:
+        return False, 0.0, 0.0
+    max_offset = midside_offset_fraction(element, deformed, undeformed)
+    max_inward = midside_inward_bulge_fraction(element, deformed, undeformed)
+    exceeds = (
+        max_offset > limits["outward"] + p.C_MIDSIDE_ROUNDOFF_MARGIN
+        or max_inward > limits["inward"] + p.C_MIDSIDE_ROUNDOFF_MARGIN
+    )
+    return exceeds, max_offset, max_inward
 
 
 def scene_mesh(element, nodes):

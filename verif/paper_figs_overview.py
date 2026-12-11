@@ -26,11 +26,11 @@ def cases_table():
         ("C2", "Distorted material-point recovery",
          "RMSE and max pixel-equivalent material error [px]",
          "All", "6 Brown--Conrady"),
-        ("D", "Pixel integration and anti-aliasing ($SS$)",
-         "Image RMSE vs.\\ $SS=128$ reference [GL]",
+        ("D", r"Pixel integration and anti-aliasing ($r_{\mathrm{px}}$)",
+         r"Image RMSE vs.\ $r_{\mathrm{px}}=128$ reference [GL]",
          "All", "Pinhole"),
         ("E", "Depth-buffer visibility and occlusion",
-         "Exact pixel match vs.\\ front-only render (max diff.\\ [GL])",
+         "Exact pixel match vs.\\ composed single-mesh reference (0 mismatches)",
          "All", "Pinhole"),
     )
     body = "\n".join(" & ".join(row) + r" \\" for row in rows)
