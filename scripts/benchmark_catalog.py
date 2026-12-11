@@ -15,6 +15,12 @@ BENCHMARKS = (
 # This benchmark has its own fresh-process A/B runner, not the CSV harness.
 SPECKLE_BENCHMARK = "speckle_evaluators"
 PAPER_SIMD_BENCHMARK = "paper_bench5_simd"
+PAPER_SIMD_VARIANTS = {
+    "scalar": ("off", None),
+    "w2": ("on", 2),
+    "w4": ("on", 4),
+    "w8": ("on", 8),
+}
 PAPER_SIMD_CPU_TARGETS = {
     "baseline": "baseline",
     "v2": "x86_64_v2",

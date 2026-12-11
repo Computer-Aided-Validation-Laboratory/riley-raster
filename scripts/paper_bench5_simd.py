@@ -11,7 +11,7 @@ import platform
 import shutil
 import subprocess
 
-from benchmark_catalog import PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS
+from benchmark_catalog import PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS, PAPER_SIMD_VARIANTS
 from benchmark_runner import run_command
 from paper_bench_common import fmt_triplet_any, load_case_map_from_dir, row_float
 from paper_bench3_ablation import ELEMENT_CASES, REPRESENTATIVE_CASE_SUFFIX
@@ -28,10 +28,11 @@ METRICS = {
 
 def write_tables(run: pathlib.Path, smoke: bool) -> None:
     stats = {
-        tag: (
-            load_case_map_from_dir(run / tag, "bench_stats_median.csv"),
-            load_case_map_from_dir(run / tag, "bench_stats_mad.csv"),
+        (variant, tag): (
+            load_case_map_from_dir(run / variant / tag, "bench_stats_median.csv"),
+            load_case_map_from_dir(run / variant / tag, "bench_stats_mad.csv"),
         )
+        for variant in PAPER_SIMD_VARIANTS
         for tag in PAPER_SIMD_CPU_TARGETS
     }
     timings, speedups = [], []
@@ -40,35 +41,35 @@ def write_tables(run: pathlib.Path, smoke: bool) -> None:
         writer = csv.writer(stream)
         columns = [f"{label} {stat} [{unit}]" for label, unit in METRICS.values()
                    for stat in ("median", "MAD")]
-        writer.writerow(["Element", "CPU target", *columns, "Raster speedup", "End-to-end speedup"])
+        writer.writerow(["Element", "Variant", "CPU target", *columns, "Raster speedup", "End-to-end speedup"])
         for element, case_prefix in ELEMENT_CASES:
             case = f"{case_prefix}_{REPRESENTATIVE_CASE_SUFFIX}"
-            baseline = stats["baseline"][0][case]
-            for tag, (median_map, mad_map) in stats.items():
+            baseline = stats[("scalar", "baseline")][0][case]
+            for (variant, tag), (median_map, mad_map) in stats.items():
                 median, mad = median_map[case], mad_map[case]
                 e2e_ratio = row_float(baseline, "E2E Time") / row_float(median, "E2E Time")
                 raster_ratio = row_float(baseline, "Raster Time") / row_float(median, "Raster Time")
                 writer.writerow([
-                    element, tag,
+                    element, variant, tag,
                     *(row_float(row, metric) for metric in METRICS for row in (median, mad)),
                     raster_ratio, e2e_ratio,
                 ])
-                row_label = f"\\texttt{{{element}}} & \\texttt{{{tag}}}"
+                row_label = f"\\texttt{{{element}}} & \\texttt{{{variant}}} & \\texttt{{{tag}}}"
                 cells = [fmt_triplet_any(median, mad, metric) for metric in METRICS]
                 timings.append(" & ".join([row_label, *cells]))
                 speedups.append(f"{row_label} & {raster_ratio:.3f} & {e2e_ratio:.3f}")
 
     smoke_note = " Reduced smoke workload." if smoke else ""
     tables = [
-        (r"Single-thread SIMD timings by CPU target with adaptive hulls enabled. "
+        (r"Single-thread timings by kernel variant (scalar and SIMD widths 2, 4, 8) and x86-64 CPU target with adaptive hulls enabled. "
          r"Values are median $\pm$ median absolute deviation." + smoke_note,
          "tab:performance_simd_cpu_timings",
-         r"Element & CPU target & \shortstack{End-to-end\\{[ms]}} & \shortstack{Geometry\\{[ms]}} & "
+         r"Element & Variant & CPU target & \shortstack{End-to-end\\{[ms]}} & \shortstack{Geometry\\{[ms]}} & "
          r"\shortstack{Raster\\{[ms]}} & \shortstack{Raster\\{[MPx/s]}}",
-         timings, "llrrrr"),
-        ("Raster and end-to-end speedups relative to the baseline CPU target for each element."
+         timings, "lllrrrr"),
+        ("Raster and end-to-end speedups relative to the scalar baseline CPU target for each element."
          + smoke_note, "tab:performance_simd_cpu_speedup",
-         "Element & CPU target & Raster speedup & End-to-end speedup", speedups, "llrr"),
+         "Element & Variant & CPU target & Raster speedup & End-to-end speedup", speedups, "lllrr"),
     ]
     separator = " " + r"\\" + "\n"
     parts = []
@@ -117,8 +118,9 @@ def main() -> int:
     pixels = ["--pixels-x", "64", "--pixels-y", "40"] if args.smoke else []
     if core is not None:
         os.sched_setaffinity(0, {core})
-    for tag, binary in binaries.items():
-        case = run / tag
+    for (variant, tag), binary in binaries.items():
+        simd_mode, lanes = PAPER_SIMD_VARIANTS[variant]
+        case = run / variant / tag
         command = [
             str(binary), "--out-dir", str(case), "--runs", str(runs),
             "--total-threads", "1", "--save-strategy", "memory",
@@ -128,12 +130,13 @@ def main() -> int:
         print(f"Running {binary.name} on logical CPU {core}", flush=True)
         try:
             run_command(command, case, {
+                "variant": variant, "simd": simd_mode, "simd_vector_width": lanes,
                 "cpu_target": PAPER_SIMD_CPU_TARGETS[tag], "logical_cpu": core,
-                "runs": runs, "precision": "f64", "simd_vector_width": 8,
+                "runs": runs, "precision": "f64",
                 "optimize": build.get("optimize"),
             })
         except subprocess.CalledProcessError as error:
-            raise SystemExit(f"{tag} exited with status {error.returncode}. See {case / 'stderr.txt'}") from error
+            raise SystemExit(f"{variant}/{tag} exited with status {error.returncode}. See {case / 'stderr.txt'}") from error
         write_version(case, version)
 
     write_tables(run, args.smoke)

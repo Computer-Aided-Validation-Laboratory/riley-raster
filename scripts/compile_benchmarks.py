@@ -9,8 +9,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from bench_common import native_exe, repo_root
 from benchmark_catalog import (
-    BENCHMARKS, PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS, SPECKLE_BENCHMARK,
-    binary_name, build_command,
+    BENCHMARKS, PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS, PAPER_SIMD_VARIANTS,
+    SPECKLE_BENCHMARK, binary_name, build_command,
 )
 from paper_run_common import PAPER_BENCH_BINARIES, riley_version
 
@@ -51,33 +51,59 @@ def compile_paper_bench(bin_dir: pathlib.Path, optimize: str, dry_run: bool) -> 
         metadata.replace(bin_dir / metadata.name)
 
 
-def compile_paper_simd(bin_dir: pathlib.Path, optimize: str, dry_run: bool) -> None:
-    def compile_one(tag: str, cpu: str, prefix: pathlib.Path) -> None:
-        dest = native_exe(bin_dir / f"{PAPER_SIMD_BENCHMARK}_{tag}")
+def compile_paper_simd(
+    bin_dir: pathlib.Path, optimize: str, dry_run: bool, jobs: int = 2, skip_existing: bool = False,
+) -> None:
+    targets = [
+        (variant, simd, lanes, tag, cpu)
+        for variant, (simd, lanes) in PAPER_SIMD_VARIANTS.items()
+        for tag, cpu in PAPER_SIMD_CPU_TARGETS.items()
+    ]
+
+    def build_cmd(simd: str, lanes: int | None, cpu: str, prefix: pathlib.Path) -> list[str]:
         command = [
             "zig", "build", "install-bench-sphere2000", "--prefix", str(prefix),
             f"-Dcpu={cpu}", f"-Doptimize={optimize}", "-Dprecision=f64",
-            "-Dsimd=on", "-Dsimd-vector-width=8", "-Dstrip=true", "-j1",
+            f"-Dsimd={simd}", "-Dstrip=true", "-j1",
         ]
-        print(f"{dest.name}: {shlex.join(command)}", flush=True)
-        if not dry_run:
-            subprocess.run(command, cwd=ROOT, check=True)
+        if lanes is not None:
+            command.append(f"-Dsimd-vector-width={lanes}")
+        return command
 
     if dry_run:
-        for tag, cpu in PAPER_SIMD_CPU_TARGETS.items():
-            compile_one(tag, cpu, bin_dir / f".{PAPER_SIMD_BENCHMARK}_build" / tag)
+        for variant, simd, lanes, tag, cpu in targets:
+            dest = native_exe(bin_dir / f"{PAPER_SIMD_BENCHMARK}_{variant}_{tag}")
+            cmd = build_cmd(simd, lanes, cpu, bin_dir / f".{PAPER_SIMD_BENCHMARK}_build" / f"{variant}_{tag}")
+            print(f"{dest.name}: {shlex.join(cmd)}", flush=True)
         return
 
     version = riley_version()
     bin_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=bin_dir) as staging:
-        for tag, cpu in PAPER_SIMD_CPU_TARGETS.items():
-            compile_one(tag, cpu, pathlib.Path(staging) / tag)
-        for tag in PAPER_SIMD_CPU_TARGETS:
-            source = native_exe(pathlib.Path(staging) / tag / "bin" / binary_name("sphere2000"))
-            source.replace(native_exe(bin_dir / f"{PAPER_SIMD_BENCHMARK}_{tag}"))
-        metadata = pathlib.Path(staging) / f"{PAPER_SIMD_BENCHMARK}_build.json"
-        metadata.write_text(json.dumps({"riley_version": version, "optimize": optimize}, indent=2) + "\n")
+        staging_dir = pathlib.Path(staging)
+
+        def compile_one(entry: tuple[str, str, int | None, str, str]) -> None:
+            variant, simd, lanes, tag, cpu = entry
+            dest = native_exe(bin_dir / f"{PAPER_SIMD_BENCHMARK}_{variant}_{tag}")
+            if skip_existing and dest.is_file():
+                print(f"{dest.name}: skipping (already exists)", flush=True)
+                return
+            prefix = staging_dir / f"{variant}_{tag}"
+            cmd = build_cmd(simd, lanes, cpu, prefix)
+            print(f"{dest.name}: {shlex.join(cmd)}", flush=True)
+            subprocess.run(cmd, cwd=ROOT, check=True)
+            source = native_exe(prefix / "bin" / binary_name("sphere2000", simd=simd, lanes=lanes))
+            source.replace(dest)
+
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            list(pool.map(compile_one, targets))
+
+        metadata = staging_dir / f"{PAPER_SIMD_BENCHMARK}_build.json"
+        metadata.write_text(json.dumps({
+            "riley_version": version,
+            "optimize": optimize,
+            "variants": {k: {"simd": s, "lanes": l} for k, (s, l) in PAPER_SIMD_VARIANTS.items()},
+        }, indent=2) + "\n")
         metadata.replace(bin_dir / metadata.name)
 
 
@@ -92,6 +118,7 @@ def main():
     parser.add_argument("--optimize", choices=("Debug", "ReleaseSafe", "ReleaseFast", "ReleaseSmall"),
                         default="ReleaseFast", help="Zig build mode")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip building paper_bench5_simd binaries that already exist")
     args = parser.parse_args()
     names = args.benchmarks or (*COMPILE_BENCHMARKS, PAPER_BENCH, PAPER_SIMD_BENCHMARK)
     bin_dir = args.bin_dir.resolve()
@@ -111,8 +138,8 @@ def main():
 
     if PAPER_SIMD_BENCHMARK in names:
         if args.benchmarks and not default_variant:
-            parser.error("Benchmark 5 requires f64, SIMD on, and eight SIMD lanes")
-        compile_paper_simd(bin_dir, args.optimize, args.dry_run)
+            parser.error("Benchmark 5 compiles its own scalar and width {2, 4, 8} matrix in f64")
+        compile_paper_simd(bin_dir, args.optimize, args.dry_run, jobs=args.jobs, skip_existing=args.skip_existing)
 
     def compile_one(name):
         command = build_command(name, args.precision, args.simd, args.lanes)

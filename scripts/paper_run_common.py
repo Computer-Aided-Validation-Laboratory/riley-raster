@@ -7,7 +7,9 @@ import pathlib
 import re
 
 from bench_common import native_exe, repo_root
-from benchmark_catalog import PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS, binary_name
+from benchmark_catalog import (
+    PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS, PAPER_SIMD_VARIANTS, binary_name,
+)
 
 
 ROOT = repo_root()
@@ -91,9 +93,10 @@ def require_bench_binaries(cases: range | tuple[int, ...],
     return binaries
 
 
-def require_paper_simd_binaries(bin_dir: pathlib.Path) -> dict[str, pathlib.Path]:
+def require_paper_simd_binaries(bin_dir: pathlib.Path) -> dict[tuple[str, str], pathlib.Path]:
     binaries = {
-        tag: native_exe(bin_dir / f"{PAPER_SIMD_BENCHMARK}_{tag}")
+        (variant, tag): native_exe(bin_dir / f"{PAPER_SIMD_BENCHMARK}_{variant}_{tag}")
+        for variant in PAPER_SIMD_VARIANTS
         for tag in PAPER_SIMD_CPU_TARGETS
     }
     require_binaries(list(binaries.values()), f"python scripts/compile_benchmarks.py {PAPER_SIMD_BENCHMARK}")
