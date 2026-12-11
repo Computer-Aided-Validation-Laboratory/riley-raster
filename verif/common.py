@@ -32,7 +32,7 @@ A1_A2_INPUTS = VERIF_DATA / "a1_a2_inputs.json"
 TAGS = dict(zip(("A1","A2","B1","B2","C1","C2","D","E","F"), (
     "element_reprojection", "distortion_reprojection", "silhouette",
     "edge_detection", "material_recovery", "distorted_material_recovery",
-    "multiroot", "pixel_integration", "visibility",
+    "pixel_integration", "visibility", "multiroot",
 ), strict=True))
 SCHEMA = 1
 
@@ -66,7 +66,7 @@ def preflight(cases):
                              "Install verif/requirements.txt in this environment.")
     if not (0 < p.RENDER_THREADS <= 12 and p.RENDER_BATCH > 0 and p.MAX_BATCH_BYTES > 0):
         raise SystemExit("Invalid verification thread, batch, or memory configuration.")
-    if min(p.ACCURACY,p.ALIGNMENT,p.B2_TOL,p.D_ORACLE_TOL,p.D_DEPTH_TOL)<=0:
+    if min(p.ACCURACY,p.ALIGNMENT,p.B2_TOL,p.F_ORACLE_TOL,p.F_DEPTH_TOL)<=0:
         raise SystemExit("Verification tolerances must be positive.")
     missing = [str(binary(case)) for case in cases if not os.access(binary(case), os.X_OK)]
     if missing:
@@ -83,10 +83,10 @@ def preflight(cases):
             missing=[str(file) for file in paths if not file.is_file()]
             if missing:
                 raise SystemExit("Missing input fixture(s):\n"+"\n".join(missing))
-    if set(cases) & {"E", "F"}:
+    if set(cases) & {"D", "E"}:
         needed = {(name, element) for name, elements in (
-            ("riley", p.ELEMENTS), ("feebs", {pair[1] for pair in p.F_PAIRS}),
-        ) for element in elements if name == "riley" or "F" in cases}
+            ("riley", p.ELEMENTS), ("feebs", {pair[1] for pair in p.E_PAIRS}),
+        ) for element in elements if name == "riley" or "E" in cases}
         absent = [str(path) for name, element in sorted(needed)
                   for file in ("coords", "connectivity")
                   if not (path := RABBIT_DATA / f"{name}_{element}" / f"{file}.csv").is_file()]

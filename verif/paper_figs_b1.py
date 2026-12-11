@@ -9,20 +9,13 @@ from PIL import Image
 
 from boundary import converged_mask, configurations, nodes_for
 from common import Case, camera, preflight
+import paper_captions as cap
 from paper_figs_b_inputs import CASE_NAMES
 from paper_figs_common import finalize_bundle, parse_args
 from reference import lens_condition, scene_mesh
 import verif_params as p
 
 
-OVERVIEW_CAPTION = (
-    "B1 silhouettes at the baseline settings with the Control preset. All panels use the same raster crop. "
-    "Dashes mark unavailable combinations."
-)
-BARREL_CAPTION = (
-    r"B1 silhouettes of sensor-aligned ($0^\circ$), $1000\,\mathrm{px}$ regular elements across the full "
-    r"$1024\times1024$ sensor under the Strong barrel preset."
-)
 BARREL_SETTINGS = (1000, 0, p.CENTRE, p.B_SHEARS[0], p.B_BULGES[1])
 
 
@@ -111,7 +104,7 @@ def figure_tex(panels):
 \begin{tabular}{@{}lccccc@{}}
 """ + "\n".join(lines) + r"""
 \end{tabular}
-\caption{""" + OVERVIEW_CAPTION + r"""}
+\caption{""" + cap.B1_FIG_OVERVIEW + r"""}
 \label{fig:verification_silhouette_overview}
 \end{figure*}
 """
@@ -126,7 +119,7 @@ def barrel_figure_tex():
 \begin{tabular}{@{}ccccc@{}}
 """ + headings + r" \\[2pt]" + "\n" + panels + r""" \\
 \end{tabular}
-\caption{""" + BARREL_CAPTION + r"""}
+\caption{""" + cap.B1_FIG_BARREL + r"""}
 \label{fig:verification_silhouette_barrel}
 \end{figure*}
 """

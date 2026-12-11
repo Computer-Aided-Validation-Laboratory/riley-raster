@@ -21,6 +21,86 @@ OVERVIEW_CAMERA_PROSE = (
     rf"and 1 sample per pixel."
 )
 
+OVERVIEW_RMSE_PROSE = r"""Where verification tables and plots report root mean square error (RMSE) over
+$N$ valid samples with error magnitudes $\epsilon_i$ (Euclidean distance in pixels or
+absolute difference in 8-bit grey levels), it is defined as
+\begin{equation}
+  \mathrm{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} \epsilon_i^{2}},
+\end{equation}
+with corresponding maximum error $\max_{i} \epsilon_i$."""
+
+OVERVIEW_DISTORTION_PROSE = (
+    r"Raster coordinates increase rightward and downward, with the centre of the "
+    r"first pixel at \((0.5,0.5)\). All distortion coefficients are zero for Control, "
+    r"which gives pinhole projection."
+)
+
+
+def _b_prose():
+    elements = ", ".join(rf"\texttt{{{name}}}" for name in p.ELEMENTS)
+    higher = ", ".join(rf"\texttt{{{name}}}" for name in p.HIGH_ORDER)
+    widths = ", ".join(map(str, p.B_WIDTHS))
+    bracket = scientific(p.B2_TOL).strip("$")
+    pre = rf"""B1 compares rendered silhouettes against independent reference masks.
+B2 tests coverage on either side of projected edges. Both use the geometry
+families in Table~\ref{{tab:verification_case_b_families}}. The five element types
+are {elements}. The higher-order subset is {higher}.
+
+The Regular triangles are equilateral and the Regular quadrilaterals are
+square. Affine shears about the element centroid. The listed shear is
+the horizontal displacement across the full undeformed height.
+Bulge Out and Bulge In move each midside node normal to its original edge by
+the listed distance. Oblique tilts about the local
+\(y\) axis before in-plane rotation.
+
+The baseline uses nominal \(L={p.B_DEFAULT_WIDTH}\) px, an in-plane rotation
+of \({p.B_DEFAULT_ANGLE}^\circ\), and the ideal raster anchor \({p.CENTRE}\)
+on a \({p.SIZE[0]}\times{p.SIZE[1]}\) sensor. Nominal \(L\) is the edge length
+of the undeformed, face-on element in a pinhole view before scaling to fit.
+The corner anchor is \({p.CORNER}\). The families in the table sweep nominal
+\(L\) over {widths} px. The additional runs use nominal \(L={p.B_DEFAULT_WIDTH}\) px
+and change one setting at a time from the baseline.
+Both cases repeat these configurations with the six Brown--Conrady presets
+listed in the verification overview. The table counts the shared
+sweep configurations for each verification case, including all elements and lenses.
+When needed, the geometry is
+scaled down to keep the sampled projected boundary at least
+{p.B_FRAME_MARGIN_PX} px from the sensor edge."""
+    post = rf"""B1 also aligns a near-edge interior point in the Oblique case with a pixel centre.
+These targeted runs cover all five elements and all six distortion cases.
+The separate barrel figure shows the Regular geometry at sensor-aligned
+(\(0^\circ\)), \(1000\,\mathrm{{px}}\) settings with the Strong barrel preset.
+
+B2 samples {p.B2_POINTS} points on each edge, moving the first and last
+samples {p.B2_MARGIN:g} inward in the edge parameter. At each eligible point,
+it aligns the edge with a pixel centre, then shifts the principal point by
+\(\pm {bracket}\) px along each raster axis whose absolute unit-normal
+component is at least {p.B2_MIN_NORMAL:g}."""
+    return pre, post
+
+
+def scientific(value):
+    if value == 0:
+        return "$0$"
+    mantissa, exponent = f"{value:.2e}".split("e")
+    return rf"${mantissa}\times10^{{{int(exponent)}}}$"
+
+
+F_SPHERE_PROSE = r"""On the latitude--longitude production sphere meshes (classified via
+\texttt{verif\_f\_ident\_sphere\_folds.py}), folded elements occur
+exclusively along the projected silhouette limb. On \texttt{sphere200},
+44 of 450 \texttt{tri6} elements (9.8\%) and 26 of 225 \texttt{quad8}/\texttt{quad9}
+elements (11.6\%) are folded: predominantly edge-aligned folds (30 \texttt{tri6},
+23 \texttt{quad8}, 23 \texttt{quad9}), together with a small number of corner folds
+(3 \texttt{quad8}, 2 \texttt{quad9}) and polar/limb multi-component folds
+(14 \texttt{tri6}, 1 \texttt{quad9}). Refining to \texttt{sphere2000} narrows
+the folded limb band to 135 of 4,050 \texttt{tri6} elements (3.3\%: 90 edge-aligned,
+45 multi-component), 66 of 2,025 \texttt{quad8} elements (3.3\%: 64 edge-aligned,
+2 corner), and 79 of 2,025 \texttt{quad9} elements (3.9\%: all 79 edge-aligned).
+Neither sphere mesh exhibits cusp or closed interior folds."""
+
+B_PROSE_PRE, B_PROSE_POST = _b_prose()
+
 C_MIDSIDE_RULES = rf"""C1 recovers material coordinates with an undistorted
 camera. C2 probes material-point recovery under the six shared distortion
 presets.
@@ -53,7 +133,7 @@ still exceeds the limit is skipped.
 ASSEMBLY = r"""\documentclass[11pt,a4paper]{article}
 \usepackage[margin=20mm]{geometry}
 \usepackage{lmodern}
-\usepackage{graphicx,makecell,subcaption,tabulary}
+\usepackage{amsmath,graphicx,makecell,subcaption,tabulary}
 \newcommand{\verifcase}[2]{%
   \clearpage
   \section*{Verif. #1}%
@@ -73,21 +153,41 @@ ASSEMBLY = r"""\documentclass[11pt,a4paper]{article}
 }}
 \begin{document}
 \IfFileExists{verif_0_tab_distortion.tex}{\verifcase{Overview}{%
-  """ + OVERVIEW_CAMERA_PROSE + r"""
+  """ + OVERVIEW_CAMERA_PROSE + "\n\n  " + OVERVIEW_RMSE_PROSE + r"""
 
-  \input{verif_0_tab_distortion}}}{}
+  \InputIfFileExists{verif_0_tab_cases.tex}{}{}\input{verif_0_tab_distortion}
+
+  """ + OVERVIEW_DISTORTION_PROSE + r"""}}{}
 \IfFileExists{verif_a1_fig_reprojection.tex}{\verifcase{A1}{%
   \input{verif_a1_fig_reprojection}\InputIfFileExists{verif_a1_tab_results.tex}{}{}}}{}
 \IfFileExists{verif_a2_fig_reprojection.tex}{\verifcase{A2}{%
   \input{verif_a2_fig_reprojection}%
   \InputIfFileExists{verif_a2_tab_results.tex}{}{}}}{}
 \IfFileExists{verif_b1_fig_silhouettes.tex}{\verifcase{B1 and B2}{%
-  \InputIfFileExists{verif_b1_tab_configurations.tex}{}{}\input{verif_b1_fig_silhouettes}}}{%
-  \IfFileExists{verif_b1_tab_configurations.tex}{\verifcase{B1 and B2}{\input{verif_b1_tab_configurations}}}{}}
+  """ + B_PROSE_PRE + r"""
+
+  \InputIfFileExists{verif_b1_tab_configurations.tex}{}{}
+
+  """ + B_PROSE_POST + r"""
+
+  \input{verif_b1_fig_silhouettes}}}{%
+  \IfFileExists{verif_b1_tab_configurations.tex}{\verifcase{B1 and B2}{%
+  """ + B_PROSE_PRE + r"""
+
+  \input{verif_b1_tab_configurations}
+
+  """ + B_PROSE_POST + r"""}}{}}
 \IfFileExists{verif_c1_tab_results.tex}{\verifmaterial}{%
   \IfFileExists{verif_c2_tab_results.tex}{\verifmaterial}{}}
-\IfFileExists{verif_e_fig_pixel_integration.tex}{\verifcase{E}{\input{verif_e_fig_pixel_integration}}}{}
-\IfFileExists{verif_f_fig_visibility.tex}{\verifcase{F}{\input{verif_f_fig_visibility}}}{}
+\IfFileExists{verif_d_fig_pixel_integration.tex}{\verifcase{D}{\input{verif_d_fig_pixel_integration}}}{}
+\IfFileExists{verif_e_fig_visibility.tex}{\verifcase{E}{\input{verif_e_fig_visibility}}}{}
+\IfFileExists{verif_f_tab_inputs.tex}{\verifcase{F}{%
+  \input{verif_f_tab_inputs}%
+  \InputIfFileExists{verif_f_tab_classifier.tex}{}{}%
+  \InputIfFileExists{verif_f_tab_sample_success.tex}{}{}%
+  """ + F_SPHERE_PROSE + r"""
+
+  \InputIfFileExists{verif_f_tab_sphere.tex}{}{}}}{}
 \end{document}
 """
 
@@ -116,10 +216,16 @@ def sync_to_paper(output, paper_dir):
     if src_dir.resolve() == dst_dir.resolve():
         return 0
     dst_dir.mkdir(parents=True, exist_ok=True)
+    review_dir = dst_dir / "review"
     copied = 0
     for path in sorted(src_dir.iterdir()):
         if path.is_file() and path.name.startswith("verif_") and path.suffix in PAPER_ASSET_SUFFIXES:
-            shutil.copy2(path, dst_dir / path.name)
+            if path.name.startswith("verif_f_"):
+                review_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, review_dir / path.name)
+                (dst_dir / path.name).unlink(missing_ok=True)
+            else:
+                shutil.copy2(path, dst_dir / path.name)
             copied += 1
     return copied
 
@@ -177,9 +283,3 @@ def export_case(args, case, fragments, captions, *, panel_prefix, replacements=(
         (output / name).write_text(tex, encoding="utf-8")
     finalize_bundle(args)
     print(f"{case}: exported {len(panels)} panels and {len(tex_files)} TeX fragments to {output}")
-
-def scientific(value):
-    if value == 0:
-        return "$0$"
-    mantissa, exponent = f"{value:.2e}".split("e")
-    return rf"${mantissa}\times10^{{{int(exponent)}}}$"

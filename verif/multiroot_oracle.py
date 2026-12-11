@@ -30,9 +30,9 @@ def seed_iterations(matrix, rays, seeds, focal_px=FOCAL_PX):
     converged=np.zeros((len(rays),len(seeds),2))
     converged.fill(np.nan)
     seed_id=np.tile(np.arange(len(seeds)),len(rays))
-    tolerance=p.D_ORACLE_TOL/focal_px
+    tolerance=p.F_ORACLE_TOL/focal_px
     depth_scale=max(abs(matrix[0,0,2]),1e-12)
-    for _ in range(p.D_ORACLE_ITERATIONS):
+    for _ in range(p.F_ORACLE_ITERATIONS):
         if not len(u):
             break
         # Keep one copy of the small coefficient matrix per ray, not per seed.
@@ -64,20 +64,20 @@ def seed_iterations(matrix, rays, seeds, focal_px=FOCAL_PX):
 def select_roots(element,poly,ray,seeds,focal_px=FOCAL_PX):
     if not len(seeds):
         return np.empty((0,2))
-    eligible=seeds[np.isfinite(seeds).all(axis=1)&domain(element,seeds,-p.D_PARENT_TOL)]
+    eligible=seeds[np.isfinite(seeds).all(axis=1)&domain(element,seeds,-p.F_PARENT_TOL)]
     if not len(eligible):
         return np.empty((0,2))
     xyz=evaluate(poly,eligible)
     residual=focal_px*np.linalg.norm(xyz[:,:2]/xyz[:,2,None]-ray,axis=1)
     order=np.argsort(residual,kind="stable")
     uv,residual,xyz=eligible[order],residual[order],xyz[order]
-    valid=(xyz[:,2]>0)&(residual<=p.D_ORACLE_TOL)
+    valid=(xyz[:,2]>0)&(residual<=p.F_ORACLE_TOL)
     uv=uv[valid]
     found=[]
     while len(uv):
         candidate=uv[0]
         found.append(candidate)
-        uv=uv[np.linalg.norm(uv-candidate,axis=1)>p.D_MERGE]
+        uv=uv[np.linalg.norm(uv-candidate,axis=1)>p.F_MERGE]
     return np.asarray(found).reshape(-1,2)
 
 
@@ -109,7 +109,7 @@ def scipy_audit(element,poly,ray,seeds,focal_px=FOCAL_PX):
 def match(old,new):
     if len(old)!=len(new):
         return False
-    return all(np.linalg.norm([a["xi"]-b["xi"],a["eta"]-b["eta"]])<=p.D_MERGE
+    return all(np.linalg.norm([a["xi"]-b["xi"],a["eta"]-b["eta"]])<=p.F_MERGE
                and a["front_facing"]==b["front_facing"]
                for a,b in zip(old,new,strict=True))
 
@@ -120,16 +120,16 @@ def flags(element,roots):
     parent=np.asarray([(item["xi"],item["eta"]) for item in roots])
     depths=np.asarray([item["depth"] for item in roots])
     result=[]
-    if np.min(abs(distance_to_parent_boundary(element,parent))) < p.D_PARENT_TOL*10:
+    if np.min(abs(distance_to_parent_boundary(element,parent))) < p.F_PARENT_TOL*10:
         result.append("near parent boundary")
     if min(abs(item["facing_cosine"]) for item in roots)<1e-8:
         result.append("near tangency")
-    if len(roots)>1 and np.min(np.diff(depths))<p.D_DEPTH_TOL:
+    if len(roots)>1 and np.min(np.diff(depths))<p.F_DEPTH_TOL:
         result.append("near depth tie")
     return result
 
 
-def rays_oracle(element,nodes,rays,strategies,info, *, grids=p.D_SEED_GRIDS):
+def rays_oracle(element,nodes,rays,strategies,info, *, grids=p.F_SEED_GRIDS):
     focal_px=info.get("focal_px",FOCAL_PX)
     poly=polynomial(element,nodes)
     matrix=horner_matrix(poly)
@@ -175,7 +175,7 @@ def rays_oracle(element,nodes,rays,strategies,info, *, grids=p.D_SEED_GRIDS):
             for v in info["analytic_roots"]:
                 uv=((v*v+info["analytic_u_shift"])/info["analytic_u_scale"],
                     v/info["analytic_parent_scale"]+info["analytic_v_anchor"])
-                if domain(element,np.asarray(uv),-p.D_PARENT_TOL):
+                if domain(element,np.asarray(uv),-p.F_PARENT_TOL):
                     expected.append(uv)
         elif "fold_axis" in info:
             from multiroot_population import analytic_strip_roots
@@ -256,7 +256,7 @@ def analytic_fold(element,ray,info):
     for shifted in roots:
         along=rotated[0]*(z0+h*shifted)-(.23 if info["family"]=="B" else 0)
         uv=np.asarray((along,shifted-.5))@rot+(.5,.5)
-        if domain(element,uv,-p.D_PARENT_TOL) and not any(np.linalg.norm(uv-old)<p.D_MERGE for old in recovered):
+        if domain(element,uv,-p.F_PARENT_TOL) and not any(np.linalg.norm(uv-old)<p.F_MERGE for old in recovered):
             recovered.append(uv)
     return recovered
 

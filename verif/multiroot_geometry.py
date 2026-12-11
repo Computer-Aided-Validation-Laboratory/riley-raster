@@ -110,7 +110,7 @@ def random_geometry(element, vector, severe):
     local=uv-anchor(element)
     local=local @ np.array(((1,0),(shear,1/aspect)))
     variations=(2*vector[7:7+count*3]-1).reshape(count,3)
-    limits=p.D_STRESS_RANGES if severe else p.D_ORDINARY_RANGES
+    limits=p.F_STRESS_RANGES if severe else p.F_ORDINARY_RANGES
     local=np.column_stack((local,np.zeros(count)))
     planar_amplitude=limits[1]
     corner_count=3 if element.startswith("tri") else 4
@@ -236,7 +236,7 @@ def validate(element,nodes,scale,transform=None):
             return "planar global injectivity certificate inconclusive",dict(certificate_margin=margin)
     min_z,min_singular,min_area=np.inf,np.inf,np.inf
     levels=[]
-    for grid in p.D_VALIDITY_GRIDS:
+    for grid in p.F_VALIDITY_GRIDS:
         uv=tensor(element,grid)
         pts=evaluate(poly,uv)
         jac=derivatives(poly,uv)
@@ -251,7 +251,7 @@ def validate(element,nodes,scale,transform=None):
     metrics=dict(min_depth_m=min_z,min_scaled_singular=min_singular,min_scaled_area=min_area,
                  certificate_margin=margin,validity_levels=levels,
                  back_facing_fraction=levels[-1]["back_facing_fraction"])
-    if min_z<=0 or min_singular<p.D_MIN_SINGULAR:
+    if min_z<=0 or min_singular<p.F_MIN_SINGULAR:
         return "invalid depth or singular physical surface",metrics
     return None,metrics
 
@@ -270,17 +270,17 @@ def deterministic(element,smoke):
             yield manufactured(element,family,angle=angle)
         if family=="control" or smoke:
             continue
-        sweeps={"width":p.D_PIXEL_WIDTHS,"aspect":p.D_ASPECTS,
-                "depth_ratio":p.D_DEPTH_RATIOS}
+        sweeps={"width":p.F_PIXEL_WIDTHS,"aspect":p.F_ASPECTS,
+                "depth_ratio":p.F_DEPTH_RATIOS}
         if family in ("A","B","C"):
-            sweeps.update(angle=p.D_FOLD_ANGLES,fold=p.D_FOLD_LOCATIONS)
+            sweeps.update(angle=p.F_FOLD_ANGLES,fold=p.F_FOLD_LOCATIONS)
         baseline=dict(width=500,aspect=1,depth_ratio=5,angle=angle,fold=.25)
         for key,levels in sweeps.items():
             for value in levels:
                 if value!=baseline[key]:
                     yield manufactured(element,family,**dict(baseline,**{key:value}))
         # Interacting variations complement the deterministic one-factor sweeps.
-        lhs=qmc.LatinHypercube(4,seed=stream_seed(element,family,"deterministic")).random(p.D_FAMILY_LHS)
+        lhs=qmc.LatinHypercube(4,seed=stream_seed(element,family,"deterministic")).random(p.F_FAMILY_LHS)
         for w,a,z,f in lhs:
             yield manufactured(element,family,width=5*200**w,aspect=1+4*a,depth_ratio=2*25**z,
                                angle=angle,fold=.03+.7*f if family!="D" else .25)
@@ -372,10 +372,10 @@ def population(element,smoke, rejects=None):
         yield nodes,dict(info,quality="deterministic",**metrics)
     if element not in p.HIGH_ORDER:
         return
-    goal=p.D_SMOKE_GEOMETRIES if smoke else p.D_ACCEPTED
+    goal=p.F_SMOKE_GEOMETRIES if smoke else p.F_ACCEPTED
     accepted=0
     seeds={}
-    for batch in range(p.D_ATTEMPT_FACTOR):
+    for batch in range(p.F_ATTEMPT_FACTOR):
         seed=stream_seed(element,batch,"geometry")
         vectors=qmc.LatinHypercube(7+3*len(NODES[element]),seed=seed).random(goal)
         for candidate,vector in enumerate(vectors):

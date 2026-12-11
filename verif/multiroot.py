@@ -58,7 +58,7 @@ def entries(element, smoke, rejected):
 def work(item):
     element,index,nodes,params,smoke=item
     start=time.monotonic()
-    count=p.D_SMOKE_RAYS if smoke else (p.D_RANDOM_RAYS if params["family"]=="lhs" else p.D_DETERMINISTIC_RAYS)
+    count=p.F_SMOKE_RAYS if smoke else (p.F_RANDOM_RAYS if params["family"]=="lhs" else p.F_DETERMINISTIC_RAYS)
     points=targets(element,nodes,params,count,index)
     rays=np.asarray([q for q,_ in points])
     strategies=[kind for _,kind in points]
@@ -119,7 +119,7 @@ def csv_write(path, element, files, cam):
 def saved_gold(smoke, *, generate=False, verbose=False):
     settings=gold_settings(smoke)
     fingerprint=hashlib.sha256(encode(settings).encode()).hexdigest()
-    root=ROOT / p.GOLD_ROOT / "d_multiroot" / ("smoke" if smoke else "full")
+    root=ROOT / p.GOLD_ROOT / "f_multiroot" / ("smoke" if smoke else "full")
     chunks=root / f"chunks_{fingerprint[:16]}"
     manifest=root / "manifest.json"
     old=json.loads(manifest.read_text()) if manifest.exists() else {}
@@ -128,10 +128,10 @@ def saved_gold(smoke, *, generate=False, verbose=False):
         checks=old["files"]
         if all((root/file).is_file() and digest(root/file)==value for file,value in checks.items()):
             if legacy_replay and verbose:
-                print("Case D is filtering the existing oracle population with the current midside limits.", flush=True)
+                print("Case F is filtering the existing oracle population with the current midside limits.", flush=True)
             return [root / file for file in old["checkpoints"]]
     if not generate:
-        raise RuntimeError("Missing or incompatible Case D oracle checkpoints. Run gengold_d_multiroot.py explicitly.")
+        raise RuntimeError("Missing or incompatible Case F oracle checkpoints. Run gengold_f_multiroot.py explicitly.")
     chunks.mkdir(parents=True,exist_ok=True)
     hashes={}
     rejected_by_element={}
@@ -198,8 +198,8 @@ def compare(element,nodes,ray,value,answer,index,focal_px=FOCAL_PX):
     depth_error=abs(depth-expected["depth"])
     width_px=focal_px*np.max(np.ptp(nodes[:,:2]/nodes[:,2,None],axis=0))
     parent_px=parent_error*width_px
-    passed=(domain(element,uv,-p.D_PARENT_TOL) and max(mat,parent_px,reproj)<=p.ACCURACY
-            and depth_error<=p.D_DEPTH_TOL)
+    passed=(domain(element,uv,-p.F_PARENT_TOL) and max(mat,parent_px,reproj)<=p.ACCURACY
+            and depth_error<=p.F_DEPTH_TOL)
     return passed,dict(result,actual_parent=uv,actual_depth_m=depth,actual_front_facing=bool(facing(poly,uv)>0),
                        material_px=max(mat,parent_px),
                        reprojection_px=reproj,parent_error=parent_error,depth_error_m=depth_error,
@@ -209,10 +209,10 @@ def compare(element,nodes,ray,value,answer,index,focal_px=FOCAL_PX):
 def production(case,element,nodes,geo,base):
     mesh=scene_mesh(element,nodes)
     rays=np.asarray(geo["rays"])
-    centred=np.asarray(p.D_CROP)//2
+    centred=np.asarray(p.F_CROP)//2
     focal_px=base["focal"]/base["pitch"]
     raster=focal_px*rays+base["principal"]
-    targets=[camera(size=p.D_CROP, principal=centred+.5-focal_px*q, pixel=centred) for q in rays]
+    targets=[camera(size=p.F_CROP, principal=centred+.5-focal_px*q, pixel=centred) for q in rays]
     for target in targets:
         target["focal"] = base["focal"]
     out={}
@@ -227,7 +227,7 @@ def production(case,element,nodes,geo,base):
 def diagnostic_values(element,nodes,diagnostic):
     poly=polynomial(element,nodes)
     uv=from_native(element,diagnostic[:2])
-    single=(*diagnostic[:2],int(np.isfinite(uv).all() and domain(element,uv,-p.D_PARENT_TOL)),
+    single=(*diagnostic[:2],int(np.isfinite(uv).all() and domain(element,uv,-p.F_PARENT_TOL)),
             evaluate(poly,uv)[2])
     any_root=(*diagnostic[4:6],int(np.isfinite(diagnostic[4:7]).all()),diagnostic[6])
     front=(*diagnostic[7:9],int(np.isfinite(diagnostic[7:10]).all()),diagnostic[9])
@@ -242,13 +242,13 @@ def results(case, geo, values, base):
     focal_px=base["focal"]/base["pitch"]
     idx=case.config(element=element,geometry_id=geo["geometry_id"],case_id=case_id,parameters=info,
                     nodes_world=world(nodes),mesh=scene_mesh(element,nodes),camera=base,
-                    oracle_seconds=geo.get("oracle_seconds"),crop=p.D_CROP)
+                    oracle_seconds=geo.get("oracle_seconds"),crop=p.F_CROP)
     rays=np.asarray(geo["rays"])
     for n,(ray,kind,answer) in enumerate(zip(rays,geo["strategies"],geo["results"],strict=True)):
         ray_index=geo.get("ray_indices",range(len(rays)))[n]
         ray_id=f"{case_id}:{kind}:{ray_index:04d}"
         measurement=dict(case_id=case_id,ray_id=ray_id,ray=ray_index,strategy=kind,normalized_ray=ray,
-                         base_raster=focal_px*ray+base["principal"],pixel=np.asarray(p.D_CROP)//2,
+                         base_raster=focal_px*ray+base["principal"],pixel=np.asarray(p.F_CROP)//2,
                          reference_status=answer["oracle_status"],oracle_grid=answer["oracle_grid"],
                          geometry_id=geo["geometry_id"],element=element,family=info["family"],quality=info["quality"],
                          population=geo.get("population"),projected_family=geo.get("projected_family"))
@@ -290,8 +290,8 @@ def results(case, geo, values, base):
             if not ok and not negative:
                 arrays=dict(expected_roots=encode(roots),returned=np.asarray(result),ray=ray)
                 if mode in SOLVER_MODES and case.can_save_artifact():
-                    centre=np.asarray(p.D_CROP)//2
-                    cam=camera(size=p.D_CROP,principal=centre+.5-focal_px*ray)
+                    centre=np.asarray(p.F_CROP)//2
+                    cam=camera(size=p.F_CROP,principal=centre+.5-focal_px*ray)
                     cam["focal"]=base["focal"]
                     arrays["image"]=next(case.render([scene_mesh(element,nodes)],[cam],depth=True,
                                                     solver_mode=mode))
@@ -310,13 +310,13 @@ def run(case):
             raise ValueError("Sphere cases support full-case replay only")
         verify_sphere(case, selected)
         return
-    manifest_path=ROOT / "verif" / "verif_d_cases.json"
+    manifest_path=ROOT / "verif" / "verif_f_cases.json"
     inventory={}
     if manifest_path.is_file() and not case.smoke:
         manifest=json.loads(manifest_path.read_text())
         inventory={entry["case_id"]:entry for entry in manifest["cases"]}
     if selected and selected not in inventory:
-        raise ValueError(f"Unknown Case D identifier: {selected}")
+        raise ValueError(f"Unknown Case F identifier: {selected}")
     entries=[inventory[selected]] if selected else list(inventory.values())
     paths=entries if inventory else saved_gold(case.smoke, verbose=case.verbose)
     excluded = []
@@ -338,7 +338,7 @@ def run(case):
             case_id, strategy, number=ray_id.rsplit(":",2)
             index=int(number)
             if index<0 or index>=len(geo["rays"]) or geo["strategies"][index]!=strategy:
-                raise ValueError(f"Unknown Case D ray: {ray_id}")
+                raise ValueError(f"Unknown Case F ray: {ray_id}")
             for key in ("rays","strategies","results"):
                 geo[key]=geo[key][index:index+1]
             geo["ray_indices"]=[index]

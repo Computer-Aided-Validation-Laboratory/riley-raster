@@ -8,6 +8,7 @@ import numpy as np
 
 from common import Case, preflight
 from inversion import legacy_a1
+import paper_captions as cap
 import paper_figs_a_params as style
 from paper_figs_a_plot import plot_panel, subfigure
 from paper_figs_common import finalize_bundle, parse_args, scientific
@@ -39,10 +40,10 @@ def plot_parent_panel(image, path, element):
 def figures():
     layouts = (
         ("shear", ("quad4", "tri6", "quad8", "quad9"),
-         (("Regular", "regular"), ("Shear", "shear")), style.A1_SHEAR_CAPTION),
+         (("Regular", "regular"), ("Shear", "shear")), cap.A1_FIG_SHEAR),
         ("bulge", ("tri6", "quad8", "quad9"),
          (("Outward", "bulge_out"), ("Regular", "bulge_regular"), ("Inward", "bulge_in")),
-         style.A1_BULGE_CAPTION),
+         cap.A1_FIG_BULGE),
     )
     fragments = []
     for family, elements, panels, caption in layouts:
@@ -82,12 +83,12 @@ def results_table(case):
             )
     return r"""\begin{table}[htbp]
 \centering
-\caption{""" + style.A1_RESULTS_CAPTION + r"""}
+\caption{""" + cap.A1_TAB_RESULTS + r"""}
 \label{tab:verification_case_a_reprojection}
 """ + style.TABLE_STYLE + r"""
 \begin{tabular}{llrrrr}
 \hline
-Element & Case & RMS Err. [px] & Max Err. [px] & Mean iters. & Max iters. \\
+Element & Case & RMSE [px] & Max Err. [px] & Mean iters. & Max iters. \\
 \hline
 """ + "\n".join(lines) + r"""
 \hline

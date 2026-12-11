@@ -1,4 +1,4 @@
-"""Generate and validate the canonical Case D inventory and oracle checkpoints."""
+"""Generate and validate the canonical Case F inventory and oracle checkpoints."""
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -15,7 +15,7 @@ import verif_params as p
 from multiroot import open_gold, saved_gold
 from multiroot_geometry import (
     FOCAL_PX, MIDSIDE_BULGE_LIMITS, MIDSIDE_LIMIT_ROUNDOFF, exceeds_midside_limits,
-    geometry_midside_offsets, random_geometry, stream_seed, targets, validate,
+    facing, geometry_midside_offsets, random_geometry, stream_seed, targets, validate,
 )
 from multiroot_oracle import rays_oracle
 from multiroot_population import (
@@ -25,9 +25,9 @@ from multiroot_population import (
 )
 from reference import derivatives, evaluate, polynomial, scene_mesh, tensor
 
-MANIFEST = ROOT / "verif/verif_d_cases.json"
-RAY_ROOT = ROOT / p.GOLD_ROOT / "d_multiroot/balanced"
-SOURCES = ("generate_verif_d_cases.py", "multiroot_population.py", "multiroot_geometry.py",
+MANIFEST = ROOT / "verif/verif_f_cases.json"
+RAY_ROOT = ROOT / p.GOLD_ROOT / "f_multiroot/balanced"
+SOURCES = ("generate_verif_f_cases.py", "multiroot_population.py", "multiroot_geometry.py",
            "multiroot_oracle.py", "reference.py", "verif_params.py",
            "midside_bulge_limits.json")
 
@@ -228,7 +228,7 @@ def solve_manufactured(task):
     if path.exists():
         geo = open_gold(path)
     else:
-        probes = targets(element,nodes,info,p.D_DETERMINISTIC_RAYS,seed_index)
+        probes = targets(element,nodes,info,p.F_DETERMINISTIC_RAYS,seed_index)
         rays, strategies = enriched_rays(element,nodes,info,np.asarray([q for q,_ in probes]),
                                          [tag for _,tag in probes],info["ray_seed"])
         answers = rays_oracle(element,nodes,rays,strategies,info)
@@ -243,6 +243,77 @@ def solve_manufactured(task):
     except ValueError as error:
         return None, dict(case_id=info["case_id"],element=element,target_family=info["family"],
                           sweep=info["sweep"],reason=str(error))
+
+
+def solve_randomized(task):
+    element, nodes, info, cache_dir, reuse_dir = task
+    seed_index = stream_seed(info["case_id"], "target-index")
+    info["ray_seed"] = stream_seed(element, seed_index, "rays")
+    path = cache_dir / (info["case_id"] + ".json.gz")
+    if not path.exists() and reuse_dir is not None:
+        prior = reuse_dir / path.name
+        if prior.is_file():
+            old = open_gold(prior)
+            if np.array_equal(np.asarray(old["nodes"]), nodes) and encode(old["parameters"]) == encode(info):
+                shutil.copyfile(prior, path)
+    if path.exists():
+        geo = open_gold(path)
+    else:
+        probes = targets(element, nodes, info, p.F_RANDOM_RAYS, seed_index)
+        rays = np.asarray([q for q, _ in probes])
+        strategies = [tag for _, tag in probes]
+        answers = rays_oracle(element, nodes, rays, strategies, info)
+        geo = dict(element=element, geometry_id=info["case_id"], nodes=nodes, parameters=info,
+                   rays=rays, strategies=strategies, results=answers)
+        with path.with_suffix(".tmp").open("wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=3, mtime=0) as stream:
+                stream.write(encode(geo).encode())
+        path.with_suffix(".tmp").replace(path)
+    return inventory(element, nodes, info, path, geo, "randomized")
+
+
+def is_pure_backfacing_gold(geo):
+    has_multi = False
+    has_front = False
+    for ans in geo["results"]:
+        roots = ans["roots"]
+        if not roots or ans["issues"]:
+            continue
+        if len(roots) > 1:
+            has_multi = True
+        if any(r["front_facing"] for r in roots):
+            has_front = True
+    return (not has_multi) and (not has_front)
+
+
+def topup_randomized_candidates(element, existing_count, next_index):
+    from scipy.stats import qmc
+    from reference import NODES
+    needed = p.F_ACCEPTED - existing_count
+    accepted = []
+    idx = next_index
+    uv_check = tensor(element, 17)
+    for batch in range(p.F_ATTEMPT_FACTOR, 2 * p.F_ATTEMPT_FACTOR):
+        seed = stream_seed(element, batch, "geometry-topup")
+        vectors = qmc.LatinHypercube(7 + 3 * len(NODES[element]), seed=seed).random(p.F_ACCEPTED)
+        for candidate, vector in enumerate(vectors):
+            severe = (candidate + batch) % 2 == 1
+            nodes, info, transform = random_geometry(element, vector, severe)
+            offsets = geometry_midside_offsets(element, nodes, info)
+            if exceeds_midside_limits(element, offsets):
+                continue
+            if float(facing(polynomial(element, nodes), uv_check).max()) <= 0.0:
+                continue
+            reason, metrics = validate(element, nodes, info["scale"], transform)
+            if reason:
+                continue
+            info.update(seed=seed, batch=batch, candidate=candidate, acceptance_index=idx,
+                        case_id=f"{element}-random-{idx:04}", **metrics)
+            accepted.append((element, nodes, info))
+            idx += 1
+            if len(accepted) == needed:
+                return accepted
+    raise ValueError(f"{element}: top-up accepted {len(accepted)}/{needed}")
 
 
 def generate(workers, reuse_dir=None, verbose=False):
@@ -268,8 +339,21 @@ def generate(workers, reuse_dir=None, verbose=False):
             rejected.append(dict(case_id=info["case_id"],element=element,population=population,
                                  reason="current directional midside limits",**offsets))
             continue
+        if population=="randomized" and is_pure_backfacing_gold(geo):
+            rejected.append(dict(case_id=info["case_id"],element=element,population=population,
+                                 reason="pure back-facing LHS geometry"))
+            continue
         found.append(inventory(element,nodes,info,path,geo,population))
+    rand_tasks = []
+    for element in p.HIGH_ORDER:
+        existing = [r for r in found if r["population"] == "randomized" and r["element_type"] == element]
+        if len(existing) < p.F_ACCEPTED:
+            next_idx = max((int(r["case_id"].rsplit("-", 1)[-1]) for r in existing), default=-1) + 1
+            for el, nodes, info in topup_randomized_candidates(element, len(existing), next_idx):
+                rand_tasks.append((el, nodes, info, cache_dir, reuse_dir))
     with ProcessPoolExecutor(max_workers=workers) as pool:
+        for item in pool.map(solve_randomized, rand_tasks):
+            found.append(item)
         for element, cases, misses in pool.map(fit,product(p.HIGH_ORDER,"ABC")):
             rejected.extend(misses)
             tasks.extend((element,nodes,info,cache_dir,reuse_dir) for nodes,info in cases)
@@ -305,7 +389,7 @@ def generate(workers, reuse_dir=None, verbose=False):
                           and (r.get("population")=="randomized" if population=="randomized"
                                else family is not None and r.get("target_family")==family)]
                 goal = QUOTAS[family] if family is not None else (1 if population=="control" else
-                       (p.D_ACCEPTED if population=="randomized" and element in p.HIGH_ORDER else 0))
+                       (p.F_ACCEPTED if population=="randomized" and element in p.HIGH_ORDER else 0))
                 if goal or accepted:
                     counts.append(dict(population=population,element_type=element,target_family=family,target=goal,
                                        attempted=sum(accepted.values())+len(misses),accepted=sum(accepted.values()),
@@ -322,11 +406,11 @@ def generate(workers, reuse_dir=None, verbose=False):
                                                 node_order="Riley native, connectivity indexes local nodes",
                                                 ray="Ideal normalized pinhole before principal point and focal scaling"),
                     generation_config=dict(quotas=QUOTAS,midside_bulge_limits=MIDSIDE_BULGE_LIMITS,
-                                           midside_roundoff=MIDSIDE_LIMIT_ROUNDOFF, minimum_scaled_singular=p.D_MIN_SINGULAR,
-                                           validity_grids=p.D_VALIDITY_GRIDS, oracle_seed_grids=p.D_SEED_GRIDS,
-                                           oracle_tolerance_px=p.D_ORACLE_TOL,parent_tolerance=p.D_PARENT_TOL,
-                                           root_merge_tolerance=p.D_MERGE, production_material_tolerance_px=p.ACCURACY,
-                                           production_depth_tolerance_m=p.D_DEPTH_TOL,
+                                           midside_roundoff=MIDSIDE_LIMIT_ROUNDOFF, minimum_scaled_singular=p.F_MIN_SINGULAR,
+                                           validity_grids=p.F_VALIDITY_GRIDS, oracle_seed_grids=p.F_SEED_GRIDS,
+                                           oracle_tolerance_px=p.F_ORACLE_TOL,parent_tolerance=p.F_PARENT_TOL,
+                                           root_merge_tolerance=p.F_MERGE, production_material_tolerance_px=p.ACCURACY,
+                                           production_depth_tolerance_m=p.F_DEPTH_TOL,
                                            overlap_tolerance="max(0.0025, 10% of target)",
                                            fold_bend_search=CURVATURE_SEARCH, rotation_settings_deg=ANGLES,
                                            nominal_distance_m=DISTANCE, nominal_focal_m=p.FOCAL,
@@ -347,7 +431,7 @@ def print_summary(manifest, action):
     populations = Counter(row["population"] for row in manifest["cases"])
     counts = ", ".join(f"{name}={populations[name]}" for name in ("control", "randomized", "manufactured"))
     target = sum(row["target"] for row in manifest["counts"] if row["population"] == "manufactured")
-    print(f"{action} {len(manifest['cases'])} Case D cases ({counts}; manufactured target={target})")
+    print(f"{action} {len(manifest['cases'])} Case F cases ({counts}; manufactured target={target})")
 
 
 def validate_inventory(manifest,check_files=True):

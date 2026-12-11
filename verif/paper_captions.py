@@ -8,6 +8,10 @@ import verif_params as p
 # ---------------------------------------------------------------------------
 # Overview
 # ---------------------------------------------------------------------------
+OVERVIEW_TAB_CASES = (
+    "Summary of Riley verification cases A1--E, their targets, quantified "
+    "metrics, tested element types, and camera models."
+)
 OVERVIEW_TAB_DISTORTION = (
     "Common Brown--Conrady distortion cases for A2, B1, B2, and C2."
 )
@@ -85,12 +89,12 @@ C1_TAB_SWEEP = (
 C1_TAB_RESULTS = (
     "Undistorted material-point recovery accuracy (C1). The material-coordinate "
     "difference is expressed in pixel-equivalent units using the nominal element scale "
-    "and aspect ratio. RMS and maximum errors pool finite samples covered by both Riley "
+    "and aspect ratio. RMSE and maximum errors pool finite samples covered by both Riley "
     "and the reference, excluding boundary ties. {passed:,} of {total:,} configurations "
     "passed and {nonfinite:,} material errors were nonfinite."
 )
 C2_TAB_RESULTS = (
-    "Distorted material-point recovery accuracy (C2). RMS and maximum material-coordinate "
+    "Distorted material-point recovery accuracy (C2). RMSE and maximum material-coordinate "
     "errors pool finite on-sensor probe errors across the Brown--Conrady presets and "
     "placements for each geometry. Errors are reported in pixel-equivalent units using "
     "the nominal element scale and aspect ratio. {passed:,} of {on_sensor:,} on-sensor "
@@ -98,28 +102,63 @@ C2_TAB_RESULTS = (
 )
 
 # ---------------------------------------------------------------------------
-# Case E — Pixel integration / anti-aliasing
+# Case D — Pixel integration / anti-aliasing
 # ---------------------------------------------------------------------------
-E_FIG_SUBSAMPLING = (
+D_FIG_SUBSAMPLING = (
     r"Anti-aliasing convergence for the \texttt{tri6} rabbit mesh with a "
-    r"constant analytic function shader at low resolution from the original "
-    r"refinement study (Case E setup). $SS$ denotes pixel sub-sampling. The "
-    r"reference render is shown at the top, followed by the difference maps "
-    r"in descending $SS$ order, and the lowest-SS render at the bottom. "
-    r"The difference images are plotted in 8-bit grey levels denoted by GL."
+    r"checker analytic function shader at low resolution ($160\times100\,\mathrm{px}$) "
+    r"for Case D. $SS$ denotes pixel sub-sampling. The $SS=128$ reference render "
+    r"is shown at the top, followed by representative difference maps at $SS=16$, $4$, and $1$, "
+    r"and the $SS=1$ render at the bottom. Difference images are plotted in 8-bit grey levels (GL)."
 )
-E_FIG_RMSE = (
-    r"Convergence of the root mean square error (RMSE) for the low-resolution "
-    r"(a) and high-resolution (b) difference images from the original refinement "
-    r"study (Case E setup). $SS$ is the number of samples per pixel axis and GL "
-    r"denotes 8-bit grey levels."
+D_FIG_RMSE = (
+    r"Convergence of the root mean square error (RMSE) relative to the $SS=128$ "
+    r"reference for the high-resolution ($640\times400\,\mathrm{px}$) images in Case D "
+    r"across all five supported element types. $SS$ is the number of samples per pixel "
+    r"axis and GL denotes 8-bit grey levels."
 )
 
 # ---------------------------------------------------------------------------
-# Case F — Visibility / depth buffer
+# Case E — Visibility / depth buffer
 # ---------------------------------------------------------------------------
-F_FIG_VISIBILITY = (
+E_FIG_VISIBILITY = (
     r"Rabbit visibility illustration from the original depth-buffer study, "
-    r"using the \texttt{tri6} example that preceded Case F. Panels show (a) "
+    r"using the \texttt{tri6} example that preceded Case E. Panels show (a) "
     r"both meshes, (b) the front mesh only, and (c) the difference image."
+)
+
+# ---------------------------------------------------------------------------
+# Case F — Multi-root / folded-surface intersection recovery
+# ---------------------------------------------------------------------------
+F_TAB_INPUTS = (
+    "Manufactured fold topologies, random LHS population, production sphere "
+    "meshes, and planar control used in Case F under a pinhole camera. "
+    "Each geometry is compared against an independent multi-root oracle."
+)
+F_TAB_CLASSIFIER = (
+    "Case F Bernstein classifier confusion matrix across higher-order "
+    "single-root and multi-root geometries (\\texttt{{tri6}}, \\texttt{{quad8}}, "
+    "\\texttt{{quad9}}). No single-root or multi-root geometry was misclassified "
+    "as back-facing. All {multi_total:,} multi-root geometries (100.0\\%) were "
+    "routed to the multi-root solver, while {overrouted:,} of {single_total:,} "
+    "single-root geometries ({overroute_pct:.2f}\\%) were conservatively routed "
+    "to the multi-root path."
+)
+F_TAB_SAMPLE_SUCCESS = (
+    "Case F sample success rates (\\%) by fold topology, element type, and solver "
+    "mode: single-root (\\texttt{{singleroot}}), fast multi-root (\\texttt{{multiroot\\_fast}}), "
+    "and robust multi-root (\\texttt{{multiroot\\_robust}}). Overall sample success across "
+    "{total_samples:,} samples is {single_pct:.2f}\\% (single-root), {fast_pct:.2f}\\% (fast), "
+    "and {robust_pct:.2f}\\% (robust)."
+)
+F_TAB_CASE_SUCCESS = (
+    "Case F geometry-level case success rates (\\%) by fold topology, element type, "
+    "and solver mode. A case succeeds when every tested sample on that geometry passes. "
+    "Overall case success across {total_cases:,} cases is {single_pct:.1f}\\% (single-root), "
+    "{fast_pct:.1f}\\% (fast), and {robust_pct:.1f}\\% (robust)."
+)
+F_TAB_SPHERE = (
+    "Case F sample success rates (\\%) on the production sphere meshes (\\texttt{{sphere200}} "
+    "and \\texttt{{sphere2000}}, {samples_per_mesh:,} tested samples per mesh and element type) "
+    "by solver mode."
 )

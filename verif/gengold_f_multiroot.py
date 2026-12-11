@@ -1,8 +1,8 @@
-"""Generate or resume independent D reference files."""
+"""Generate or resume independent F reference files."""
 import argparse
 from pathlib import Path
 
-from generate_verif_d_cases import generate, print_summary
+from generate_verif_f_cases import generate, print_summary
 from multiroot import saved_gold
 
 if __name__ == "__main__":

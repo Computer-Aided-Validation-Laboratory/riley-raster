@@ -4,18 +4,10 @@
 from collections import Counter, defaultdict
 import csv
 
+import paper_captions as cap
 from paper_figs_c1 import GEOMETRIES, statistics_row
 from paper_figs_common import ROOT, finalize_bundle, parse_args
 from verif_params import DISTORTION_CASES, OUTPUT_DIR
-
-
-RESULTS_CAPTION = (
-    "Distorted material-point recovery accuracy (C2). RMS and maximum material-coordinate "
-    "errors pool finite on-sensor probe errors across the Brown--Conrady presets and "
-    "placements for each geometry. Errors are reported in pixel-equivalent units using "
-    "the nominal element scale and aspect ratio. {passed:,} of {on_sensor:,} on-sensor "
-    "probes passed, and {off_sensor:,} off-sensor probes were skipped."
-)
 
 
 def results_table(results_dir):
@@ -41,7 +33,7 @@ def results_table(results_dir):
         for (element, family), rows in families.items()
     ]
     on_sensor = counts.total() - counts["SKIP_NOT_APPLICABLE"]
-    caption = RESULTS_CAPTION.format(
+    caption = cap.C2_TAB_RESULTS.format(
         passed=counts["PASS"], on_sensor=on_sensor, off_sensor=counts["SKIP_NOT_APPLICABLE"],
     )
     return r"""\begin{table}[htbp]
@@ -51,7 +43,7 @@ def results_table(results_dir):
 \label{tab:verification_case_c2_material}
 \begin{tabular}{@{}llrr@{}}
 \hline
-Element & Geometry & RMS Err. [px] & Max Err. [px] \\
+Element & Geometry & RMSE [px] & Max Err. [px] \\
 \hline
 """ + "\n".join(lines) + r"""
 \hline

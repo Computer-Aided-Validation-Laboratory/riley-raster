@@ -1,36 +1,56 @@
 #!/usr/bin/env python3
-"""Export the rabbit sub-sampling panels and convergence curves for E."""
+"""Generate the rabbit visibility figure fragment for Case E."""
 
-from paper_figs_common import export_case, parse_args
+import shutil
+
+import paper_captions as cap
+from paper_figs_common import finalize_bundle, parse_args
 
 
-SUBSAMPLING_CAPTION = (
-    r"Anti-aliasing convergence for the \texttt{tri6} rabbit mesh with a "
-    r"constant analytic function shader at low resolution from the original "
-    r"refinement study (Case E setup). $SS$ denotes pixel sub-sampling. The "
-    r"reference render is shown at the top, followed by the difference maps "
-    r"in descending $SS$ order, and the lowest-SS render at the bottom. "
-    r"The difference images are plotted in 8-bit grey levels denoted by GL."
-)
-RMSE_CAPTION = (
-    r"Convergence of the root mean square error (RMSE) for the low-resolution "
-    r"(a) and high-resolution (b) difference images from the original refinement "
-    r"study (Case E setup). $SS$ is the number of samples per pixel axis and GL "
-    r"denotes 8-bit grey levels."
-)
+PANELS = ("both", "frontonly", "diff")
+PANEL_WIDTH = r"0.32\textwidth"
+
+
+def figure_tex():
+    blocks = []
+    for tag in PANELS:
+        blocks.append(
+            rf"\begin{{subfigure}}[c]{{{PANEL_WIDTH}}}" "\n"
+            r"\centering" "\n"
+            rf"\includegraphics[width=\linewidth]{{verif_e_fig_{tag}.png}}" "\n"
+            r"\caption{}" "\n"
+            rf"\label{{fig:verife_{tag}}}" "\n"
+            r"\end{subfigure}"
+        )
+    body = "\n\\hfill\n".join(blocks)
+    return (
+        r"\begin{figure}[htbp]" "\n"
+        r"\centering" "\n"
+        f"{body}\n"
+        rf"\caption{{{cap.E_FIG_VISIBILITY}}}" "\n"
+        r"\label{fig:verification_case_e_tri6}" "\n"
+        r"\end{figure}" "\n"
+    )
+
+
+def main():
+    args = parse_args(__doc__)
+    output = args.output.expanduser()
+    paper = args.paper_dir.expanduser()
+    output.mkdir(parents=True, exist_ok=True)
+    for tag in PANELS:
+        dst = output / f"verif_e_fig_{tag}.png"
+        if not dst.is_file():
+            for candidate in (paper / f"verif_e_fig_{tag}.png", paper / f"fig_verifd_{tag}.png"):
+                if candidate.is_file():
+                    shutil.copyfile(candidate, dst)
+                    break
+            else:
+                raise FileNotFoundError(dst)
+    (output / "verif_e_fig_visibility.tex").write_text(figure_tex(), encoding="utf-8")
+    finalize_bundle(args)
+    print(f"E: wrote verif_e_fig_visibility.tex and verified {len(PANELS)} panels in {output}")
 
 
 if __name__ == "__main__":
-    export_case(
-        parse_args(__doc__), "E",
-        {"figs_verif_3.tex": "verif_e_fig_pixel_integration.tex"},
-        {
-            "fig:verification_case_c_lowres": SUBSAMPLING_CAPTION,
-            "fig:verification_case_c_rmse": RMSE_CAPTION,
-        },
-        panel_prefix="fig_verifc_",
-        replacements=(
-            (r"\begin{figure}[htbp]", r"\begin{figure}[!htbp]"),
-            (r"{0.27\textwidth}", r"{0.245\textwidth}"),
-        ),
-    )
+    main()

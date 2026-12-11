@@ -14,7 +14,7 @@ def load(name,element):
     directory=RABBIT_DATA / f"{name}_{element}"
     xyz=np.loadtxt(directory/"coords.csv",delimiter=",",ndmin=2)
     connect=np.loadtxt(directory/"connectivity.csv",delimiter=",",ndmin=2,dtype=int)
-    if np.max(np.abs(xyz[:,2]))>p.F_PLANAR_ROUNDOFF:
+    if np.max(np.abs(xyz[:,2]))>p.E_PLANAR_ROUNDOFF:
         raise ValueError("rabbit is not face-on and planar")
     xyz[:,2]=0  # Remove sub-ULP out-of-plane noise from the original assets.
     return xyz,connect
@@ -29,13 +29,13 @@ def place(meshes,size,fov_scale):
 
 
 def integration(case):
-    sizes=((64,40),) if case.smoke else p.E_SIZES
-    ss_levels=(1,2,4) if case.smoke else p.E_SS
+    sizes=((64,40),) if case.smoke else p.D_SIZES
+    ss_levels=(1,2,4) if case.smoke else p.D_SS
     highest=max(ss_levels)
     for element in p.ELEMENTS:
         xyz,connect=load("riley",element)
         for size in sizes:
-            meshes,depth=place([mesh(element,xyz,connect)],size,p.E_FOV_SCALE)
+            meshes,depth=place([mesh(element,xyz,connect)],size,p.D_FOV_SCALE)
             ref_cam=camera(size=size,ss=highest)
             start=time.perf_counter()
             ref=case.image(meshes,ref_cam)[0]
@@ -112,19 +112,19 @@ def compose_visibility(image_a,image_b,gap):
 
 
 def visibility(case):
-    size=(240,120) if case.smoke else p.F_SIZE
-    gaps=(p.F_GAPS[0],p.F_GAPS[-1]) if case.smoke else p.F_GAPS
-    full_cam=camera(size=p.F_SIZE)
+    size=(240,120) if case.smoke else p.E_SIZE
+    gaps=(p.E_GAPS[0],p.E_GAPS[-1]) if case.smoke else p.E_GAPS
+    full_cam=camera(size=p.E_SIZE)
     cam=camera(size=size)
     if case.smoke:
-        cam["focal"] *= size[0]/p.F_SIZE[0]
-    for left,right in p.F_PAIRS:
+        cam["focal"] *= size[0]/p.E_SIZE[0]
+    for left,right in p.E_PAIRS:
         ax,ac=load("riley",left)
         bx,bc=load("feebs",right)
-        shift=.5*np.ptp(ax[:,:2],axis=0)*(1-np.asarray(p.F_OVERLAP))*(1,-1)
+        shift=.5*np.ptp(ax[:,:2],axis=0)*(1-np.asarray(p.E_OVERLAP))*(1,-1)
         move=np.r_[shift,0]
         (a,b),depth=place([mesh(left,ax+move,ac),mesh(right,bx-move,bc,.5)],
-                          full_cam["size"],p.F_FOV_SCALE)
+                          full_cam["size"],p.E_FOV_SCALE)
         image_a=case.image([a],cam)[0]
         for magnitude in gaps:
             for sign in (-1,1):
@@ -147,7 +147,7 @@ def visibility(case):
                              reason="empty overlap" if not overlap.any() else None)
                     if status=="FAIL":
                         case.artifact(str(i),actual=actual,reference=reference,overlap=overlap)
-        if (left,right)==p.F_PAIRS[0]:
+        if (left,right)==p.E_PAIRS[0]:
             seam_pixels=interior_seams(a,cam)
             i=case.config(elements=(left,),camera=cam,meshes=[a],control="shared-edge interior pixels")
             bad=image_a[seam_pixels[:,1],seam_pixels[:,0]]!=1

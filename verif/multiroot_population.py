@@ -1,4 +1,4 @@
-"""Manufactured Case D folds and independent projected topology measurements."""
+"""Manufactured Case F folds and independent projected topology measurements."""
 from itertools import product
 
 import numpy as np
@@ -18,7 +18,7 @@ ANGLES = ((0, 0, 0), (22.5, 0, 0), (45, 0, 0), (0, 30, 0),
 OVERLAPS = (.01, .05, .15, .30, .50)
 SHARPNESS = (("gentle", .1), ("moderate", .5), ("sharp", .9))
 DIRECTIONS = ("front_to_front", "back_to_back")
-QUOTAS = dict(A=76, B=76, C=76, D=5, E=2, F=5)
+QUOTAS = dict(A=76, B=76, C=76, D=5, E=5, F=5)
 DISTANCE = .30
 CORNER_DISTANCE = .5
 EDGE_ALIGNMENT_DEG = 1
@@ -282,8 +282,8 @@ def analytic_strip_roots(element, ray, info):
         point = origin + scale * (x * info["sharpness"]["bend_setting"] * q*q + z*q)
         s = ((ray * point[2] - point[:2]) @ image_y) / (scale * (image_y @ image_y))
         uv = (q + info["construction_level"]) * axis + (s + anchor(element) @ across) * across
-        if domain(element, uv, -p.D_PARENT_TOL) and point[2] + scale * s * y[2] > 0:
-            if all(np.linalg.norm(uv - other) > p.D_MERGE for other in result):
+        if domain(element, uv, -p.F_PARENT_TOL) and point[2] + scale * s * y[2] > 0:
+            if all(np.linalg.norm(uv - other) > p.F_MERGE for other in result):
                 result.append(uv)
     return result
 
@@ -297,7 +297,7 @@ def rare_candidates(element):
         # For Z=z0+k r², the perspective-facing numerator is z0-k r².
         # Swapping the transverse axes gives a back-facing circular island.
         for family, centres, radii in (
-            ("E", ((1/3,1/3),(.34,.33)), (.075,.095)),
+            ("E", ((1/3,1/3),(.34,.33),(.32,.34),(.35,.32),(.33,.35)), (.075,.095,.065,.085,.105)),
             ("F", ((.22,.20),(.52,.21),(.20,.48),(.26,.18),(.44,.18)), (.035,.04,.05,.055,.06)),
         ):
             for index,(centre,radius) in enumerate(zip(centres,radii)):
@@ -320,8 +320,10 @@ def rare_candidates(element):
         family = info["family"]
         if family not in ("E", "F"):
             continue
-        rolls = (0,) if family == "E" else (0, 17, 34)
+        rolls = (0, 17, 34)
         for i, roll in enumerate(rolls):
+            if family == "E" and info["interior_constant"] == .995 and i == 2:
+                continue
             if family == "F" and info["interior_constant"] == .9995 and i == 2:
                 continue
             rolled = nodes.copy()

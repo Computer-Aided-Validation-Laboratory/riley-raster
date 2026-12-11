@@ -141,8 +141,8 @@ def verify_sphere(case, case_id):
             error = abs(depth - nearest["depth"]) if nearest and covered else None
             if covered != (nearest is not None):
                 reason = "missed hit" if nearest else "false hit"
-            elif error is not None and error > p.D_DEPTH_TOL:
-                farther = any(abs(depth - root["depth"]) <= p.D_DEPTH_TOL for root in ray_roots[1:])
+            elif error is not None and error > p.F_DEPTH_TOL:
+                farther = any(abs(depth - root["depth"]) <= p.F_DEPTH_TOL for root in ray_roots[1:])
                 reason = "farther root" if farther else "depth accuracy"
             else:
                 reason = None

@@ -13,6 +13,7 @@ const rasterconfig = @import("../riley/zig/rasterconfig.zig");
 const F = buildconfig.F;
 const frontend = @import("../riley/zig/rasterfrontend.zig");
 const fieldtypes = @import("../riley/zig/fieldtypes.zig");
+const ndarray = @import("../riley/zig/ndarray.zig");
 
 const Lens = struct {
     kind: enum { none, brown, extended, polynomial, brown_polynomial, extended_polynomial } = .none,
@@ -47,6 +48,7 @@ const Camera = struct {
     position: [3]F = .{ 0, 0, 0 },
     roi: [3]F = .{ 0, 0, -1 },
     ss: u32,
+    background_value: F = 0,
     lens: Lens = .{},
     pixel: ?[2]usize = null,
 
@@ -60,6 +62,7 @@ const Camera = struct {
             .roi_cent_world = .{ .vec = self.roi },
             .rot_world = rotation.Rotation.init(0, 0, 0),
             .sub_sample = self.ss,
+            .background_value = self.background_value,
             .distort = try self.lens.input(),
             .render_format = if (channels > 1) .{ .multifield = channels } else .mono,
         };
@@ -71,6 +74,10 @@ const Mesh = struct {
     xyz: [][3]F,
     connect: []usize,
     value: F = 1,
+    shader_kind: enum { constant, checker } = .constant,
+    checker_scale: [2]F = .{ 1, 1 },
+    checker_levels: [2]F = .{ 0.25, 1.0 },
+    uvs: [][2]F = &.{},
 };
 
 const Request = struct {
@@ -149,6 +156,10 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
     defer alloc.free(fields);
     var fields_ready: usize = 0;
     defer for (fields[0..fields_ready]) |*field| field.deinit(alloc);
+    const uv_arrays = try alloc.alloc(?ndarray.NDArray(F), meshes.len);
+    defer alloc.free(uv_arrays);
+    @memset(uv_arrays, null);
+    defer for (uv_arrays) |*maybe_uv| if (maybe_uv.*) |*uv| uv.deinit(alloc);
     const channels = [_]shader.FuncChannel{
         .{ .builtin = .linear, .params = .{ .settings = .{ .linear = .{ .coeffs = .{ 0, 1, 0 } } } } },
         .{ .builtin = .linear, .params = .{ .settings = .{ .linear = .{ .coeffs = .{ 0, 0, 1 } } } } },
@@ -181,6 +192,10 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
                 fields[i].array.set(&.{ 0, index, 1 }, request.cameras[0].position[2] - node[2]);
             }
         }
+        if (source.shader_kind == .checker and source.uvs.len > 0) {
+            const uv_slice = @as([*]F, @ptrCast(source.uvs.ptr))[0 .. source.uvs.len * 2];
+            uv_arrays[i] = try ndarray.NDArray(F).init(alloc, uv_slice, &.{ source.uvs.len, 2 });
+        }
         dest.* = .{
             .mesh_type = source.element,
             .coords = mesh.Coords.init(coords, source.xyz.len),
@@ -192,7 +207,15 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
                 .nodal = .{ .field = fields[i] },
             }, stage) } else if (request.fields) .{ .multifield_pipe = shaderops.identityMulti(3, .{
                 .func_multi = .{ .channels = &channels },
-            }, stage) } else .{ .mono_direct = .{ .func = .{
+            }, stage) } else if (source.shader_kind == .checker) .{ .mono_direct = .{ .func = .{
+                .uvs = uv_arrays[i],
+                .coord_mode = if (uv_arrays[i] != null) .uv else .world_reference,
+                .builtin = .checker,
+                .params = .{
+                    .coord_scale = source.checker_scale,
+                    .settings = .{ .checker = .{ .levels = source.checker_levels } },
+                },
+            } } } else .{ .mono_direct = .{ .func = .{
                 .builtin = .constant,
                 .params = .{ .settings = .{ .constant = .{ .value = source.value } } },
             } } },

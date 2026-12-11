@@ -4,14 +4,11 @@
 from collections import Counter
 
 from boundary import configurations
-from paper_figs_common import finalize_bundle, parse_args, scientific
+import paper_captions as cap
+from paper_figs_common import finalize_bundle, parse_args
 import verif_params as p
 
 
-TABLE_CAPTION = (
-    r"Manufactured geometries for verification cases B1 and B2. "
-    r"$L$ is the distance between adjacent corner nodes of the undeformed element."
-)
 CASE_NAMES = {
     "A": "Regular",
     "B": "Affine",
@@ -45,39 +42,11 @@ def section_tex():
         for key, *cells in families
     )
     elements = ", ".join(rf"\texttt{{{name}}}" for name in p.ELEMENTS)
-    higher = ", ".join(rf"\texttt{{{name}}}" for name in p.HIGH_ORDER)
     widths = ", ".join(map(str, p.B_WIDTHS))
-    bracket = scientific(p.B2_TOL).strip("$")
-    return rf"""B1 compares rendered silhouettes against independent reference masks.
-B2 tests coverage on either side of projected edges. Both use the geometry
-families in Table~\ref{{tab:verification_case_b_families}}. The five element types
-are {elements}. The higher-order subset is {higher}.
-
-The Regular triangles are equilateral and the Regular quadrilaterals are
-square. Affine shears about the element centroid. The listed shear is
-the horizontal displacement across the full undeformed height.
-Bulge Out and Bulge In move each midside node normal to its original edge by
-the listed distance. Oblique tilts about the local
-\(y\) axis before in-plane rotation.
-
-The baseline uses nominal \(L={p.B_DEFAULT_WIDTH}\) px, an in-plane rotation
-of \({p.B_DEFAULT_ANGLE}^\circ\), and the ideal raster anchor \({p.CENTRE}\)
-on a \({p.SIZE[0]}\times{p.SIZE[1]}\) sensor. Nominal \(L\) is the edge length
-of the undeformed, face-on element in a pinhole view before scaling to fit.
-The corner anchor is \({p.CORNER}\). The families in the table sweep nominal
-\(L\) over {widths} px. The additional runs use nominal \(L={p.B_DEFAULT_WIDTH}\) px
-and change one setting at a time from the baseline.
-Both cases repeat these configurations with the six Brown--Conrady presets
-listed in the verification overview. The table counts the shared
-sweep configurations for each verification case, including all elements and lenses.
-When needed, the geometry is
-scaled down to keep the sampled projected boundary at least
-{p.B_FRAME_MARGIN_PX} px from the sensor edge.
-
-\begin{{table}}[!htbp]
+    return rf"""\begin{{table}}[!htbp]
 \centering
 \small
-\caption{{{TABLE_CAPTION}}}
+\caption{{{cap.B_TAB_CONFIGURATIONS}}}
 \label{{tab:verification_case_b_families}}
 \begin{{tabulary}}{{\linewidth}}{{@{{}}llLLr@{{}}}}
 \hline
@@ -87,17 +56,6 @@ Geometry & Elements & Baseline cases at \mbox{{\(L={widths}\) px}} & Additional 
 \hline
 \end{{tabulary}}
 \end{{table}}
-
-B1 also aligns a near-edge interior point in the Oblique case with a pixel centre.
-These targeted runs cover all five elements and all six distortion cases.
-The separate barrel figure shows the Regular geometry at the baseline
-settings with the Strong barrel preset.
-
-B2 samples {p.B2_POINTS} points on each edge, moving the first and last
-samples {p.B2_MARGIN:g} inward in the edge parameter. At each eligible point,
-it aligns the edge with a pixel centre, then shifts the principal point by
-\(\pm {bracket}\) px along each raster axis whose absolute unit-normal
-component is at least {p.B2_MIN_NORMAL:g}.
 """
 
 

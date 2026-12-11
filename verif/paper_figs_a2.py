@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 from common import Case, preflight
 from inversion import a2
+import paper_captions as cap
 import paper_figs_a_params as style
 from paper_figs_a_plot import plot_panel, subfigure
 from paper_figs_common import finalize_bundle, parse_args, scientific
@@ -21,7 +22,7 @@ def figures():
     return "\n".join([
         r"\begin{figure}[htbp]", r"\centering", r"\begin{tabular}{ccc}",
         *(row + r" \\" for row in rows), r"\end{tabular}",
-        rf"\caption{{{style.A2_MAP_CAPTION}}}", r"\label{fig:verif_a2_reprojection}",
+        rf"\caption{{{cap.A2_FIG_REPROJECTION}}}", r"\label{fig:verif_a2_reprojection}",
         r"\end{figure}", "",
     ])
 
@@ -54,12 +55,12 @@ def results_table(case):
         )
     return r"""\begin{table}[htbp]
 \centering
-\caption{""" + style.A2_RESULTS_CAPTION + r"""}
+\caption{""" + cap.A2_TAB_RESULTS + r"""}
 \label{tab:verif_a2_results}
 """ + style.TABLE_STYLE + r"""
 \begin{tabular}{lrrrr}
 \hline
-Case & RMS Err. [px] & Max Err. [px] & Mean iters. & Max iters. \\
+Case & RMSE [px] & Max Err. [px] & Mean iters. & Max iters. \\
 \hline
 """ + "\n".join(results) + r"""
 \hline

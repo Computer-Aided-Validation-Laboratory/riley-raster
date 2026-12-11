@@ -441,7 +441,7 @@ pub fn build(b: *std.Build) void {
     for ([_][]const u8{
         "a1_element_reprojection", "a2_distortion_reprojection", "b1_silhouette",
         "b2_edge_detection",       "c1_material_recovery",       "c2_distorted_material_recovery",
-        "d_multiroot",             "e_pixel_integration",        "f_visibility",
+        "d_pixel_integration",     "e_visibility",               "f_multiroot",
     }) |name| {
         const binary_name = b.fmt("verif_{s}", .{name});
         const install = b.addRunArtifact(verif_installer);
