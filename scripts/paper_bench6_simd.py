@@ -18,6 +18,9 @@ from paper_bench3_ablation import ELEMENT_CASES, REPRESENTATIVE_CASE_SUFFIX
 from paper_run_common import new_run, paper_bin_dir, require_paper_simd_binaries, write_version
 
 
+BENCH6_ELEMENT_CASES = [("tri3", "tri3"), *ELEMENT_CASES]
+
+
 METRICS = {
     "E2E Time": ("End-to-end", "ms"),
     "Geom Time": ("Geometry", "ms"),
@@ -36,13 +39,13 @@ def write_tables(run: pathlib.Path, smoke: bool) -> None:
         for tag in PAPER_SIMD_CPU_TARGETS
     }
     timings, speedups = [], []
-    csv_path = run / "bench5_summary.csv"
+    csv_path = run / "bench6_summary.csv"
     with csv_path.open("w", newline="") as stream:
         writer = csv.writer(stream)
         columns = [f"{label} {stat} [{unit}]" for label, unit in METRICS.values()
                    for stat in ("median", "MAD")]
         writer.writerow(["Element", "Variant", "CPU target", *columns, "Raster speedup", "End-to-end speedup"])
-        for element, case_prefix in ELEMENT_CASES:
+        for element, case_prefix in BENCH6_ELEMENT_CASES:
             case = f"{case_prefix}_{REPRESENTATIVE_CASE_SUFFIX}"
             baseline = stats[("scalar", "baseline")][0][case]
             for (variant, tag), (median_map, mad_map) in stats.items():
@@ -82,7 +85,7 @@ def write_tables(run: pathlib.Path, smoke: bool) -> None:
             + separator.join(rows) + separator
             + "\\bottomrule\n\\end{tabular}\n\\end{table}\n"
         )
-    (run / "bench5_tabs.tex").write_text("\n".join(parts))
+    (run / "bench6_tabs.tex").write_text("\n".join(parts))
 
 
 def main() -> int:
@@ -114,7 +117,7 @@ def main() -> int:
     build = json.loads(metadata.read_text()) if metadata.is_file() else {}
     version = build.get("riley_version", "unknown")
 
-    run = new_run(args.out_dir, "benchmark5_simd", args.smoke)
+    run = new_run(args.out_dir, "benchmark6_simd", args.smoke)
     pixels = ["--pixels-x", "64", "--pixels-y", "40"] if args.smoke else []
     if core is not None:
         os.sched_setaffinity(0, {core})
@@ -143,9 +146,9 @@ def main() -> int:
     write_version(run, version)
     if args.paper_dir:
         args.paper_dir.mkdir(parents=True, exist_ok=True)
-        for name in ("bench5_tabs.tex", "bench5_summary.csv", "riley-version.txt"):
+        for name in ("bench6_tabs.tex", "bench6_summary.csv", "riley-version.txt"):
             shutil.copy2(run / name, args.paper_dir)
-    print(f"Benchmark 5 tables: {run / 'bench5_tabs.tex'}", flush=True)
+    print(f"Benchmark 6 tables: {run / 'bench6_tabs.tex'}", flush=True)
     return 0
 
 

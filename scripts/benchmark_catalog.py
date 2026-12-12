@@ -14,11 +14,14 @@ BENCHMARKS = (
 )
 # This benchmark has its own fresh-process A/B runner, not the CSV harness.
 SPECKLE_BENCHMARK = "speckle_evaluators"
-PAPER_SIMD_BENCHMARK = "paper_bench5_simd"
+# Cylinder sub-tessellation benchmarks have their own orchestrator (scripts/bench_cylinder_tess.py).
+CYLINDER_TESS_BENCHMARKS = (
+    "cylinder_tess_acc",
+    "cylinder_tess_rend",
+)
+PAPER_SIMD_BENCHMARK = "paper_bench6_simd"
 PAPER_SIMD_VARIANTS = {
     "scalar": ("off", None),
-    "w2": ("on", 2),
-    "w4": ("on", 4),
     "w8": ("on", 8),
 }
 PAPER_SIMD_CPU_TARGETS = {

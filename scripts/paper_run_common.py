@@ -50,7 +50,7 @@ def new_run(path: pathlib.Path | None, kind: str, smoke: bool, *,
 
 def dicuq_dataset(path: pathlib.Path | None, smoke: bool) -> pathlib.Path:
     name = "platehole3d_2mr_7f" if smoke else "platehole3d_6mr_63f"
-    bundled = ROOT / "data" / "FE" / name
+    bundled = ROOT / "data" / "FE" / "platewithhole" / name
     sibling = ROOT.parent / "riley-raster-data-fe" / "data" / name
     dataset = (path or (sibling if not bundled.is_dir() and sibling.is_dir() else bundled)).resolve()
     for file_name in ("coords.csv", "connect.csv", "uvs.csv", *(f"field_disp_{axis}.csv" for axis in "xyz")):

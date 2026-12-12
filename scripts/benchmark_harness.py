@@ -107,7 +107,7 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
                     "--frames", "1", "--distort", "none", "--psf", "pixel_box",
                 ]
             if name == "dicuq":
-                command += ["--data-dir", "data/FE/platehole3d_2mr_7f/"]
+                command += ["--data-dir", "data/FE/platewithhole/platehole3d_2mr_7f/"]
             if name == "thread_geom":
                 command += ["--element", "tri3", "--size", "1e3"]
     if args.profile == "static_preparation":

@@ -59,7 +59,7 @@ pub fn main(init: std.process.Init) !void {
     // -------------------------------------------------------------------------
     // 1. Setup paths, config and parameters
     // -------------------------------------------------------------------------
-    const bundled_data_dir = "data/FE/platehole3d_2mr_7f";
+    const bundled_data_dir = "data/FE/platewithhole/platehole3d_2mr_7f";
     const data_dir = if (paper)
         init.environ_map.get("RILEY_PAPER_FE_DIR") orelse bundled_data_dir
     else

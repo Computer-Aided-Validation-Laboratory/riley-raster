@@ -116,7 +116,7 @@ E_FIG_VISIBILITY = (
 # ---------------------------------------------------------------------------
 F_TAB_INPUTS = (
     "Element fold topologies, random LHS population, production sphere "
-    "meshes, and planar control used in Case F under a pinhole camera.""
+    "meshes, and planar control used in Case F under a pinhole camera."
 )
 F_TAB_CLASSIFIER = (
     "Case F Bernstein classifier confusion matrix across higher-order "
@@ -130,9 +130,9 @@ F_TAB_SAMPLE_SUCCESS = (
 )
 F_TAB_CASE_SUCCESS = (
     "Case F success rates (\\%) by fold topology, element type, "
-    "and solver mode. A case succeeds when every tested sample on that geometry passes.""
+    "and solver mode. A case succeeds when every tested sample on that geometry passes."
 )
 F_TAB_SPHERE = (
     "Case F sample success rates (\\%) on the production sphere meshes (\\texttt{{sphere200}} "
-    "and \\texttt{{sphere2000}}."
+    "and \\texttt{{sphere2000}})."
 )

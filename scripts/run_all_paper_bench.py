@@ -90,15 +90,15 @@ def main() -> int:
     for script_name in SCRIPT_ORDER:
         subprocess.run([sys.executable, str(ROOT / "scripts" / script_name)],
                        cwd=ROOT, env=env, check=True)
-    simd_run = run / "bench5_simd"
+    simd_run = run / "bench6_simd"
     simd_command = [
-        sys.executable, str(ROOT / "scripts" / "paper_bench5_simd.py"),
+        sys.executable, str(ROOT / "scripts" / "paper_bench6_simd.py"),
         "--bin-dir", str(bin_dir), "--out-dir", str(simd_run), "--runs", str(runs),
     ]
     if args.smoke:
         simd_command.append("--smoke")
     subprocess.run(simd_command, cwd=ROOT, env=env, check=True)
-    for filename in ("bench5_tabs.tex", "bench5_summary.csv"):
+    for filename in ("bench6_tabs.tex", "bench6_summary.csv"):
         shutil.copy2(simd_run / filename, paper_dir)
     write_version(paper_dir, version)
     print(f"Completed all benchmark scripts. Paper assets: {paper_dir}")

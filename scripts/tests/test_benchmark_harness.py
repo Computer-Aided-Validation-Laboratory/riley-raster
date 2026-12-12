@@ -57,7 +57,7 @@ class BenchmarkHarnessTests(unittest.TestCase):
         cpu_builds = [command for command in commands if command[0] != "zig"]
         self.assertEqual(len(cpu_builds), len(PAPER_SIMD_CPU_TARGETS))
         for command, (tag, cpu) in zip(cpu_builds, PAPER_SIMD_CPU_TARGETS.items()):
-            self.assertEqual(command[0], f"paper_bench5_simd_{tag}:")
+            self.assertEqual(command[0], f"paper_bench6_simd_{tag}:")
             self.assertIn(f"-Dcpu={cpu}", command)
             self.assertIn("install-bench-sphere2000", command)
             self.assertIn("-Dsimd-vector-width=8", command)

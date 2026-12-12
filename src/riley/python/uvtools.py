@@ -567,6 +567,214 @@ def project_uvs_planar_centered(
     return 0.5 + offsets * (u_span, -v_span)
 
 
+def project_uvs_cylinder(
+    coords: np.ndarray,
+    texture_size: tuple[int, int] | tuple[float, float],
+    *,
+    axis: Sequence[float] | np.ndarray = (0.0, 1.0, 0.0),
+    origin: Sequence[float] | np.ndarray = (0.0, 0.0, 0.0),
+    seam_direction: Sequence[float] | np.ndarray = (0.0, 0.0, -1.0),
+    uv_span_max: float = 0.9,
+) -> np.ndarray:
+    """Project 3D nodal coordinates onto cylindrical UVs with end-cap continuation.
+
+    Unwraps the cylindrical surface around ``axis`` with the azimuthal wrap seam
+    placed along ``seam_direction`` (so the opposite front direction maps to
+    ``u = 0.5``). Nodes on the top/bottom end caps (at the axial extrema with
+    smaller radius) continue smoothly in ``v`` by their inward radial distance
+    from the rim, preserving aspect ratio in texture-pixel space without
+    splitting shared surface nodes.
+    """
+    coords_in = _verify_coords(coords)
+    texture_width, texture_height = _verify_texture_size(texture_size)
+
+    if not np.isfinite(uv_span_max) or not 0.0 < uv_span_max <= 1.0:
+        raise ValueError(
+            "uv_span_max must be finite and in the interval (0, 1].",
+        )
+
+    axis_vec = _verify_finite_f64(axis, "axis", (3,))
+    axis_norm = float(np.linalg.norm(axis_vec))
+    if axis_norm <= 0.0:
+        raise ValueError("axis must be a non-zero 3D vector.")
+    axis_hat = axis_vec / axis_norm
+
+    origin_vec = _verify_finite_f64(origin, "origin", (3,))
+    seam_vec = _verify_finite_f64(seam_direction, "seam_direction", (3,))
+    seam_proj = seam_vec - float(np.dot(seam_vec, axis_hat)) * axis_hat
+    seam_norm = float(np.linalg.norm(seam_proj))
+    if seam_norm <= 0.0:
+        raise ValueError("seam_direction must not be parallel to axis.")
+    seam_hat = seam_proj / seam_norm
+    front_hat = -seam_hat
+    right_hat = np.cross(seam_hat, axis_hat)
+
+    rel = coords_in - origin_vec
+    axial = rel @ axis_hat
+    front = rel @ front_hat
+    right = rel @ right_hat
+    radial = np.hypot(front, right)
+
+    max_radius = float(np.max(radial))
+    if max_radius <= 0.0:
+        raise ValueError("Cylinder coordinates must have a positive radial extent.")
+
+    axial_min = float(np.min(axial))
+    axial_max = float(np.max(axial))
+    axial_span = axial_max - axial_min
+    if axial_span <= 0.0:
+        raise ValueError("Cylinder coordinates must have a positive axial extent.")
+
+    theta = np.arctan2(right, front)
+    # Place any exact axis-center nodes at u = 0.5 (theta = 0).
+    theta = np.where(radial > 1e-12 * max_radius, theta, 0.0)
+
+    # Continue end-cap nodes smoothly past the wall axial bounds by (R - r).
+    cap_tol = 1e-6 * axial_span
+    s_u = max_radius * theta
+    s_v = axial.copy()
+    top_cap = axial >= axial_max - cap_tol
+    bot_cap = axial <= axial_min + cap_tol
+    s_v = np.where(top_cap, axial_max + (max_radius - radial), s_v)
+    s_v = np.where(bot_cap, axial_min - (max_radius - radial), s_v)
+
+    u_span_phys = 2.0 * np.pi * max_radius
+    v_min = float(np.min(s_v))
+    v_max = float(np.max(s_v))
+    v_span_phys = v_max - v_min
+
+    uv_extent = np.array(
+        (u_span_phys / (texture_width - 1.0), v_span_phys / (texture_height - 1.0)),
+        dtype=np.float64,
+    )
+    u_span, v_span = (uv_extent / float(np.max(uv_extent))) * float(uv_span_max)
+
+    u_norm = s_u / u_span_phys
+    v_norm = (s_v - 0.5 * (v_min + v_max)) / v_span_phys
+
+    uvs = np.empty((coords_in.shape[0], 2), dtype=np.float64)
+    uvs[:, 0] = 0.5 + u_norm * u_span
+    uvs[:, 1] = 0.5 - v_norm * v_span
+    return uvs
+
+
+def split_mesh_cylinder_uvs(
+    coords: np.ndarray,
+    connect: np.ndarray,
+    texture_size: tuple[int, int] | tuple[float, float],
+    *,
+    axis: Sequence[float] | np.ndarray = (0.0, 1.0, 0.0),
+    origin: Sequence[float] | np.ndarray = (0.0, 0.0, 0.0),
+    seam_direction: Sequence[float] | np.ndarray = (0.0, 0.0, -1.0),
+    uv_span_max: float = 0.9,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Split cylinder wall and end-cap faces to assign distortion-free UVs.
+
+    Wall elements receive cylindrical UVs with the seam along ``seam_direction``.
+    Top and bottom cap elements receive axis-aligned planar UVs at the same
+    physical meters-per-texture-pixel scale as the cylindrical wall, avoiding
+    any UV stretching or seam artifacts across the end caps.
+
+    Returns ``(new_coords, new_connect, uvs, orig_node_idxs)`` where
+    ``orig_node_idxs`` maps each new node back to its index in ``coords`` for
+    remapping nodal fields such as displacements.
+    """
+    coords_in = _verify_coords(coords)
+    connect_in = np.asarray(connect, dtype=np.int64)
+    if connect_in.ndim != 2 or connect_in.shape[0] == 0:
+        raise ValueError("connect must be a non-empty 2D integer array.")
+    texture_width, texture_height = _verify_texture_size(texture_size)
+    if not np.isfinite(uv_span_max) or not 0.0 < uv_span_max <= 1.0:
+        raise ValueError("uv_span_max must be finite and in the interval (0, 1].")
+
+    axis_vec = _verify_finite_f64(axis, "axis", (3,))
+    axis_norm = float(np.linalg.norm(axis_vec))
+    if axis_norm <= 0.0:
+        raise ValueError("axis must be a non-zero 3D vector.")
+    axis_hat = axis_vec / axis_norm
+
+    origin_vec = _verify_finite_f64(origin, "origin", (3,))
+    seam_vec = _verify_finite_f64(seam_direction, "seam_direction", (3,))
+    seam_proj = seam_vec - float(np.dot(seam_vec, axis_hat)) * axis_hat
+    seam_norm = float(np.linalg.norm(seam_proj))
+    if seam_norm <= 0.0:
+        raise ValueError("seam_direction must not be parallel to axis.")
+    seam_hat = seam_proj / seam_norm
+    front_hat = -seam_hat
+    right_hat = np.cross(seam_hat, axis_hat)
+
+    rel = coords_in - origin_vec
+    axial = rel @ axis_hat
+    front = rel @ front_hat
+    right = rel @ right_hat
+    radial = np.hypot(front, right)
+
+    max_radius = float(np.max(radial))
+    axial_min = float(np.min(axial))
+    axial_max = float(np.max(axial))
+    axial_span = axial_max - axial_min
+    if max_radius <= 0.0 or axial_span <= 0.0:
+        raise ValueError("Cylinder coordinates must have positive radial and axial extent.")
+
+    cap_tol = 1e-5 * axial_span
+    elem_axial = axial[connect_in]
+    is_top = np.all(elem_axial >= axial_max - cap_tol, axis=1)
+    is_bot = np.all(elem_axial <= axial_min + cap_tol, axis=1)
+    is_wall = ~(is_top | is_bot)
+
+    # Common physical meters-per-texture-pixel scale matching the unwrapped wall.
+    wall_u_phys = 2.0 * np.pi * max_radius
+    wall_v_phys = axial_span
+    px_per_m = min(
+        uv_span_max * (texture_width - 1.0) / wall_u_phys,
+        uv_span_max * (texture_height - 1.0) / wall_v_phys,
+    )
+    du_per_m = px_per_m / (texture_width - 1.0)
+    dv_per_m = px_per_m / (texture_height - 1.0)
+
+    new_coords_parts: list[np.ndarray] = []
+    new_uvs_parts: list[np.ndarray] = []
+    orig_idx_parts: list[np.ndarray] = []
+    new_connect = np.empty_like(connect_in)
+    node_offset = 0
+
+    for mask, kind in ((is_wall, "wall"), (is_top, "top"), (is_bot, "bot")):
+        elem_idxs = np.flatnonzero(mask)
+        if elem_idxs.size == 0:
+            continue
+        sub_conn = connect_in[elem_idxs]
+        unique_orig, inverse = np.unique(sub_conn, return_inverse=True)
+        new_connect[elem_idxs] = inverse.reshape(sub_conn.shape) + node_offset
+
+        sub_coords = coords_in[unique_orig]
+        sub_rel = sub_coords - origin_vec
+        sub_axial = sub_rel @ axis_hat
+        sub_front = sub_rel @ front_hat
+        sub_right = sub_rel @ right_hat
+
+        sub_uvs = np.empty((unique_orig.shape[0], 2), dtype=np.float64)
+        if kind == "wall":
+            theta = np.arctan2(sub_right, sub_front)
+            sub_uvs[:, 0] = 0.5 + (max_radius * theta) * du_per_m
+            sub_uvs[:, 1] = 0.5 - (sub_axial - 0.5 * (axial_min + axial_max)) * dv_per_m
+        else:
+            # Axis-aligned planar projection onto (right_hat, front_hat) centered at (0.5, 0.5).
+            sub_uvs[:, 0] = 0.5 + sub_right * du_per_m
+            sub_uvs[:, 1] = 0.5 + sub_front * dv_per_m
+
+        new_coords_parts.append(sub_coords)
+        new_uvs_parts.append(sub_uvs)
+        orig_idx_parts.append(unique_orig)
+        node_offset += unique_orig.shape[0]
+
+    return (
+        np.concatenate(new_coords_parts, axis=0),
+        new_connect,
+        np.concatenate(new_uvs_parts, axis=0),
+        np.concatenate(orig_idx_parts, axis=0),
+    )
+
+
 __all__ = [
     "EUVPlanarProjMode",
     "EUVProjPlane",
@@ -574,6 +782,8 @@ __all__ = [
     "UVProjAxes",
     "UVProjBounds2D",
     "UVProjPlane",
+    "project_uvs_cylinder",
     "project_uvs_planar_bbox",
     "project_uvs_planar_centered",
+    "split_mesh_cylinder_uvs",
 ]

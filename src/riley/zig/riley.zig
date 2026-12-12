@@ -8,6 +8,7 @@
 // --------------------------------------------------------------------------------------
 const cameratypes = @import("cameratypes.zig");
 const meshtypes = @import("meshtypes.zig");
+const meshsubtess = @import("meshsubtess.zig");
 const std = @import("std");
 const ndarray = @import("ndarray.zig");
 const buildconfig = @import("buildconfig.zig");
@@ -52,6 +53,8 @@ pub const RasterAdvancedOptions = struct {
     } = .from_config,
     /// Optional benchmark destination in frame-major, camera-minor order.
     bench_capture: ?[]report.FrameBenchCapture = null,
+    /// Optional destination for end-to-end stage timings (including sub-tessellation).
+    end_to_end_capture: ?*report.EndToEndTimes = null,
 };
 
 // --------------------------------------------------------------------------------------
@@ -165,6 +168,7 @@ pub fn rasterAdvanced(
         out_dir_path,
         if (images_arr_opt) |*images_arr| images_arr else null,
         options.bench_capture,
+        options.end_to_end_capture,
         valid_summary,
         time_start_render,
     );
@@ -223,6 +227,7 @@ pub fn rasterAdvancedInto(
         out_dir_path,
         images_arr,
         options.bench_capture,
+        options.end_to_end_capture,
         valid_summary,
         time_start_render,
     );
@@ -326,6 +331,7 @@ fn rasterIntoValidated(
     out_dir_path: ?[]const u8,
     images_arr: ?*ndarray.NDArray(F),
     bench_capt: ?[]report.FrameBenchCapture,
+    end_to_end_capt: ?*report.EndToEndTimes,
     valid_summary: validateinput.ValidSummary,
     time_start_render: std.Io.Clock.Timestamp,
 ) !void {
@@ -357,15 +363,23 @@ fn rasterIntoValidated(
     const num_time = valid_summary.num_time;
     const num_fields = valid_summary.raw_num_fields;
 
+    // Preprocess meshes once for all frames: sub-tessellate any mesh with `subtess_divs`.
+    const time_start_subtess = report.timestamp(user_io, config.report_perf);
+    const effective_meshes = try meshsubtess.preprocessMeshes(static_alloc, meshes);
+    const time_end_subtess = report.timestamp(user_io, config.report_perf);
+
     // Init. static data across all frames - here we reshape uv's once if we have them so
     // we don't need to do this every frames
-    const mesh_static = try createMeshStaticSliceFromInput(static_alloc, meshes, cams);
+    const mesh_static = try createMeshStaticSliceFromInput(static_alloc, effective_meshes, cams);
     const camera_meshes = try initCameraMeshSelections(static_alloc, cams, mesh_static);
 
     // Timing hooks for frame buffer setup, render time and E2E times
     const time_start_frame_buff = report.timestamp(user_io, config.report_perf);
     const time_end_setup = report.timestamp(user_io, config.report_perf);
     var end_to_end_times = report.EndToEndTimes{
+        .subtess_time = @floatFromInt(
+            time_start_subtess.durationTo(time_end_subtess).raw.nanoseconds,
+        ),
         .setup_time = @floatFromInt(
             time_start_render.durationTo(time_end_setup).raw.nanoseconds,
         ),
@@ -420,6 +434,9 @@ fn rasterIntoValidated(
     end_to_end_times.total_time = @floatFromInt(
         time_start_render.durationTo(time_end_render).raw.nanoseconds,
     );
+    if (end_to_end_capt) |capt| {
+        capt.* = end_to_end_times;
+    }
 
     try report.printRenderSummary(
         user_io,

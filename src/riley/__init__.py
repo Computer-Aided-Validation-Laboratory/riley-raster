@@ -150,6 +150,7 @@ from riley.python.meshconv import (
     convert_mesh,
     extract_surface,
     reduce_mesh_order,
+    subdivide_mesh_to_tri3,
     triangulate_mesh,
     verify_mesh,
 )
@@ -191,8 +192,10 @@ from riley.python.uvtools import (
     UVProjAxes,
     UVProjBounds2D,
     UVProjPlane,
+    project_uvs_cylinder,
     project_uvs_planar_bbox,
     project_uvs_planar_centered,
+    split_mesh_cylinder_uvs,
 )
 
 __all__ = [
@@ -304,8 +307,10 @@ __all__ = [
     "pos_frame_meshes",
     "pos_orbit_cam",
     "pos_stereo_pair",
+    "project_uvs_cylinder",
     "project_uvs_planar_bbox",
     "project_uvs_planar_centered",
+    "split_mesh_cylinder_uvs",
     "python",
     "raster",
     "reduce_mesh_order",
@@ -324,6 +329,7 @@ __all__ = [
     "scene_overlap_mesh_group_bounds",
     "scene_translate_mesh_group",
     "sceneops",
+    "subdivide_mesh_to_tri3",
     "textureio",
     "triangulate_mesh",
     "uvtools",

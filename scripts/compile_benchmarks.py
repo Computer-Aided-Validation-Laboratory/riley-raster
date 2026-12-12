@@ -9,14 +9,14 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from bench_common import native_exe, repo_root
 from benchmark_catalog import (
-    BENCHMARKS, PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS, PAPER_SIMD_VARIANTS,
-    SPECKLE_BENCHMARK, binary_name, build_command,
+    BENCHMARKS, CYLINDER_TESS_BENCHMARKS, PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS,
+    PAPER_SIMD_VARIANTS, SPECKLE_BENCHMARK, binary_name, build_command,
 )
 from paper_run_common import PAPER_BENCH_BINARIES, riley_version
 
 
 ROOT = repo_root()
-COMPILE_BENCHMARKS = (*BENCHMARKS, SPECKLE_BENCHMARK)
+COMPILE_BENCHMARKS = (*BENCHMARKS, SPECKLE_BENCHMARK, *CYLINDER_TESS_BENCHMARKS)
 PAPER_BENCH = "paper_bench"
 
 
@@ -118,7 +118,7 @@ def main():
     parser.add_argument("--optimize", choices=("Debug", "ReleaseSafe", "ReleaseFast", "ReleaseSmall"),
                         default="ReleaseFast", help="Zig build mode")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--skip-existing", action="store_true", help="Skip building paper_bench5_simd binaries that already exist")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip building paper_bench6_simd binaries that already exist")
     args = parser.parse_args()
     names = args.benchmarks or (*COMPILE_BENCHMARKS, PAPER_BENCH, PAPER_SIMD_BENCHMARK)
     bin_dir = args.bin_dir.resolve()
@@ -138,7 +138,7 @@ def main():
 
     if PAPER_SIMD_BENCHMARK in names:
         if args.benchmarks and not default_variant:
-            parser.error("Benchmark 5 compiles its own scalar and width {2, 4, 8} matrix in f64")
+            parser.error("Benchmark 6 compiles its own scalar and width {2, 4, 8} matrix in f64")
         compile_paper_simd(bin_dir, args.optimize, args.dry_run, jobs=args.jobs, skip_existing=args.skip_existing)
 
     def compile_one(name):

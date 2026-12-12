@@ -159,7 +159,7 @@ pub fn main(init: std.process.Init) !void {
 
     const paper = bench_args.shader_subset == .paper;
     for (mesh_types) |mt| {
-        if (paper and (mt == .tri3 or mt == .tri3opt)) continue;
+        if (paper and mt == .tri3opt) continue;
         if (bench_args.smoke and mt != .tri3) continue;
         for (shader_types) |st| {
             if (bench_args.smoke and st != .nodal_grey) continue;

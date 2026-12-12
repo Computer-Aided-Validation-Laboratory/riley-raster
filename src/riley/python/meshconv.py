@@ -850,6 +850,331 @@ def triangulate_mesh(mesh: MeshGeometry) -> MeshGeometry:
     return result
 
 
+def _tri6_shape_weights(xi: float, eta: float) -> tuple[float, ...]:
+    l0 = 1.0 - xi - eta
+    l1 = xi
+    l2 = eta
+    return (
+        l0 * (2.0 * l0 - 1.0),
+        l1 * (2.0 * l1 - 1.0),
+        l2 * (2.0 * l2 - 1.0),
+        4.0 * l0 * l1,
+        4.0 * l1 * l2,
+        4.0 * l2 * l0,
+    )
+
+
+def _tri7_shape_weights(xi: float, eta: float) -> tuple[float, ...]:
+    l0 = 1.0 - xi - eta
+    l1 = xi
+    l2 = eta
+    b = 27.0 * l0 * l1 * l2
+    return (
+        l0 * (2.0 * l0 - 1.0) + b / 9.0,
+        l1 * (2.0 * l1 - 1.0) + b / 9.0,
+        l2 * (2.0 * l2 - 1.0) + b / 9.0,
+        4.0 * l0 * l1 - (4.0 / 9.0) * b,
+        4.0 * l1 * l2 - (4.0 / 9.0) * b,
+        4.0 * l2 * l0 - (4.0 / 9.0) * b,
+        b,
+    )
+
+
+def _quad4_shape_weights(xi: float, eta: float) -> tuple[float, ...]:
+    return (
+        0.25 * (1.0 - xi) * (1.0 - eta),
+        0.25 * (1.0 + xi) * (1.0 - eta),
+        0.25 * (1.0 + xi) * (1.0 + eta),
+        0.25 * (1.0 - xi) * (1.0 + eta),
+    )
+
+
+def _quad8_shape_weights(xi: float, eta: float) -> tuple[float, ...]:
+    return (
+        0.25 * (1.0 - xi) * (1.0 - eta) * (-xi - eta - 1.0),
+        0.25 * (1.0 + xi) * (1.0 - eta) * (xi - eta - 1.0),
+        0.25 * (1.0 + xi) * (1.0 + eta) * (xi + eta - 1.0),
+        0.25 * (1.0 - xi) * (1.0 + eta) * (-xi + eta - 1.0),
+        0.5 * (1.0 - xi * xi) * (1.0 - eta),
+        0.5 * (1.0 + xi) * (1.0 - eta * eta),
+        0.5 * (1.0 - xi * xi) * (1.0 + eta),
+        0.5 * (1.0 - xi) * (1.0 - eta * eta),
+    )
+
+
+def _quad9_shape_weights(xi: float, eta: float) -> tuple[float, ...]:
+    lx_m = 0.5 * xi * (xi - 1.0)
+    lx_0 = 1.0 - xi * xi
+    lx_p = 0.5 * xi * (xi + 1.0)
+    ly_m = 0.5 * eta * (eta - 1.0)
+    ly_0 = 1.0 - eta * eta
+    ly_p = 0.5 * eta * (eta + 1.0)
+    return (
+        lx_m * ly_m,
+        lx_p * ly_m,
+        lx_p * ly_p,
+        lx_m * ly_p,
+        lx_0 * ly_m,
+        lx_p * ly_0,
+        lx_0 * ly_p,
+        lx_m * ly_0,
+        lx_0 * ly_0,
+    )
+
+
+_SUBDIV_SHAPE_FN_MAP = {
+    EElemType.TRI6: _tri6_shape_weights,
+    EElemType.TRI7: _tri7_shape_weights,
+    EElemType.QUAD4: _quad4_shape_weights,
+    EElemType.QUAD8: _quad8_shape_weights,
+    EElemType.QUAD9: _quad9_shape_weights,
+}
+
+
+def _build_tri_subdiv_grid(
+    n: int,
+    shape_fn,
+) -> tuple[np.ndarray, np.ndarray, list[tuple[int, int]]]:
+    local_ij: list[tuple[int, int]] = []
+    ij_to_local: dict[tuple[int, int], int] = {}
+    for j in range(n + 1):
+        for i in range(n + 1 - j):
+            ij_to_local[(i, j)] = len(local_ij)
+            local_ij.append((i, j))
+
+    local_weights = np.array(
+        [shape_fn(i / n, j / n) for (i, j) in local_ij],
+        dtype=np.float64,
+    )
+
+    local_tris: list[tuple[int, int, int]] = []
+    for j in range(n):
+        for i in range(n - j):
+            v00 = ij_to_local[(i, j)]
+            v10 = ij_to_local[(i + 1, j)]
+            v01 = ij_to_local[(i, j + 1)]
+            local_tris.append((v00, v10, v01))
+            if i + j < n - 1:
+                v11 = ij_to_local[(i + 1, j + 1)]
+                local_tris.append((v10, v11, v01))
+    local_tris_arr = np.asarray(local_tris, dtype=np.uintp)
+
+    # kind: 0..2 = corner index, 10..12 = edge index (0->1, 1->2, 2->0), -1 = interior
+    local_kind: list[tuple[int, int]] = []
+    for i, j in local_ij:
+        if i == 0 and j == 0:
+            local_kind.append((0, 0))
+        elif i == n and j == 0:
+            local_kind.append((1, 0))
+        elif i == 0 and j == n:
+            local_kind.append((2, 0))
+        elif j == 0:
+            local_kind.append((10, i))
+        elif i + j == n:
+            local_kind.append((11, j))
+        elif i == 0:
+            local_kind.append((12, n - j))
+        else:
+            local_kind.append((-1, 0))
+
+    return local_weights, local_tris_arr, local_kind
+
+
+def _build_quad_subdiv_grid(
+    n: int,
+    shape_fn,
+) -> tuple[np.ndarray, np.ndarray, list[tuple[int, int]]]:
+    local_ij: list[tuple[int, int]] = []
+    ij_to_local: dict[tuple[int, int], int] = {}
+    for j in range(n + 1):
+        for i in range(n + 1):
+            ij_to_local[(i, j)] = len(local_ij)
+            local_ij.append((i, j))
+
+    local_weights = np.array(
+        [shape_fn(-1.0 + 2.0 * i / n, -1.0 + 2.0 * j / n) for (i, j) in local_ij],
+        dtype=np.float64,
+    )
+
+    # Split each sub-quad into 2 CCW TRI3 triangles.
+    local_tris: list[tuple[int, int, int]] = []
+    for j in range(n):
+        for i in range(n):
+            v00 = ij_to_local[(i, j)]
+            v10 = ij_to_local[(i + 1, j)]
+            v11 = ij_to_local[(i + 1, j + 1)]
+            v01 = ij_to_local[(i, j + 1)]
+            local_tris.append((v00, v10, v11))
+            local_tris.append((v00, v11, v01))
+    local_tris_arr = np.asarray(local_tris, dtype=np.uintp)
+
+    # kind: 0..3 = corner index, 10..13 = edge index (0->1, 1->2, 2->3, 3->0), -1 = interior
+    local_kind: list[tuple[int, int]] = []
+    for i, j in local_ij:
+        if i == 0 and j == 0:
+            local_kind.append((0, 0))
+        elif i == n and j == 0:
+            local_kind.append((1, 0))
+        elif i == n and j == n:
+            local_kind.append((2, 0))
+        elif i == 0 and j == n:
+            local_kind.append((3, 0))
+        elif j == 0:
+            local_kind.append((10, i))
+        elif i == n:
+            local_kind.append((11, j))
+        elif j == n:
+            local_kind.append((12, n - i))
+        elif i == 0:
+            local_kind.append((13, n - j))
+        else:
+            local_kind.append((-1, 0))
+
+    return local_weights, local_tris_arr, local_kind
+
+
+def subdivide_mesh_to_tri3(
+    mesh: MeshGeometry,
+    subdiv_order: int,
+    nodal_fields: dict[str, np.ndarray] | None = None,
+) -> tuple[MeshGeometry, dict[str, np.ndarray]]:
+    """Sub-tessellate any non-``TRI3`` 2D surface mesh into linear ``TRI3`` elements.
+
+    Supports ``TRI6``, ``TRI7``, ``QUAD4``, ``QUAD8``, and ``QUAD9`` meshes.
+    Each parent element is uniformly subdivided in parametric space:
+    - Triangular parents (``TRI6``, ``TRI7``) produce ``subdiv_order ** 2``
+      ``TRI3`` triangles per element.
+    - Quadrilateral parents (``QUAD4``, ``QUAD8``, ``QUAD9``) produce
+      ``2 * subdiv_order ** 2`` ``TRI3`` triangles per element.
+
+    New vertex coordinates and any supplied nodal fields (such as displacements
+    or UV coordinates) are evaluated using the parent element's exact isoparametric
+    shape functions. Shared corner and edge vertices across adjacent elements are
+    deduplicated to preserve mesh water-tightness.
+
+    Parameters
+    ----------
+    mesh : MeshGeometry
+        Input non-``TRI3`` 2D surface mesh (``TRI6``, ``TRI7``, ``QUAD4``,
+        ``QUAD8``, or ``QUAD9``).
+    subdiv_order : int
+        Positive integer number of subdivisions per element edge.
+    nodal_fields : dict of str to numpy.ndarray or None, default=None
+        Optional mapping of nodal arrays whose leading dimension equals
+        ``mesh.coords.shape[0]``. Each array is interpolated onto the subdivided
+        vertices using the parent element shape functions.
+
+    Returns
+    -------
+    MeshGeometry
+        Subdivided ``TRI3`` mesh geometry.
+    dict of str to numpy.ndarray
+        Interpolated nodal fields matching the keys of ``nodal_fields``.
+
+    Raises
+    ------
+    MeshError
+        If ``mesh.elem_type`` is unsupported, ``subdiv_order < 1``,
+        or any nodal field does not match the input node count.
+    """
+    verify_mesh(mesh)
+    if mesh.elem_type not in _SUBDIV_SHAPE_FN_MAP:
+        raise MeshError(
+            f"subdivide_mesh_to_tri3 requires one of TRI6, TRI7, QUAD4, QUAD8, QUAD9; "
+            f"got {mesh.elem_type.value}."
+        )
+    if isinstance(subdiv_order, bool) or not isinstance(subdiv_order, int) or subdiv_order < 1:
+        raise MeshError(f"subdiv_order must be a positive integer, got {subdiv_order!r}.")
+
+    num_in_nodes = mesh.coords.shape[0]
+    fields_in: dict[str, np.ndarray] = {}
+    if nodal_fields is not None:
+        for name, arr in nodal_fields.items():
+            a = np.asarray(arr, dtype=np.float64)
+            if a.ndim < 1 or a.shape[0] != num_in_nodes:
+                raise MeshError(
+                    f"Nodal field '{name}' leading dimension {a.shape[0] if a.ndim else 0} "
+                    f"does not match mesh node count {num_in_nodes}."
+                )
+            fields_in[name] = a
+
+    n = subdiv_order
+    shape_fn = _SUBDIV_SHAPE_FN_MAP[mesh.elem_type]
+    is_tri = mesh.elem_type in (EElemType.TRI6, EElemType.TRI7)
+    if is_tri:
+        local_weights, local_tris_arr, local_kind = _build_tri_subdiv_grid(n, shape_fn)
+        edge_pairs = ((0, 1), (1, 2), (2, 0))
+    else:
+        local_weights, local_tris_arr, local_kind = _build_quad_subdiv_grid(n, shape_fn)
+        edge_pairs = ((0, 1), (1, 2), (2, 3), (3, 0))
+
+    connect = np.asarray(mesh.connect, dtype=np.int64)
+    num_elems = connect.shape[0]
+    num_local_pts = local_weights.shape[0]
+    num_local_tris = local_tris_arr.shape[0]
+
+    vertex_map: dict[tuple[int, ...], int] = {}
+    parent_elem_list: list[int] = []
+    local_pt_list: list[int] = []
+    out_connect = np.empty((num_elems * num_local_tris, 3), dtype=np.uintp)
+    elem_vert_ids = np.empty(num_local_pts, dtype=np.uintp)
+
+    for e_idx in range(num_elems):
+        row = connect[e_idx]
+        for loc_idx, (kind, step) in enumerate(local_kind):
+            if kind < 0:
+                vid = len(parent_elem_list)
+                parent_elem_list.append(e_idx)
+                local_pt_list.append(loc_idx)
+            else:
+                if kind < 10:
+                    key: tuple[int, ...] = (0, int(row[kind]))
+                else:
+                    ea, eb = edge_pairs[kind - 10]
+                    a = int(row[ea])
+                    b = int(row[eb])
+                    if a < b:
+                        key = (1, a, b, step)
+                    else:
+                        key = (1, b, a, n - step)
+                vid = vertex_map.get(key, -1)
+                if vid < 0:
+                    vid = len(parent_elem_list)
+                    vertex_map[key] = vid
+                    parent_elem_list.append(e_idx)
+                    local_pt_list.append(loc_idx)
+            elem_vert_ids[loc_idx] = vid
+
+        start = e_idx * num_local_tris
+        out_connect[start : start + num_local_tris] = elem_vert_ids[local_tris_arr]
+
+    parent_elems = np.asarray(parent_elem_list, dtype=np.int64)
+    local_pts = np.asarray(local_pt_list, dtype=np.int64)
+    parent_nodes = connect[parent_elems]  # (N_out, K)
+    weights = local_weights[local_pts]  # (N_out, K)
+
+    coords_in = np.asarray(mesh.coords, dtype=np.float64)
+    out_coords = np.ascontiguousarray(
+        np.einsum("nk,nkd->nd", weights, coords_in[parent_nodes])
+    )
+
+    out_fields: dict[str, np.ndarray] = {}
+    for name, arr in fields_in.items():
+        gathered = arr[parent_nodes]  # (N_out, K, ...)
+        w_shape = (weights.shape[0], weights.shape[1]) + (1,) * (arr.ndim - 1)
+        out_fields[name] = np.ascontiguousarray(
+            np.sum(gathered * weights.reshape(w_shape), axis=1)
+        )
+
+    result = MeshGeometry(
+        EElemType.TRI3,
+        out_coords,
+        np.ascontiguousarray(out_connect, dtype=np.uintp),
+    )
+    verify_mesh(result)
+    return result, out_fields
+
+
 __all__ = [
     "ConnectConvention",
     "EConnectAxis",
@@ -864,6 +1189,7 @@ __all__ = [
     "convert_mesh",
     "extract_surface",
     "reduce_mesh_order",
+    "subdivide_mesh_to_tri3",
     "triangulate_mesh",
     "verify_mesh",
 ]

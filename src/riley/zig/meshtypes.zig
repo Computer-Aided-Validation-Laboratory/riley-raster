@@ -125,6 +125,10 @@ pub const Connect = struct {
 pub const MeshInput = struct {
     mesh_type: geometrykernels.MeshType,
     normal_type: normals.NormalType = .exact,
+    /// Optional uniform edge subdivision count into linear `.tri3` elements
+    /// performed once during static mesh preprocessing (`null` = render native
+    /// element, `n >= 1` = divide each edge into `n` segments; `0` is invalid).
+    subtess_divs: ?u8 = null,
     coords: Coords,
     connect: Connect,
     /// A `Field` with three displacement components in `x`, `y`, `z` order.

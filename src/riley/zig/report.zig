@@ -179,6 +179,7 @@ pub fn recordGlobalSubpxStripeStats(
 }
 
 pub const EndToEndTimes = struct {
+    subtess_time: F = 0,
     setup_time: F = 0,
     setup_other_time: F = 0,
     setup_frame_buff_time: F = 0,
@@ -986,6 +987,10 @@ pub fn printRenderSummary(
         }
     }
     try writer.print("Setup Time              = {d:.3} ms\n", .{setup_ms});
+    if (end_to_end_times.subtess_time > 0) {
+        const subtess_ms = end_to_end_times.subtess_time / 1e6;
+        try writer.print("  Sub-tessellation Time = {d:.3} ms\n", .{subtess_ms});
+    }
     // try writer.print("Setup other             = {d:.3} ms\n", .{
     //     setup_other_ms,
     // });

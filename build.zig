@@ -256,6 +256,11 @@ pub fn build(b: *std.Build) void {
             .source_path = "src/demo03_dicuq.zig",
         },
         .{
+            .step_name = "check-bench-cylinder-tess",
+            .description = "Render the deformed speckled cylinder check images",
+            .source_path = "src/check_bench_cylinder_tess.zig",
+        },
+        .{
             .step_name = "demo04-stereocal",
             .description = "Run the stereo calibration demo",
             .source_path = "src/demo04_stereocal.zig",
@@ -574,6 +579,16 @@ pub fn build(b: *std.Build) void {
             .step_name = "bench-buffer-psf",
             .description = "Benchmark buffer modes against PSFs and scene densities",
             .source_path = "src/bench_buffer_psf.zig",
+        },
+        .{
+            .step_name = "bench-cylinder-tess-acc",
+            .description = "Benchmark cylinder sub-tessellation geometric and field accuracy",
+            .source_path = "src/bench_cylinder_tess_acc.zig",
+        },
+        .{
+            .step_name = "bench-cylinder-tess-rend",
+            .description = "Benchmark cylinder sub-tessellation end-to-end render performance",
+            .source_path = "src/bench_cylinder_tess_rend.zig",
         },
     };
 

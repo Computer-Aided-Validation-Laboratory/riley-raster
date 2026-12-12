@@ -75,6 +75,8 @@ pub const InputValidationError = speckleparams.ValidationError || error{
     MissingNodalField,
     MissingUvs,
     InvalidMeshType,
+    InvalidSubtessDivs,
+    UnsupportedSubtessMeshType,
     InvalidTotalThreads,
     InvalidFrameBatchSize,
     InvalidGeomJobsInFlight,
@@ -378,6 +380,15 @@ fn checkMeshesMetadata(
                         disp_field.array.dims[2])
             {
                 return error.InvalidDisplacementDimensions;
+            }
+        }
+
+        if (mesh.subtess_divs) |divs| {
+            if (divs == 0) {
+                return error.InvalidSubtessDivs;
+            }
+            if (mesh.mesh_type == .tri3 or mesh.mesh_type == .tri3opt) {
+                return error.UnsupportedSubtessMeshType;
             }
         }
 
