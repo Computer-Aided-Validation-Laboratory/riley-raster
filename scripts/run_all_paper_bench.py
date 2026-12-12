@@ -20,7 +20,7 @@ from bench_common import command_path
 from benchmark_runner import run_command
 from paper_bench_common import combined_case_dir_name
 from paper_run_common import ROOT, dicuq_dataset, new_run, paper_bin_dir, require_bench_binaries, require_paper_simd_binaries, write_version
-from study_dicuq import experiment_5_cases
+from study_dicuq import experiment_8_paper_cases
 
 
 SCRIPT_ORDER = (
@@ -39,6 +39,18 @@ def main() -> int:
     parser.add_argument("--out-dir", type=pathlib.Path, help="New directory for this run")
     parser.add_argument("--paper-dir", type=pathlib.Path, help="Optional manuscript asset export")
     parser.add_argument("--dicuq-data", type=pathlib.Path, help="Riley CSV dataset for benchmark 4")
+    parser.add_argument(
+        "--max-threads",
+        type=int,
+        default=None,
+        help="Cap Benchmark 4 thread scaling at this thread count and run only the paper Tx1 curve.",
+    )
+    parser.add_argument(
+        "--dicuq-runs",
+        type=int,
+        default=None,
+        help="Repetitions per Benchmark 4 case (defaults to --runs, or 5 when --max-threads is set).",
+    )
     args = parser.parse_args()
     runs = args.runs if args.runs is not None else (1 if args.smoke else 25)
     if runs < 1:
@@ -78,7 +90,9 @@ def main() -> int:
 
     seen = set()
     image_dir = run / "bench_dicuq" / "images"
-    for case in experiment_5_cases():
+    dicuq_runs = args.dicuq_runs if args.dicuq_runs is not None else (5 if args.max_threads is not None and not args.smoke else runs)
+    dicuq_cases = experiment_8_paper_cases(max_threads=args.max_threads)
+    for case in dicuq_cases:
         options = list(case["args"])
         options[options.index("--sample-mode") + 1] = "lut_lerp"
         if args.smoke:
@@ -89,7 +103,7 @@ def main() -> int:
                 continue
             seen.add(key)
         case_dir = run / "bench_dicuq" / case["experiment"] / case["case_name"]
-        execute_case(run, case_dir, binaries["dicuq", "on"], runs, [
+        execute_case(run, case_dir, binaries["dicuq", "on"], dicuq_runs, [
             *options, "--data-dir", command_path(dicuq_data), *pixels,
             "--image-out-dir", command_path(image_dir),
         ], version)

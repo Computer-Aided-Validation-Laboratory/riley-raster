@@ -284,23 +284,34 @@ def parse_case_stats(case_dir: pathlib.Path) -> CaseStats | None:
 
 
 def collect_case_stats(include_disk_overlap: bool = True) -> list[CaseStats]:
-    required_paths = ["experiment_5_offline_sweet_spot"]
-    if include_disk_overlap:
-        required_paths.append(
-            "experiment_7_offline_sweet_spot_disk_overlap"
-        )
-
-    latest_run = latest_run_dir_with_paths(
-        BENCH_NAME,
-        required_paths,
+    extra_paths = (
+        ["experiment_7_offline_sweet_spot_disk_overlap"]
+        if include_disk_overlap
+        else []
     )
+    latest_run = None
+    primary_exp = None
+    for candidate in ("experiment_8_paper", "experiment_5_offline_sweet_spot"):
+        try:
+            latest_run = latest_run_dir_with_paths(
+                BENCH_NAME,
+                [candidate, *extra_paths],
+            )
+            primary_exp = candidate
+            break
+        except FileNotFoundError:
+            continue
+    if latest_run is None or primary_exp is None:
+        raise FileNotFoundError(
+            "No bench_dicuq run containing experiment_8_paper or experiment_5_offline_sweet_spot"
+        )
 
     stats: list[CaseStats] = []
 
-    exp5_dir = latest_run / "experiment_5_offline_sweet_spot"
-    print(f"Using benchmark run: {exp5_dir}")
+    exp_dir = latest_run / primary_exp
+    print(f"Using benchmark run: {exp_dir}")
     for case_dir in sorted(
-        path for path in exp5_dir.iterdir() if path.is_dir()
+        path for path in exp_dir.iterdir() if path.is_dir()
     ):
         case_stats = parse_case_stats(case_dir)
         if case_stats is not None:

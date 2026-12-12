@@ -57,13 +57,16 @@ RUN_EXPERIMENT_4 = False
 # Experiment 5: offline sweet-spot sweep. Geometry stays single-threaded per
 # job while we sweep render-group partitioning and geometry lookahead over the
 # cases that should plausibly scale well.
-RUN_EXPERIMENT_5 = True
+RUN_EXPERIMENT_5 = False
 # Experiment 6: max-thread partition check. Compare only one large render group
 # against one-thread-per-group at the maximum thread count.
 RUN_EXPERIMENT_6 = False
 # Experiment 7: same sweep as experiment 5, but only `.disk` with overlapping
 # frame saves enabled.
 RUN_EXPERIMENT_7 = False
+# Experiment 8: minimal paper thread-scaling curve (T render groups x 1 worker
+# per group across memory and disk save strategies).
+RUN_EXPERIMENT_8 = True
 
 # Experiment 1: idealized offline design.
 # Single render group, geometry spread, one worker per geometry job, one raster
@@ -117,6 +120,10 @@ EXPERIMENT_7_TOTAL_ACTIVE_THREADS = EXPERIMENT_5_TOTAL_ACTIVE_THREADS
 EXPERIMENT_7_RENDER_GROUP_COUNTS = EXPERIMENT_5_RENDER_GROUP_COUNTS
 EXPERIMENT_7_FRAME_BATCH_SIZE_VALUES = EXPERIMENT_5_FRAME_BATCH_SIZE_VALUES
 EXPERIMENT_7_GEOM_JOBS_IN_FLIGHT_VALUES = EXPERIMENT_5_GEOM_JOBS_IN_FLIGHT_VALUES
+
+# Experiment 8: minimal paper thread-scaling curve (Tx1 partition, memory + disk).
+EXPERIMENT_8_TOTAL_ACTIVE_THREADS = TOTAL_ACTIVE_THREADS
+EXPERIMENT_8_SAVE_STRATEGIES = SAVE_STRATEGIES
 
 
 
@@ -516,6 +523,33 @@ def experiment_7_cases() -> list[dict[str, object]]:
     return unique_cases(cases)
 
 
+def experiment_8_paper_cases(max_threads: int | None = None) -> list[dict[str, object]]:
+    if max_threads is None:
+        thread_list = list(EXPERIMENT_8_TOTAL_ACTIVE_THREADS)
+    else:
+        thread_list = [t for t in EXPERIMENT_8_TOTAL_ACTIVE_THREADS if t <= max_threads]
+        if max_threads > 0 and max_threads not in thread_list:
+            thread_list.append(max_threads)
+    cases: list[dict[str, object]] = []
+    for total_threads in thread_list:
+        for save_strategy in EXPERIMENT_8_SAVE_STRATEGIES:
+            cases.append(
+                make_case(
+                    experiment="experiment_8_paper",
+                    total_threads=total_threads,
+                    render_group_count=total_threads,
+                    render_mode="offline",
+                    frame_batch_size_per_group=1,
+                    max_geom_jobs_in_flight_per_group=1,
+                    max_geom_workers_per_job=1,
+                    geom_scheduling_mode="spread",
+                    max_raster_workers_per_job=1,
+                    save_strategy=save_strategy,
+                )
+            )
+    return unique_cases(cases)
+
+
 def run_case(
     case: dict[str, object],
     run_root: pathlib.Path,
@@ -557,6 +591,7 @@ def experiment_enabled(experiment_id: str) -> bool:
         "5": RUN_EXPERIMENT_5,
         "6": RUN_EXPERIMENT_6,
         "7": RUN_EXPERIMENT_7,
+        "8": RUN_EXPERIMENT_8,
     }[experiment_id]
 
 
@@ -578,7 +613,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--experiment",
-        choices=("all", "1", "2", "3", "4", "5", "6", "7"),
+        choices=("all", "1", "2", "3", "4", "5", "6", "7", "8"),
         default="all",
     )
     parser.add_argument(
@@ -613,6 +648,8 @@ def main() -> int:
         selected_experiments.append(("6", experiment_6_cases))
     if args.experiment in ("all", "7") and experiment_enabled("7"):
         selected_experiments.append(("7", experiment_7_cases))
+    if args.experiment in ("all", "8") and experiment_enabled("8"):
+        selected_experiments.append(("8", experiment_8_paper_cases))
 
     all_cases: list[dict[str, object]] = []
     for _, case_builder in selected_experiments:

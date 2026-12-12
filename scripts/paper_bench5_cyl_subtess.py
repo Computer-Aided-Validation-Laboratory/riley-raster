@@ -42,10 +42,10 @@ DISP_RMSE_TARGET_PX: float = 1.0e-4
 # Curated subset of edge divisions per element type to show accuracy/performance trends cleanly
 # (0 denotes the native higher-order parent element).
 TABLE_DIVS_BY_ELEM: dict[str, tuple[int, ...]] = {
-    "tri6": (0, 2, 8, 32, 64, 80),
-    "quad4": (0, 2, 8, 16, 32, 44),
-    "quad8": (0, 2, 8, 32, 64, 104),
-    "quad9": (0, 2, 8, 32, 64, 112),
+    "tri6": (0, 2, 64, 80),
+    "quad4": (0, 2, 32, 44),
+    "quad8": (0, 2, 64, 104),
+    "quad9": (0, 2, 64, 112),
 }
 
 # Column figure (modelled on paper_verif_3.py SSAA convergence figure):
@@ -53,7 +53,7 @@ TABLE_DIVS_BY_ELEM: dict[str, tuple[int, ...]] = {
 # Middle: signed disp_y difference maps [px] in descending refinement order
 # Bottom: deformed tri3 render at div2
 FIG_ELEM: str = "tri6"
-FIG_DIFF_DIVS_DESC: tuple[int, ...] = (80, 32, 8, 2)
+FIG_DIFF_DIVS_DESC: tuple[int, ...] = (80, 32, 2)
 FIG_DIFF_SUBSAMPLE: int = 4
 FIG_DIFF_FIELD_KEY: str = "disp_y_px"
 FIG_CROP_MARGIN_PX: int = 60
@@ -69,12 +69,11 @@ TABLE_CAPTION: str = (
     "coordinate and displacement errors under a 6-pixel DIC half-subset boundary crop "
     "($r_{\\mathrm{px}}=4\\times 4$) and end-to-end speckle-texture render throughput "
     "(cubic Catmull--Rom direct shader, 2 frames) for native higher-order elements versus "
-    "in-core \\texttt{tri3} sub-tessellation. Bold entries mark the first subdivision level "
-    "achieving $< 10^{-4}$~px RMSE for each metric (displacement RMSE for all elements; "
-    "coordinate RMSE for \\texttt{quad4} only, as curved quadratic elements remain at "
-    "$4.9\\text{--}7.0\\times 10^{-4}$~px even at $7.7\\text{--}17.7\\times 10^{6}$ triangles). "
-    "Ratio denotes end-to-end render time relative to the native parent element "
-    "($>1\\times$ indicates slower than native Newton)."
+    "in-core \\texttt{tri3} sub-tessellation. Bold entries mark the subdivision level "
+    "achieving 3D displacement $\\text{RMSE} < 10^{-4}$~px; curved quadratic elements "
+    "remain at $4.9\\text{--}7.0\\times 10^{-4}$~px coordinate RMSE even at "
+    "$7.7\\text{--}17.7\\times 10^{6}$ triangles. Ratio denotes end-to-end render time "
+    "relative to the native parent element ($>1\\times$ indicates slower than native Newton)."
 )
 TABLE_LABEL: str = "tab:bench5_cyl_subtess"
 
@@ -83,7 +82,7 @@ FIG_CAPTION: str = (
     "($0^\\circ$ pitch, $13.62\\,\\mu\\text{m/px}$). The native \\texttt{tri6} speckle "
     "render is shown at the top, followed by signed axial displacement ($u_y$) difference "
     "maps in pixel-equivalent units [px] under a 6-pixel boundary crop ($r_{\\mathrm{px}}=4\\times 4$) "
-    "in descending edge-subdivision order ($d=80, 32, 8, 2$), and the coarsest "
+    "in descending edge-subdivision order ($d=80, 32, 2$), and the coarsest "
     "\\texttt{tri3} sub-tessellated speckle render ($d=2$) at the bottom."
 )
 FIG_LABEL: str = "fig:bench5_cyl_subtess_conv"
@@ -199,23 +198,17 @@ def build_table_tex(
             if d == 0:
                 d_cell = "native"
                 coord_rmse_cell = "0"
-                coord_max_cell = "0"
                 disp_rmse_cell = "0"
-                disp_max_cell = "0"
                 rat1_cell = "1.00$\\times$"
                 rat4_cell = "1.00$\\times$"
             else:
                 pos_r = acc_map[(elem, d, 4, "deformed", "pos_3d_mag")]
                 disp_r = acc_map[(elem, d, 4, "deformed", "disp_3d_mag")]
                 coord_rmse_v = fmt_sci_tex(float(pos_r["rmse_px"]))
-                coord_max_v = fmt_sci_tex(float(pos_r["max_px"]))
                 disp_rmse_v = fmt_sci_tex(float(disp_r["rmse_px"]))
-                disp_max_v = fmt_sci_tex(float(disp_r["max_px"]))
 
-                coord_rmse_cell = f"$\\mathbf{{{coord_rmse_v}}}$" if is_coord_hit else f"${coord_rmse_v}$"
-                coord_max_cell = f"${coord_max_v}$"
+                coord_rmse_cell = f"${coord_rmse_v}$"
                 disp_rmse_cell = f"$\\mathbf{{{disp_rmse_v}}}$" if is_disp_hit else f"${disp_rmse_v}$"
-                disp_max_cell = f"${disp_max_v}$"
 
                 if is_disp_hit:
                     d_cell = f"\\textbf{{{d}}}"
@@ -229,8 +222,7 @@ def build_table_tex(
             elems_cell = f"\\textbf{{{fmt_int_tex(eff_elems)}}}" if is_disp_hit else fmt_int_tex(eff_elems)
             body_lines.append(
                 f"{elem_cell} & {d_cell} & {elems_cell} & "
-                f"{coord_rmse_cell} & {coord_max_cell} & "
-                f"{disp_rmse_cell} & {disp_max_cell} & "
+                f"{coord_rmse_cell} & {disp_rmse_cell} & "
                 f"{mpx1:.2f} & {rat1_cell} & {mpx4:.2f} & {rat4_cell} \\\\"
             )
 
@@ -241,17 +233,17 @@ def build_table_tex(
     return (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
-        "\\scriptsize\n"
-        "\\setlength{\\tabcolsep}{3.5pt}\n"
+        "\\footnotesize\n"
+        "\\setlength{\\tabcolsep}{4.5pt}\n"
         f"\\caption{{{TABLE_CAPTION}}}\n"
         f"\\label{{{TABLE_LABEL}}}\n"
-        "\\begin{tabular}{@{}lrrrrrrrrrr@{}}\n"
+        "\\begin{tabular}{@{}lrrrrrrrr@{}}\n"
         "\\toprule\n"
-        " & & & \\multicolumn{4}{c}{Deformed error (6-px crop) [px]} & "
+        " & & & \\multicolumn{2}{c}{\\shortstack{Deformed RMSE\\\\(6-px crop) [px]}} & "
         "\\multicolumn{2}{c}{$r_{\\mathrm{px}}=1\\times 1$} & "
         "\\multicolumn{2}{c}{$r_{\\mathrm{px}}=4\\times 4$} \\\\\n"
-        "\\cmidrule(lr){4-7} \\cmidrule(lr){8-9} \\cmidrule(lr){10-11}\n"
-        "Elem. & $d$ & Elements & Coord RMSE & Coord Max & Disp RMSE & Disp Max & "
+        "\\cmidrule(lr){4-5} \\cmidrule(lr){6-7} \\cmidrule(lr){8-9}\n"
+        "Elem. & $d$ & Elements & Coord & Disp & "
         "MPx/s & Ratio & MPx/s & Ratio \\\\\n"
         "\\midrule\n"
         f"{body}\n"
