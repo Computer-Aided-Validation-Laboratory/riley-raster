@@ -9,7 +9,7 @@ import verif_params as p
 # Overview
 # ---------------------------------------------------------------------------
 OVERVIEW_TAB_CASES = (
-    "Summary of Riley verification cases A1--E, their targets, quantified "
+    "Summary of Riley verification cases A--E including their targets, quantified "
     "metrics, tested element types, and camera models."
 )
 OVERVIEW_TAB_DISTORTION = (
@@ -20,18 +20,13 @@ OVERVIEW_TAB_DISTORTION = (
 # Case A1 — Element Newton inverse solver
 # ---------------------------------------------------------------------------
 A1_FIG_SHEAR = (
-    r"Newton inverse solver reprojection error maps for the shear test in Case A1 "
-    r"using the standard $1024\times1024$ sensor. Axes are in element parent "
-    r"coordinates. Each panel has its own error scale."
+    r"Newton inverse solver reprojection error maps for the shear test in Case A1."
 )
 A1_FIG_BULGE = (
-    r"Newton inverse solver reprojection error maps for the bulge tests in Case A1 "
-    r"using the standard $1024\times1024$ sensor. Axes are in element parent "
-    r"coordinates. Each panel has its own error scale."
+    r"Newton inverse solver reprojection error maps for the bulge tests in Case A1."
 )
 A1_TAB_RESULTS = (
-    r"Newton inverse solver reprojection accuracy for the original stable geometries "
-    r"evaluated on the current A1 parent grid using the standard $1024\times1024$ sensor."
+    r"Newton inverse solver reprojection accuracy for stable geometries."
 )
 
 # ---------------------------------------------------------------------------
@@ -39,66 +34,54 @@ A1_TAB_RESULTS = (
 # ---------------------------------------------------------------------------
 A2_FIG_REPROJECTION = (
     r"Case A2 lens-inversion reprojection error on a $1024\times1024$ sensor. "
-    r"Each panel shows a $101\times101$ probe grid with its own linear error "
-    r"scale marked with its maximum error. Raster coordinates run right and down. "
-    r"The zero-coefficient Brown--Conrady control has zero error."
+    r"Each panel shows a $101\times101$ probe grid."
 )
 A2_TAB_RESULTS = (
     r"Case A2 lens-inversion reprojection errors and Newton updates on a "
-    r"$101\times101$ grid for the $1024\times1024$ sensor. A zero count indicates "
-    r"that the initial estimate already satisfies the residual tolerance."
+    r"$101\times101$ grid for the $1024\times1024$ sensor."
 )
 
 # ---------------------------------------------------------------------------
 # Cases B1 and B2 — Silhouette and edge coverage
 # ---------------------------------------------------------------------------
 B_TAB_CONFIGURATIONS = (
-    r"Manufactured geometries for verification cases B1 and B2. "
-    r"$L$ is the distance between adjacent corner nodes of the undeformed element."
+    r"Element geometries for verification cases B1 and B2. "
+    r"$L$ is the distance between adjacent corner nodes of the undeformed "
+    r"equilateral element."
 )
 B1_FIG_OVERVIEW = (
-    "B1 silhouettes at the baseline settings with the Control preset. All panels use the same raster crop. "
+    "Case B1 silhouettes at the baseline settings with the pinhole camera mode. "
     "Dashes mark unavailable combinations."
 )
 B1_FIG_BARREL = (
-    r"B1 silhouettes of sensor-aligned ($0^\circ$), $1000\,\mathrm{px}$ regular elements across the full "
-    r"$1024\times1024$ sensor under the Strong barrel preset."
+    r"Case B1 silhouettes of sensor-aligned ($0^\circ$), $1000\,\mathrm{px}$ regular elements across the full "
+    r"$1024\times1024$ sensor under the strong-barrel camera distortion case."
 )
 
 # ---------------------------------------------------------------------------
 # Cases C1 and C2 — Material-point recovery
 # ---------------------------------------------------------------------------
 C1_TAB_GEOMETRIES = (
-    r"Manufactured element geometries for C1 in Riley's parent coordinates "
+    r"Element geometries for case C1 in Riley's parent coordinates "
     r"\((\xi,\eta)\). The undeformed map is \((x,y,d)=(\xi,\eta,1)\), where \(d=-z\) "
     r"is depth along the camera's viewing direction. The table lists the "
-    r"components changed by deformation \(\delta\). The last column lists "
-    r"the discrete deformation values tested at the baseline width, rotation, "
-    r"aspect ratio and anchor. The rescaled geometries also use paired "
-    r"intermediate values at other settings. Values are shown to "
-    r"two significant figures. See Table~\ref{tab:verification_case_c1_sweep} "
-    r"for the other inputs."
+    r"components changed by deformation \(\delta\)."
 )
 C1_TAB_SWEEP = (
-    "C1 input sweep for each geometry. The deterministic sweep varies one "
-    f"parameter at a time about the baseline. Each family also samples {p.C_LHS} "
-    r"Latin hypercube settings. The rescaled geometries pair positive and negative "
-    r"deformations at each sampled placement. Width is sampled logarithmically, and "
-    r"the anchor coordinates vary independently between the centre and corner."
+    "Case C1 parameter sweep for each geometry. The sweep varies each "
+    f"parameter independently from the baseline. Each family also samples {p.C_LHS} "
+    r"Latin hypercube settings. "
 )
 C1_TAB_RESULTS = (
-    "Undistorted material-point recovery accuracy (C1). The material-coordinate "
-    "difference is expressed in pixel-equivalent units using the nominal element scale "
-    "and aspect ratio. RMSE and maximum errors pool finite samples covered by both Riley "
-    "and the reference, excluding boundary ties. {passed:,} of {total:,} configurations "
-    "passed and {nonfinite:,} material errors were nonfinite."
+    "Undistorted material-point recovery accuracy  for case C1. The material-coordinate "
+    "difference is expressed in pixel units using the nominal element scale "
+    "and aspect ratio."
 )
 C2_TAB_RESULTS = (
-    "Distorted material-point recovery accuracy (C2). RMSE and maximum material-coordinate "
-    "errors pool finite on-sensor probe errors across the Brown--Conrady presets and "
-    "placements for each geometry. Errors are reported in pixel-equivalent units using "
-    "the nominal element scale and aspect ratio. {passed:,} of {on_sensor:,} on-sensor "
-    "probes passed, and {off_sensor:,} off-sensor probes were skipped."
+    "Distorted material-point recovery accuracy for C2. RMSE and maximum "
+    "material-coordinate errors pool across the Brown--Conrady presets and "
+    "parameters for each geometry. Errors are reported in pixel  units using "
+    "the nominal element scale and aspect ratio."
 )
 
 # ---------------------------------------------------------------------------
@@ -123,44 +106,33 @@ D_FIG_RMSE = (
 # ---------------------------------------------------------------------------
 E_FIG_VISIBILITY = (
     r"Case E depth-buffer visibility example (\texttt{tri3}/\texttt{tri6}, "
-    r"$\Delta z / z = 10^{-8}$). Panels show (a) the front Riley mesh rendered "
-    r"alone (intensity $1.0$), (b) the rear Feebs mesh rendered alone (intensity "
-    r"$0.5$), and (c) their analytic combination, which matches the two-mesh "
-    r"\texttt{Riley} render pixel-for-pixel."
+    r"$\Delta z / z = 10^{-8}$). Panels show (a) the front rabbit mesh rendered "
+    r"alone, (b) the rear rabbit mesh rendered alone, and (c) their analytic "
+    r"combination, which matches the \texttt{Riley} render exactly."
 )
 
 # ---------------------------------------------------------------------------
 # Case F — Multi-root / folded-surface intersection recovery
 # ---------------------------------------------------------------------------
 F_TAB_INPUTS = (
-    "Manufactured fold topologies, random LHS population, production sphere "
-    "meshes, and planar control used in Case F under a pinhole camera. "
-    "Each geometry is compared against an independent multi-root oracle."
+    "Element fold topologies, random LHS population, production sphere "
+    "meshes, and planar control used in Case F under a pinhole camera.""
 )
 F_TAB_CLASSIFIER = (
     "Case F Bernstein classifier confusion matrix across higher-order "
     "single-root and multi-root geometries (\\texttt{{tri6}}, \\texttt{{quad8}}, "
-    "\\texttt{{quad9}}). No single-root or multi-root geometry was misclassified "
-    "as back-facing. All {multi_total:,} multi-root geometries (100.0\\%) were "
-    "routed to the multi-root solver, while {overrouted:,} of {single_total:,} "
-    "single-root geometries ({overroute_pct:.2f}\\%) were conservatively routed "
-    "to the multi-root path."
+    "\\texttt{{quad9}})."
 )
 F_TAB_SAMPLE_SUCCESS = (
     "Case F sample success rates (\\%) by fold topology, element type, and solver "
     "mode: single-root (\\texttt{{singleroot}}), fast multi-root (\\texttt{{multiroot\\_fast}}), "
-    "and robust multi-root (\\texttt{{multiroot\\_robust}}). Overall sample success across "
-    "{total_samples:,} samples is {single_pct:.2f}\\% (single-root), {fast_pct:.2f}\\% (fast), "
-    "and {robust_pct:.2f}\\% (robust)."
+    "and robust multi-root (\\texttt{{multiroot\\_robust}})."
 )
 F_TAB_CASE_SUCCESS = (
-    "Case F geometry-level case success rates (\\%) by fold topology, element type, "
-    "and solver mode. A case succeeds when every tested sample on that geometry passes. "
-    "Overall case success across {total_cases:,} cases is {single_pct:.1f}\\% (single-root), "
-    "{fast_pct:.1f}\\% (fast), and {robust_pct:.1f}\\% (robust)."
+    "Case F success rates (\\%) by fold topology, element type, "
+    "and solver mode. A case succeeds when every tested sample on that geometry passes.""
 )
 F_TAB_SPHERE = (
     "Case F sample success rates (\\%) on the production sphere meshes (\\texttt{{sphere200}} "
-    "and \\texttt{{sphere2000}}, {samples_per_mesh:,} tested samples per mesh and element type) "
-    "by solver mode."
+    "and \\texttt{{sphere2000}}."
 )

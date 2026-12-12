@@ -89,7 +89,7 @@ def sweep_table():
 \label{tab:verification_case_c1_sweep}
 \begin{tabular}{@{}lll@{}}
 \hline
-Parameter & Baseline & Deterministic settings \\
+Parameter & Baseline & Sweep values \\
 \hline
 """ + "\n".join(lines) + r"""
 \hline
