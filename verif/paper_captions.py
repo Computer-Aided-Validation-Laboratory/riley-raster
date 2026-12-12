@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------------------
+# Riley: A High Performance Rasteriser for DIC UQ
+#
+# Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+# Licensed under the MIT License (see LICENSE file for details)
+#
+# Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+# --------------------------------------------------------------------------------------
 """Centralised figure and table captions for the Riley paper verification bundle.
 
 Naming convention: <CASE>_<FIG|TAB>_<TAG>
