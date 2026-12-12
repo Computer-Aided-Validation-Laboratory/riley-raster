@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import csv
+import os
 import pathlib
 import statistics
 from collections import Counter
 
 from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 from paper_const import PAPER_DIR
 from paper_const import TABLE_MAD_DECIMAL_PLACES
 from paper_const import TABLE_MEDIAN_DECIMAL_PLACES
@@ -17,6 +19,9 @@ def bench_tag(bench_name: str) -> str:
 
 
 def benchmark_root_dir(bench_name: str) -> pathlib.Path:
+    explicit = os.environ.get("RILEY_PAPER_BENCH_ROOT")
+    if explicit:
+        return pathlib.Path(explicit) / bench_name
     repo = repo_root()
     preferred = repo / "out" / f"bench_stats_{bench_tag(bench_name)}"
     if preferred.exists():
@@ -25,13 +30,17 @@ def benchmark_root_dir(bench_name: str) -> pathlib.Path:
     return legacy
 
 
+def benchmark_run_dirs(bench_name: str) -> list[pathlib.Path]:
+    root = benchmark_root_dir(bench_name)
+    if os.environ.get("RILEY_PAPER_BENCH_ROOT"):
+        return [root]
+    return sorted(path for path in root.iterdir() if path.is_dir())
+
+
 def latest_run_dir(bench_name: str) -> pathlib.Path:
-    root_dir = benchmark_root_dir(bench_name)
-    run_dirs = sorted(
-        path for path in root_dir.iterdir() if path.is_dir()
-    )
+    run_dirs = benchmark_run_dirs(bench_name)
     if not run_dirs:
-        raise FileNotFoundError(f"no benchmark runs found in {root_dir}")
+        raise FileNotFoundError(f"no benchmark runs found in {benchmark_root_dir(bench_name)}")
     return run_dirs[-1]
 
 
@@ -40,10 +49,7 @@ def latest_run_dir_with_paths(
     required_rel_paths: list[str],
 ) -> pathlib.Path:
     root_dir = benchmark_root_dir(bench_name)
-    run_dirs = sorted(
-        path for path in root_dir.iterdir() if path.is_dir()
-    )
-    for run_dir in reversed(run_dirs):
+    for run_dir in reversed(benchmark_run_dirs(bench_name)):
         if all((run_dir / rel_path).exists() for rel_path in required_rel_paths):
             return run_dir
     raise FileNotFoundError(
@@ -93,8 +99,7 @@ def latest_stats_dir_with_candidates(
 ) -> pathlib.Path:
     required_file_names = required_file_names or ["bench_stats_median.csv"]
     root_dir = benchmark_root_dir(bench_name)
-    run_dirs = sorted(path for path in root_dir.iterdir() if path.is_dir())
-    for run_dir in reversed(run_dirs):
+    for run_dir in reversed(benchmark_run_dirs(bench_name)):
         for experiment_dir, test_case_dir in candidates:
             required_rel_paths = [
                 f"{experiment_dir}/{test_case_dir}/{file_name}"
@@ -112,10 +117,9 @@ def compute_dynamic_stats(
     stat_name: str,
 ) -> list[dict[str, str]]:
     run_paths = sorted(stats_path.glob("bench_run*.csv"))
-    # Filter only bench_run{idx}.csv files and discard run0
     run_paths = [
         p for p in run_paths
-        if p.name != "bench_run0.csv" and p.name[9:].count("_") == 0
+        if p.stem.removeprefix("bench_run").isdigit()
     ]
 
     if not run_paths:
@@ -200,11 +204,9 @@ def load_run_case_rows_from_dir(
     stats_path: pathlib.Path,
 ) -> list[dict[str, dict[str, str]]]:
     run_paths = sorted(stats_path.glob("bench_run*.csv"))
-    # Discard run0 and only keep raw run files (not stats/e2e/byframe
-    # summary files)
     run_paths = [
         p for p in run_paths
-        if p.name != "bench_run0.csv" and p.name[9:].count("_") == 0
+        if p.stem.removeprefix("bench_run").isdigit()
     ]
     case_maps: list[dict[str, dict[str, str]]] = []
     for run_path in run_paths:
@@ -360,7 +362,7 @@ def write_tabs_tex(
     file_name: str,
     tabs_tex: str,
 ) -> None:
-    verif_path = repo_root() / "verif" / file_name
+    verif_path = VERIF_ROOT / file_name
     paper_path = PAPER_DIR / file_name
     verif_path.parent.mkdir(parents=True, exist_ok=True)
     PAPER_DIR.mkdir(parents=True, exist_ok=True)

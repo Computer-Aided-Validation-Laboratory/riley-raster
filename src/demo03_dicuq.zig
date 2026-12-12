@@ -45,6 +45,9 @@ fn buildDistort(distort_case: DistortCase) riley.DistortParams {
 }
 
 pub fn main(init: std.process.Init) !void {
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const paper = args.len > 1 and std.mem.eql(u8, args[1], "--paper");
+    const smoke = paper and args.len > 2 and std.mem.eql(u8, args[2], "--smoke");
     const outer_alloc = init.gpa;
 
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
@@ -56,7 +59,11 @@ pub fn main(init: std.process.Init) !void {
     // -------------------------------------------------------------------------
     // 1. Setup paths, config and parameters
     // -------------------------------------------------------------------------
-    const data_dir = "data/FE/platehole3d_2mr_7f/";
+    const bundled_data_dir = "data/FE/platehole3d_2mr_7f";
+    const data_dir = if (paper)
+        init.environ_map.get("RILEY_PAPER_FE_DIR") orelse bundled_data_dir
+    else
+        bundled_data_dir;
     const texture_path = "texture/speckle_mono.bmp";
     const out_dir_root = "./out/demo03_dicuq";
 
@@ -72,13 +79,13 @@ pub fn main(init: std.process.Init) !void {
     // 2. Load simulation data, frames, and texture shader
     // -------------------------------------------------------------------------
     std.debug.print("Loading simulation data from {s}...\n", .{data_dir});
-    const coord_path = data_dir ++ "coords.csv";
-    const conn_path = data_dir ++ "connect.csv";
+    const coord_path = try std.fs.path.join(local_alloc, &.{ data_dir, "coords.csv" });
+    const conn_path = try std.fs.path.join(local_alloc, &.{ data_dir, "connect.csv" });
 
     const field_files = &[_][]const u8{
-        data_dir ++ "field_disp_x.csv",
-        data_dir ++ "field_disp_y.csv",
-        data_dir ++ "field_disp_z.csv",
+        try std.fs.path.join(local_alloc, &.{ data_dir, "field_disp_x.csv" }),
+        try std.fs.path.join(local_alloc, &.{ data_dir, "field_disp_y.csv" }),
+        try std.fs.path.join(local_alloc, &.{ data_dir, "field_disp_z.csv" }),
     };
 
     const sim_data = try datio.loadSimData(
@@ -91,10 +98,10 @@ pub fn main(init: std.process.Init) !void {
     );
     const disp_source = sim_data.disp orelse return error.MissingDisplacement;
 
-    const frame_indices = try ops.selectFirstLastFrameIndices(
-        local_alloc,
-        disp_source.getTimeN(),
-    );
+    const frame_indices = if (paper and !smoke)
+        try ops.selectEvenlySpacedFrameIndices(local_alloc, disp_source.getTimeN(), disp_source.getTimeN())
+    else
+        try ops.selectFirstLastFrameIndices(local_alloc, disp_source.getTimeN());
 
     const selected_disp = try ops.selectFieldFrames(
         local_alloc,
@@ -103,7 +110,7 @@ pub fn main(init: std.process.Init) !void {
     );
 
     std.debug.print("Loading UV map...\n", .{});
-    const uv_path = data_dir ++ "uvs.csv";
+    const uv_path = try std.fs.path.join(local_alloc, &.{ data_dir, "uvs.csv" });
     const uvs = try datio.loadUVMap(local_alloc, io, uv_path);
 
     std.debug.print("Loading speckle texture...\n", .{});
@@ -121,7 +128,7 @@ pub fn main(init: std.process.Init) !void {
         .tex = texture,
         .samp_cfg = .{
             .sample = .cubic_catmull_rom,
-            .mode = .direct,
+            .mode = if (paper) .lut_lerp else .direct,
         },
 
         .scaling = .none,
@@ -139,16 +146,16 @@ pub fn main(init: std.process.Init) !void {
     // -------------------------------------------------------------------------
     // 3. Create stereo cameras
     // -------------------------------------------------------------------------
-    const pixels_num = [2]u32{ 2464, 2056 };
+    const pixels_num: [2]u32 = if (smoke) .{ 616, 514 } else .{ 2464, 2056 };
     const pixels_size = [2]maths.F{ 3.45e-6, 3.45e-6 };
     const focal_length: maths.F = 50.0e-3;
     const fov_scale_factor: maths.F = 0.65;
-    const sub_sample: u32 = 4;
+    const sub_sample: u32 = if (smoke) 1 else if (paper) 2 else 4;
     const stereo_angle_deg: maths.F = 20.0;
 
     std.debug.print("Setting up camera...\n", .{});
     const roi_pos = ops.boundsCenter(&sim_data.coords);
-    const distort_case: DistortCase = .brown_con;
+    const distort_case: DistortCase = if (paper) .none else .brown_con;
     const distort = buildDistort(distort_case);
 
     // Camera 0: face on

@@ -7,6 +7,8 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const elemfacing = @import("elemfacing.zig");
+const bernstein = @import("bernstein.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cameraprojops = @import("cameraprojops.zig");
@@ -14,6 +16,9 @@ const distortbounds = @import("distortbounds.zig");
 const geometrykernels = @import("geometrykernels.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const hulledge = @import("hulledge.zig");
+const patchcertificate = @import("patchcertificate.zig");
+const rasterconfig = @import("rasterconfig.zig");
+const MultirootPatchCertificate = rasterconfig.MultirootPatchCertificate;
 const shapefun = @import("shapefun.zig");
 const tol = buildconfig.config.tol;
 const vecstack = @import("vecstack.zig");
@@ -42,11 +47,19 @@ pub fn buildPointsFromClip(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
 ) Points {
-    const controls = controlNet(N, coords);
-    const K = controls.x.len;
+    return buildPointsFromControls(bernstein.controlCount(N), camera, .{
+        .x = bernstein.controlAxis(F, N, coords.x),
+        .y = bernstein.controlAxis(F, N, coords.y),
+        .z = bernstein.controlAxis(F, N, coords.z),
+    });
+}
 
-    const x_off = 0.5 * @as(F, @floatFromInt(camera.pixels_num[0]));
-    const y_off = 0.5 * @as(F, @floatFromInt(camera.pixels_num[1]));
+pub fn buildPointsFromControls(
+    comptime K: usize,
+    camera: *const cameraprojops.CameraPrepared,
+    controls: rasterfrontend.ElemCoords(K),
+) Points {
+    const offsets = camera.calcRasterOffsets();
 
     var points: [K]vecstack.Vec2F = undefined;
     var all_positive = true;
@@ -59,8 +72,8 @@ pub fn buildPointsFromClip(
         }
         points[nn] = vecstack.initVec2(
             F,
-            controls.x[nn] / z + x_off,
-            controls.y[nn] / z + y_off,
+            controls.x[nn] / z + offsets.x_off,
+            controls.y[nn] / z + offsets.y_off,
         );
     }
 
@@ -84,7 +97,7 @@ pub fn buildPointsFromClip(
             const t = (near_z - zi) / (zj - zi);
             const x = controls.x[ii] + t * (controls.x[jj] - controls.x[ii]);
             const y = controls.y[ii] + t * (controls.y[jj] - controls.y[ii]);
-            bounds.include(x / near_z + x_off, y / near_z + y_off);
+            bounds.include(x / near_z + offsets.x_off, y / near_z + offsets.y_off);
             has_point = true;
         }
     }
@@ -275,87 +288,16 @@ fn rectHull(bounds: distortbounds.DistortBounds) Points {
     };
 }
 
-fn controlNet(
-    comptime N: usize,
-    coords: rasterfrontend.ElemCoords(N),
-) rasterfrontend.ElemCoords(if (N == 8) 9 else N) {
-    const K = if (N == 8) 9 else N;
-
-    var controls: rasterfrontend.ElemCoords(K) = undefined;
-    if (comptime N == 4) {
-        controls = coords;
-        return controls;
-    }
-
-    if (comptime N == 6) {
-        controls = coords;
-        const edges = [3][3]usize{
-            .{ 0, 1, 3 }, .{ 1, 2, 4 }, .{ 2, 0, 5 },
-        };
-
-        inline for (edges) |edge| {
-            const a = edge[0];
-            const b = edge[1];
-            const mid = edge[2];
-
-            controls.x[mid] = 2 * coords.x[mid] -
-                0.5 * (coords.x[a] + coords.x[b]);
-            controls.y[mid] = 2 * coords.y[mid] -
-                0.5 * (coords.y[a] + coords.y[b]);
-            controls.z[mid] = 2 * coords.z[mid] -
-                0.5 * (coords.z[a] + coords.z[b]);
-        }
-
-        return controls;
-    }
-
-    var nodes: rasterfrontend.ElemCoords(9) = undefined;
-    for (0..N) |nn| {
-        nodes.x[nn] = coords.x[nn];
-        nodes.y[nn] = coords.y[nn];
-        nodes.z[nn] = coords.z[nn];
-    }
-
-    if (comptime N == 8) {
-        inline for (.{ "x", "y", "z" }) |field| {
-            const src = &@field(nodes, field);
-            src[8] = 0.5 * (src[4] + src[5] + src[6] + src[7]) -
-                0.25 * (src[0] + src[1] + src[2] + src[3]);
-        }
-    }
-
-    const grid = [3][3]usize{ .{ 0, 4, 1 }, .{ 7, 8, 5 }, .{ 3, 6, 2 } };
-    inline for (.{ "x", "y", "z" }) |field| {
-        const src = @field(nodes, field);
-        const dst = &@field(controls, field);
-
-        const row0 = 2 * src[4] - 0.5 * (src[0] + src[1]);
-        const row1 = 2 * src[8] - 0.5 * (src[7] + src[5]);
-        const row2 = 2 * src[6] - 0.5 * (src[3] + src[2]);
-
-        dst[grid[0][0]] = src[0];
-        dst[grid[0][1]] = row0;
-        dst[grid[0][2]] = src[1];
-        dst[grid[1][0]] = 2 * src[7] - 0.5 * (src[0] + src[3]);
-        dst[grid[1][1]] = 2 * row1 - 0.5 * (row0 + row2);
-        dst[grid[1][2]] = 2 * src[5] - 0.5 * (src[1] + src[2]);
-        dst[grid[2][0]] = src[3];
-        dst[grid[2][1]] = row2;
-        dst[grid[2][2]] = src[2];
-    }
-
-    return controls;
-}
 pub const BezierLeafPreCalc = struct {
+    injective: bool = false,
     poly: HullPolyPreCalc = .{},
     bbox: [4]F = undefined,
-    parameter_seed: [2]F = undefined,
 };
 
 pub const BezierLeafOnTheFly = struct {
+    injective: bool = false,
     poly: HullPolyOnTheFly = .{},
     bbox: [4]F = undefined,
-    parameter_seed: [2]F = undefined,
 };
 
 const BezierPatchRegion = struct {
@@ -413,12 +355,50 @@ fn fixedChildRegion(
     };
 }
 
-fn projectChildPoints(
+pub fn initialSeeds(comptime N: usize) [if (N == 6) 4 else 5][2]F {
+    const centroid: [2]F = if (N == 6) .{ 1.0 / 3.0, 1.0 / 3.0 } else .{ 0, 0 };
+    var seeds: [if (N == 6) 4 else 5][2]F = undefined;
+    seeds[0] = centroid;
+    // The central child of the midpoint triangle split shares the centroid.
+    for (seeds[1..], 0..) |*seed, ii| {
+        seed.* = mapPointToParentRegion(fixedChildRegion(N, ii), centroid);
+    }
+    return seeds;
+}
+
+pub fn selectSeeds(comptime N: usize, solver: rasterconfig.SolverMode) []const [2]F {
+    if (N == 4) return &comptime initialSeeds(N);
+    return switch (solver) {
+        .singleroot => unreachable,
+        .multiroot_fast => &comptime contractedCorners(N, buildconfig.config.multiroot_seed_contraction),
+        .multiroot_robust => seeds: {
+            const inner, const outer = buildconfig.config.multiroot_dual_corner_contractions;
+            const corners = comptime contractedCorners(N, inner) ++ contractedCorners(N, outer);
+            break :seeds &corners;
+        },
+    };
+}
+
+fn contractedCorners(comptime N: usize, comptime contraction: F) [if (N == 6) 3 else 4][2]F {
+    const centroid = initialSeeds(N)[0];
+    var seeds: [if (N == 6) 3 else 4][2]F = undefined;
+    for (&seeds, geometrykernels.parentNodeCoords(N)[0..seeds.len]) |*seed, node| {
+        seed.* = .{
+            centroid[0] + contraction * (node[0] - centroid[0]),
+            centroid[1] + contraction * (node[1] - centroid[1]),
+        };
+    }
+    return seeds;
+}
+
+fn prepareChild(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
-) Points {
+    parent_scale: ?@Vector(3, f64),
+) struct { points: Points, injective: bool } {
+    @setFloatMode(.strict);
     const parents = comptime geometrykernels.parentNodeCoords(N);
 
     var child: rasterfrontend.ElemCoords(N) = undefined;
@@ -441,7 +421,35 @@ fn projectChildPoints(
         }
     }
 
-    return buildPointsFromClip(N, camera, child);
+    if (F == f64) {
+        if (parent_scale) |scale| {
+            const K = comptime bernstein.controlCount(N);
+            const controls = elemfacing.buildControls(N, child.x, child.y, child.z);
+            return .{
+                .points = buildPointsFromControls(K, camera, .{
+                    .x = controls.x,
+                    .y = controls.y,
+                    .z = controls.z,
+                }),
+                .injective = patchcertificate.isInjective(N, controls, scale),
+            };
+        }
+    }
+    return .{ .points = buildPointsFromClip(N, camera, child), .injective = false };
+}
+
+fn certificateParentScale(
+    comptime N: usize,
+    coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
+) ?@Vector(3, f64) {
+    @setFloatMode(.strict);
+    if (F != f64 or certificate != .bernstein_solzhu) return null;
+    var scale: @Vector(3, f64) = @splat(0x1p-100);
+    for (0..N) |ii| {
+        scale = @max(scale, @abs(@as(@Vector(3, f64), .{ coords.x[ii], coords.y[ii], coords.z[ii] })));
+    }
+    return scale;
 }
 
 fn calcChildBBox(
@@ -475,8 +483,10 @@ fn prepareBezierLeafPreCalc(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
+    parent_scale: ?@Vector(3, f64),
 ) BezierLeafPreCalc {
-    const projected = projectChildPoints(N, camera, coords, region);
+    const child = prepareChild(N, camera, coords, region, parent_scale);
+    const projected = child.points;
     var tol_edge: [9]F = undefined;
     calcEdgeTol(
         projected.x[0..projected.count],
@@ -485,12 +495,9 @@ fn prepareBezierLeafPreCalc(
     );
 
     var leaf = BezierLeafPreCalc{
+        .injective = child.injective,
         .poly = .{ .count = projected.count },
         .bbox = calcChildBBox(&projected, tol_edge[0..projected.count]),
-        .parameter_seed = mapPointToParentRegion(
-            region,
-            if (N == 6) .{ 1.0 / 3.0, 1.0 / 3.0 } else .{ 0, 0 },
-        ),
     };
 
     prepare_edges(
@@ -507,14 +514,13 @@ fn prepareBezierLeafOnTheFly(
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
+    parent_scale: ?@Vector(3, f64),
 ) BezierLeafOnTheFly {
-    const projected = projectChildPoints(N, camera, coords, region);
+    const child = prepareChild(N, camera, coords, region, parent_scale);
+    const projected = child.points;
     var leaf = BezierLeafOnTheFly{
+        .injective = child.injective,
         .poly = .{ .count = projected.count },
-        .parameter_seed = mapPointToParentRegion(
-            region,
-            if (N == 6) .{ 1.0 / 3.0, 1.0 / 3.0 } else .{ 0, 0 },
-        ),
     };
 
     @memcpy(leaf.poly.x[0..projected.count], projected.x[0..projected.count]);
@@ -529,13 +535,99 @@ fn prepareBezierLeafOnTheFly(
     return leaf;
 }
 
+pub const RefinedPartition = struct {
+    split: u8 = 0,
+    injective: u16 = 0,
+};
+
+fn refineRegion(coarse: BezierPatchRegion, fine: BezierPatchRegion) BezierPatchRegion {
+    const origin = mapPointToParentRegion(coarse, fine.origin);
+    const u = mapPointToParentRegion(coarse, .{ fine.origin[0] + fine.axis_u[0], fine.origin[1] + fine.axis_u[1] });
+    const v = mapPointToParentRegion(coarse, .{ fine.origin[0] + fine.axis_v[0], fine.origin[1] + fine.axis_v[1] });
+    return .{
+        .origin = origin,
+        .axis_u = .{ u[0] - origin[0], u[1] - origin[1] },
+        .axis_v = .{ v[0] - origin[0], v[1] - origin[1] },
+    };
+}
+
+fn prepareLeaf(
+    comptime N: usize,
+    comptime Leaf: type,
+    comptime prepare_edges: PrepareEdgesFn,
+    camera: *const cameraprojops.CameraPrepared,
+    coords: rasterfrontend.ElemCoords(N),
+    region: BezierPatchRegion,
+    parent_scale: ?@Vector(3, f64),
+) Leaf {
+    if (Leaf == BezierLeafPreCalc) return prepareBezierLeafPreCalc(N, prepare_edges, camera, coords, region, parent_scale);
+    return prepareBezierLeafOnTheFly(N, camera, coords, region, parent_scale);
+}
+
+pub fn prepareRefinedPartition(
+    comptime N: usize,
+    comptime Leaf: type,
+    comptime prepare_edges: PrepareEdgesFn,
+    camera: *const cameraprojops.CameraPrepared,
+    coords: rasterfrontend.ElemCoords(N),
+    refinement: enum { fixed, adaptive },
+    leaves: *[16]Leaf,
+    ancestors: *[4]Leaf,
+) RefinedPartition {
+    const parent_scale = certificateParentScale(N, coords, .bernstein_solzhu);
+    var result: RefinedPartition = .{};
+    for (0..4) |coarse_id| {
+        const coarse = fixedChildRegion(N, coarse_id);
+        const first = coarse_id * 4;
+        const coarse_scale = if (refinement == .adaptive) parent_scale else null;
+        const ancestor = prepareLeaf(N, Leaf, prepare_edges, camera, coords, coarse, coarse_scale);
+        if (refinement == .adaptive and ancestor.injective) {
+            leaves[first] = ancestor;
+            result.injective |= @as(u16, 1) << @as(u4, @intCast(first));
+            continue;
+        }
+        ancestors[coarse_id] = ancestor;
+        result.split |= @as(u8, 1) << @as(u3, @intCast(coarse_id));
+        for (0..4) |fine_id| {
+            const region = refineRegion(coarse, fixedChildRegion(N, fine_id));
+            const leaf = prepareLeaf(N, Leaf, prepare_edges, camera, coords, region, parent_scale);
+            const slot = first + fine_id;
+            leaves[slot] = leaf;
+            if (leaf.injective) result.injective |= @as(u16, 1) << @as(u4, @intCast(slot));
+        }
+    }
+    return result;
+}
+
+pub fn refinedMaskScalar(
+    comptime Leaf: type,
+    leaves: []const Leaf,
+    ancestors: []const Leaf,
+    partition: RefinedPartition,
+    x: F,
+    y: F,
+) u16 {
+    const maskFn = if (Leaf == BezierLeafPreCalc) childMaskPreCalcScalar else childMaskOnTheFlyScalar;
+    var result: u16 = 0;
+    for (0..4) |group| {
+        const split = partition.split & (@as(u8, 1) << @as(u3, @intCast(group))) != 0;
+        if (split and ancestors.len != 0 and maskFn(ancestors[group..][0..1], x, y) == 0) continue;
+        const start = group * 4;
+        const mask = maskFn(leaves[start..][0..if (split) 4 else 1], x, y);
+        result |= @as(u16, mask) << @as(u4, @intCast(start));
+    }
+    return result;
+}
+
 pub fn prepareFourBezierLeavesPreCalc(
     comptime N: usize,
     comptime prepare_edges: PrepareEdgesFn,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
 ) void {
+    const parent_scale = certificateParentScale(N, coords, certificate);
     inline for (0..4) |ii| {
         const region = fixedChildRegion(N, ii);
         output[ii] = prepareBezierLeafPreCalc(
@@ -544,6 +636,7 @@ pub fn prepareFourBezierLeavesPreCalc(
             camera,
             coords,
             region,
+            parent_scale,
         );
     }
 }
@@ -552,8 +645,10 @@ pub fn prepareFourBezierLeavesOnTheFly(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,
 ) void {
+    const parent_scale = certificateParentScale(N, coords, certificate);
     inline for (0..4) |ii| {
         const region = fixedChildRegion(N, ii);
         output[ii] = prepareBezierLeafOnTheFly(
@@ -561,6 +656,7 @@ pub fn prepareFourBezierLeavesOnTheFly(
             camera,
             coords,
             region,
+            parent_scale,
         );
     }
 }
@@ -569,6 +665,7 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
 ) void {
     prepareFourBezierLeavesPreCalc(
@@ -576,6 +673,7 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
         prepareEdgesScalar,
         camera,
         coords,
+        certificate,
         output,
     );
 }
@@ -584,12 +682,14 @@ pub fn prepareFourBezierLeavesOnTheFlyScalar(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,
 ) void {
     prepareFourBezierLeavesOnTheFly(
         N,
         camera,
         coords,
+        certificate,
         output,
     );
 }
@@ -611,7 +711,11 @@ test "quad control net matches the tensor transform" {
             coords.y[ii] = 0.25 * v * v + v;
             coords.z[ii] = 1 + 0.125 * v;
         }
-        const actual = controlNet(N, coords);
+        const actual = rasterfrontend.ElemCoords(9){
+            .x = bernstein.controlAxis(F, N, coords.x),
+            .y = bernstein.controlAxis(F, N, coords.y),
+            .z = bernstein.controlAxis(F, N, coords.z),
+        };
         var nodes: rasterfrontend.ElemCoords(9) = undefined;
         for (0..N) |ii| {
             nodes.x[ii] = coords.x[ii];

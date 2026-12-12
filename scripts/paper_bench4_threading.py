@@ -4,17 +4,17 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-import analysis_bench4_threading as analysis
+from legacy import bench4_analysis_threading as analysis
 
 from paper_bench_common import PAPER_DIR, write_tabs_tex
-from bench_common import repo_root
+from paper_run_common import VERIF_ROOT, require_bench_binaries
 
 
-OUT_DIR = repo_root() / "verif"
+OUT_DIR = VERIF_ROOT
 
 RASTER_FIG_STEM = "fig_bench4_best_raster_throughput"
 E2E_FIG_STEM = "fig_bench4_best_e2e_throughput"
-FIGS_TEX_NAME = "figs_bench4.tex"
+FIGS_TEX_NAME = "bench4_figs.tex"
 AMDAHL_SOURCE_NAME = "bench4_amdahl.csv"
 AMDAHL_TABLE_NAME = "bench4_amdahl_table.csv"
 
@@ -92,6 +92,7 @@ def copy_required_assets() -> None:
 
 
 def main() -> int:
+    require_bench_binaries((4,))
     analysis.main(include_disk_overlap=False)
     copy_required_assets()
     write_tabs_tex(FIGS_TEX_NAME, build_figs_tex())

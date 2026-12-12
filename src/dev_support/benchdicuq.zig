@@ -187,41 +187,17 @@ pub fn prepareBenchmark(
     samp_cfg: textypes.TexSampConfig,
 ) !PreparedDicuqBenchmark {
     const data_dir = defaults.data_dir;
-    const coord_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}coords.csv",
-        .{data_dir},
-    );
-    const conn_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}connect.csv",
-        .{data_dir},
-    );
-    const field_disp_x_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}field_disp_x.csv",
-        .{data_dir},
-    );
-    const field_disp_y_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}field_disp_y.csv",
-        .{data_dir},
-    );
-    const field_disp_z_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}field_disp_z.csv",
-        .{data_dir},
-    );
+    const coord_path = try std.fs.path.join(allocator, &.{ data_dir, "coords.csv" });
+    const conn_path = try std.fs.path.join(allocator, &.{ data_dir, "connect.csv" });
+    const field_disp_x_path = try std.fs.path.join(allocator, &.{ data_dir, "field_disp_x.csv" });
+    const field_disp_y_path = try std.fs.path.join(allocator, &.{ data_dir, "field_disp_y.csv" });
+    const field_disp_z_path = try std.fs.path.join(allocator, &.{ data_dir, "field_disp_z.csv" });
     const field_files = &[_][]const u8{
         field_disp_x_path,
         field_disp_y_path,
         field_disp_z_path,
     };
-    const uv_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}uvs.csv",
-        .{data_dir},
-    );
+    const uv_path = try std.fs.path.join(allocator, &.{ data_dir, "uvs.csv" });
 
     const sim_data = try meshio.loadSimData(
         allocator,

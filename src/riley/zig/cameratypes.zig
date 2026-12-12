@@ -34,6 +34,8 @@ pub const CameraInput = struct {
     focal_length: F,
     /// Samples per pixel axis; render input validation rejects zero.
     sub_sample: u32,
+    /// Principal point in raster pixels (+x right, +y down). Null uses the sensor centre.
+    principal_point_px: ?[2]F = null,
     background_value: F = 0.0,
     distort: cameramodels.DistortParams = .none,
     psf: cameramodels.PointSpreadFunc = .{ .pixel_box = .{} },
@@ -45,6 +47,13 @@ pub const CameraInput = struct {
     output_files: []const imageio.ImageSaveOpts = &.{
         .{ .format = .bmp, .file_bits = 8, .scaling = .none },
     },
+
+    pub fn calcPrincipalPoint(self: CameraInput) [2]F {
+        return self.principal_point_px orelse .{
+            0.5 * @as(F, @floatFromInt(self.pixels_num[0])),
+            0.5 * @as(F, @floatFromInt(self.pixels_num[1])),
+        };
+    }
 };
 
 /// Two independently configured cameras in stereo-pair order.
@@ -97,6 +106,7 @@ pub fn CameraPreparedType(comptime CameraBackend: type) type {
         roi_cent_world: vecstack.Vec3F,
         focal_length: F,
         sub_sample: u32,
+        principal_point_px: [2]F,
         background_value: F,
         sensor_size: [2]F,
         image_dims: [2]F,
@@ -122,6 +132,10 @@ pub fn CameraPreparedType(comptime CameraBackend: type) type {
             allocator: std.mem.Allocator,
             input: CameraInput,
         ) !Self {
+            const principal_point_px = input.calcPrincipalPoint();
+            if (!std.math.isFinite(principal_point_px[0]) or
+                !std.math.isFinite(principal_point_px[1])) return error.InvalidCameraPrincipalPoint;
+
             const distort = try cameramodels.DistortModel.init(input.distort);
             const subpixel_center_map = input.subpixel_center_map;
             const actual_sub_sample = if (input.sub_sample == 0)
@@ -179,6 +193,7 @@ pub fn CameraPreparedType(comptime CameraBackend: type) type {
                 .roi_cent_world = input.roi_cent_world,
                 .focal_length = input.focal_length,
                 .sub_sample = actual_sub_sample,
+                .principal_point_px = principal_point_px,
                 .background_value = input.background_value,
                 .sensor_size = sensor_size,
                 .image_dims = image_dims,
@@ -308,8 +323,8 @@ pub fn CameraPreparedType(comptime CameraBackend: type) type {
 
         pub fn calcRasterOffsets(self: *const Self) struct { x_off: F, y_off: F } {
             return .{
-                .x_off = 0.5 * @as(F, @floatFromInt(self.pixels_num[0])),
-                .y_off = 0.5 * @as(F, @floatFromInt(self.pixels_num[1])),
+                .x_off = self.principal_point_px[0],
+                .y_off = self.principal_point_px[1],
             };
         }
     };

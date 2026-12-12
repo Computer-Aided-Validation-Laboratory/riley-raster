@@ -40,7 +40,8 @@ const OVERLAP_X: F = 0.85;
 const OVERLAP_Y: F = 0.8;
 pub const BEHIND_FACT: F = 1.05;
 
-const pixel_num = [_]u32{ 1200, 600 };
+const paper_smoke = @import("root").build_options.paper_smoke;
+const pixel_num: [2]u32 = if (paper_smoke) .{ 240, 120 } else .{ 1200, 600 };
 const fov_scale: F = 1.01;
 const out_root = "verif/verif_4";
 
@@ -216,12 +217,12 @@ fn buildCaseSpec(
         .back_mesh_type = back_mesh_type,
         .front_data_dir = try std.fmt.allocPrint(
             std.heap.page_allocator,
-            "data/bench/{s}_sphere200",
+            "data/min/{s}_sphere200",
             .{front_data_name},
         ),
         .back_data_dir = try std.fmt.allocPrint(
             std.heap.page_allocator,
-            "data/bench/{s}_sphere200",
+            "data/min/{s}_sphere200",
             .{back_data_name},
         ),
         .front_connect_name = "connect.csv",

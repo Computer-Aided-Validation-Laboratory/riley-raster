@@ -171,10 +171,41 @@ pub fn childMaskOnTheFlySIMD(
     return masks;
 }
 
+pub fn refinedMaskSIMD(
+    comptime Leaf: type,
+    leaves: []const Leaf,
+    ancestors: []const Leaf,
+    partition: hullmultiroot_common.RefinedPartition,
+    x: VecSF,
+    y: VecSF,
+    valid: VecSB,
+) [S]u16 {
+    const maskFn = if (Leaf == hullmultiroot_common.BezierLeafPreCalc)
+        childMaskPreCalcSIMD
+    else
+        childMaskOnTheFlySIMD;
+    var result: @Vector(S, u16) = @splat(0);
+    for (0..4) |group| {
+        const split = partition.split & (@as(u8, 1) << @as(u3, @intCast(group))) != 0;
+        var candidate = valid;
+        if (split and ancestors.len != 0) {
+            const coarse: @Vector(S, u8) = maskFn(ancestors[group..][0..1], x, y, valid);
+            candidate = coarse != @as(@Vector(S, u8), @splat(0));
+            if (!@reduce(.Or, candidate)) continue;
+        }
+        const start = group * 4;
+        const local: @Vector(S, u8) = maskFn(leaves[start..][0..if (split) 4 else 1], x, y, candidate);
+        const bits: @Vector(S, u16) = local;
+        result |= bits << @as(@Vector(S, u4), @splat(@intCast(start)));
+    }
+    return result;
+}
+
 pub fn prepareFourBezierLeavesPreCalcSIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: @import("rasterconfig.zig").MultirootPatchCertificate,
     output: *[4]hullmultiroot_common.BezierLeafPreCalc,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesPreCalc(
@@ -182,6 +213,7 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
         prepareEdgesSIMD,
         camera,
         coords,
+        certificate,
         output,
     );
 }
@@ -190,12 +222,14 @@ pub fn prepareFourBezierLeavesOnTheFlySIMD(
     comptime N: usize,
     camera: *const cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
+    certificate: @import("rasterconfig.zig").MultirootPatchCertificate,
     output: *[4]hullmultiroot_common.BezierLeafOnTheFly,
 ) void {
     hullmultiroot_common.prepareFourBezierLeavesOnTheFly(
         N,
         camera,
         coords,
+        certificate,
         output,
     );
 }
@@ -291,14 +325,12 @@ test "multi-root SIMD child masks match scalar with inactive lanes" {
         leaves_pre[ii] = .{
             .poly = .{ .count = 4 },
             .bbox = .{ inset, 100 - inset, inset, 100 - inset },
-            .parameter_seed = .{ 0, 0 },
         };
         prepareEdgesSIMD(&x, &y, leaves_pre[ii].poly.edges[0..4]);
 
         leaves_fly[ii] = .{
             .poly = .{ .count = 4 },
             .bbox = .{ inset, 100 - inset, inset, 100 - inset },
-            .parameter_seed = .{ 0, 0 },
         };
         @memcpy(leaves_fly[ii].poly.x[0..4], &x);
         @memcpy(leaves_fly[ii].poly.y[0..4], &y);

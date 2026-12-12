@@ -14,6 +14,20 @@ BENCHMARKS = (
 )
 # This benchmark has its own fresh-process A/B runner, not the CSV harness.
 SPECKLE_BENCHMARK = "speckle_evaluators"
+PAPER_SIMD_BENCHMARK = "paper_bench5_simd"
+PAPER_SIMD_VARIANTS = {
+    "scalar": ("off", None),
+    "w2": ("on", 2),
+    "w4": ("on", 4),
+    "w8": ("on", 8),
+}
+PAPER_SIMD_CPU_TARGETS = {
+    "baseline": "baseline",
+    "v2": "x86_64_v2",
+    "v3": "x86_64_v3",
+    "v4": "x86_64_v4",
+    "native": "native",
+}
 STUDIES = {
     "dicuq": "study_dicuq.py",
     "dist_psf": "study_dist_psf.py",
@@ -27,7 +41,18 @@ EXPERIMENTS = {
     if name not in ("multiroot", "buffer_psf", "dist_psf")
 }
 EXPERIMENTS["multiroot"] = {
-    "solver": (("--mode", "fast"), ("--mode", "robust")),
+    "scene_sizes": tuple(
+        ("--elements-per-type", str(elements // 4), "--scene", scene)
+        for elements in (96, 960, 9600, 96000)
+        for scene in ("one_root", "multi_root")
+    ),
+    "solver": tuple(("--mode", mode) for mode in ("singleroot", "multiroot_fast", "multiroot_robust")),
+    "spheres": tuple(
+        ("--scene", scene, "--element-type", element, "--mode", mode, "--multi-root-edge-mode", "pre_calc")
+        for scene in ("sphere200", "sphere2000")
+        for element in ("tri6", "quad8", "quad9")
+        for mode in ("singleroot", "multiroot_fast", "multiroot_robust")
+    ),
     "shaders": tuple(("--shader", shader) for shader in ("checker", "nodal", "texture", "pipe")),
 }
 EXPERIMENTS["buffer_psf"] = {

@@ -37,6 +37,9 @@ pub const BuildConfig = struct {
     max_nodal_fields: comptime_int = 8,
     max_image_channels: comptime_int = 8,
     raster_newton_iter_max: comptime_int = 10,
+    multiroot_newton_iter_max: comptime_int = 24,
+    multiroot_seed_contraction: F = 0.95,
+    multiroot_dual_corner_contractions: [2]F = .{ 0.75, 0.99 },
     distort_newton_iter_max: comptime_int = 15,
     interp_lut_size: comptime_int = 1024,
     save_frame_buff_count: comptime_int = 3,
@@ -165,7 +168,6 @@ pub const HullTol = struct {
 pub const CullingTol = struct {
     behind_camera_z: Scal = 1e-3,
     projected_jacobian_abs: Scal = 1e-3,
-    projected_jacobian_rel: Scal = 1e-6,
     tri3_signed_area: Scal = 1e-6,
     projective_z_min: Scal = 1e-12,
 };
@@ -179,14 +181,14 @@ pub const NewtonTol = struct {
     norm_resid: Scal = 3e-11,
     stagnation_norm_resid: Scal = 1e-10,
     rel_det: Scal = 1e-12,
-    para_dom: Scal = 1e-7,
+    para_dom: Scal = 1e-9,
     para_step_abs: Scal = 1e-12,
     para_step_rel: Scal = 1e-12,
     max_para_step: Scal = 0.5,
 };
 
 pub const DistortTol = struct {
-    resid: Scal = 1e-10,
+    resid: Scal = 1e-12,
     delta: Scal = 1e-10,
     det: Scal = 1e-12,
     tilt_identity: Scal = 1e-12,
@@ -252,7 +254,6 @@ pub const tol_f32 = Tol{
     .culling = .{
         .behind_camera_z = 1e-3,
         .projected_jacobian_abs = 1e-3,
-        .projected_jacobian_rel = 1e-4,
         .tri3_signed_area = 1e-5,
         .projective_z_min = 1e-9,
     },

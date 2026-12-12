@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import csv
+import os
 import pathlib
+
+from paper_run_common import require_bench_binaries
 from paper_bench_common import combined_case_dir_name
 from paper_bench_common import fmt_triplet
 from paper_bench_common import fmt_triplet_any
@@ -23,6 +26,7 @@ BENCH_NAME = "bench_geom"
 SIMD_LABEL = "simd"
 HULL_MODE = "on_no_fallback"
 SAVE_STRATEGY = "memory"
+GEOM_SUFFIX = os.environ.get("RILEY_PAPER_GEOM_SUFFIX", "geom")
 GEOM_SHADER_LABEL = "nodal interp."
 GEOM_SHADER_CASE_SUFFIX = "nodal_grey"
 GEOM_CASES = [
@@ -32,7 +36,7 @@ GEOM_CASES = [
     ("quad8", "quad8", "quad8"),
     ("quad9", "quad9", "quad9"),
 ]
-OUT_TABS_NAME = "tabs_bench2.tex"
+OUT_TABS_NAME = "bench2_tabs.tex"
 
 TABLE_CAPTION = (
     "Geometry preprocessing performance results for all element types in "
@@ -87,7 +91,7 @@ def count_elements(mesh_dir_name: str) -> int:
         repo_root() /
         "data" /
         "bench" /
-        f"{mesh_dir_name}_geom" /
+        f"{mesh_dir_name}_{GEOM_SUFFIX}" /
         "connect.csv"
     )
     with connect_path.open(newline="") as csv_file:
@@ -103,7 +107,7 @@ def count_nodes(mesh_dir_name: str) -> int:
         repo_root() /
         "data" /
         "bench" /
-        f"{mesh_dir_name}_geom"
+        f"{mesh_dir_name}_{GEOM_SUFFIX}"
     )
     coords_path = mesh_dir / "coords.csv"
     connect_path = mesh_dir / "connect.csv"
@@ -236,6 +240,7 @@ def build_table_tex() -> str:
         "\\end{table}\n"
     )
 def main() -> int:
+    require_bench_binaries((2,))
     bench_stats_dir = stats_path()
     print(f"Using benchmark stats from {bench_stats_dir}...")
     print(f"Using shader selection: {GEOM_SHADER_LABEL}")

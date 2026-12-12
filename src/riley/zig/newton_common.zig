@@ -66,6 +66,7 @@ pub const NewtonStatus = enum(u8) {
     fail_near_singular,
     fail_invalid_state,
     fail_invalid_step,
+    fail_no_progress,
 };
 
 pub const NewtonResFastScal = struct {
@@ -92,6 +93,7 @@ pub const NewtonResFastSIMD = struct {
     v_conv: VecSB,
     v_pre_dom_conv: VecSB,
     v_hit_iter_lim: VecSB,
+    v_stopped_for_progress: VecSB,
     v_iters: VecSU8,
     v_resid_x: VecSF,
     v_resid_y: VecSF,
@@ -166,6 +168,7 @@ pub inline fn statusLabel(status: NewtonStatus) []const u8 {
         .fail_near_singular => "fail_near_singular",
         .fail_invalid_state => "fail_invalid_state",
         .fail_invalid_step => "fail_invalid_step",
+        .fail_no_progress => "fail_no_progress",
     };
 }
 

@@ -153,11 +153,14 @@ fn rasterSceneGlobBuffImpl(
     defer for (worker_states[0..initialized_num]) |*worker_state| {
         worker_state.deinit();
     };
+    const use_multiroot = ctx_rast.config.advanced.solver.mode != .singleroot;
     for (worker_states) |*worker_state| {
         worker_state.* = try WorkerState.init(
             arena_alloc,
             image_out_arr.dims[0],
             rasterengine_common.tileScratchSubpxSize(ctx_rast),
+            use_multiroot,
+            use_multiroot and ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
         );
         initialized_num += 1;
     }
@@ -232,6 +235,8 @@ pub const GlobalBackendScalar = struct {
         arena_alloc: std.mem.Allocator,
         fields_num: u8,
         subpx_tile_size: usize,
+        _: bool,
+        _: bool,
     ) !GlobalSubpxBuffsScalar {
         const total = subpx_tile_size * subpx_tile_size;
         const image_mem = try arena_alloc.alloc(F, 0);
@@ -311,7 +316,8 @@ pub const GlobalSubpxBuffsSIMD = struct {
     filter_tmp: matslice.MatSlice(F),
     simd_chunks: []rasterengine_simd.SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
-    multi_root_child_masks: []u8,
+    multi_root_remaining: []u8,
+    multi_root_inv_z: []F,
     mask: []align(64) bool,
     xi: []align(64) F,
     eta: []align(64) F,
@@ -345,6 +351,8 @@ pub const GlobalBackendSIMD = struct {
         arena_alloc: std.mem.Allocator,
         fields_num: u8,
         subpx_tile_size: usize,
+        use_multiroot: bool,
+        child_scratch: bool,
     ) !GlobalSubpxBuffsSIMD {
         const subpx_tile_total = subpx_tile_size * subpx_tile_size;
         const subpx_tile_total_padded = std.mem.alignForward(
@@ -401,13 +409,11 @@ pub const GlobalBackendSIMD = struct {
             .image = empty_image,
             .filter_tmp = empty_image,
             .simd_chunks = subpx_simd_chunks,
+            .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
+            .multi_root_inv_z = try arena_alloc.alloc(F, if (use_multiroot) subpx_tile_total_padded else 0),
             .multi_root_candidate_indices = try arena_alloc.alloc(
                 u32,
-                subpx_tile_total_padded,
-            ),
-            .multi_root_child_masks = try arena_alloc.alloc(
-                u8,
-                subpx_tile_total_padded,
+                if (use_multiroot) subpx_tile_total_padded else 0,
             ),
             .mask = subpx_mask_scratch,
             .xi = subpx_xi_scratch,
@@ -495,6 +501,8 @@ fn ThreadState(
             outer_alloc: std.mem.Allocator,
             fields_num: usize,
             subpx_tile_size: usize,
+            use_multiroot: bool,
+            child_scratch: bool,
         ) !Self {
             var arena = std.heap.ArenaAllocator.init(outer_alloc);
             errdefer arena.deinit();
@@ -506,6 +514,8 @@ fn ThreadState(
                     arena_alloc,
                     @intCast(fields_num),
                     subpx_tile_size,
+                    use_multiroot,
+                    child_scratch,
                 ),
                 .log = initThreadReportLog(report_mode),
             };

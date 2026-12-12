@@ -99,6 +99,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         };
         var camera = scene.camera_input;
         camera.render_format = .mono;
+        camera.output_files = tcfg.GOLD_OUTPUT_FILES;
         var config = tcfg.getRasterConfig(.testing);
         config.save_strategy = if (generate_gold) .both else .memory;
         const gold_dir = try std.fmt.allocPrint(
