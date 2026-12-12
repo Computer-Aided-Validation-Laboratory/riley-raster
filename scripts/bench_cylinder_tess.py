@@ -6,8 +6,10 @@ import argparse
 import csv
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 import matplotlib
@@ -15,6 +17,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 from bench_common import native_exe, repo_root
 from benchmark_catalog import binary_name
@@ -25,11 +28,23 @@ ROOT = repo_root()
 # Benchmark configuration CONSTANTS
 # --------------------------------------------------------------------------------------
 ELEMENT_TYPES: tuple[str, ...] = ("tri6", "quad4", "quad8", "quad9")
-SUBSAMPLE_LEVELS: tuple[int, ...] = (1, 2, 4)
-# Edge subdivision counts passed directly to Riley's Zig MeshInput.subtess_divs:
-# - tri6:  d -> d^2 tri3/elem   (2->4, 4->16, 8->64, 16->256, 32->1024)
-# - quad*: d -> 2*d^2 tri3/elem (2->8, 4->32, 8->128, 16->512, 32->2048)
-SUBTESS_DIVS: tuple[int, ...] = (2, 4, 8, 16, 32)
+SUBSAMPLE_LEVELS: tuple[int, ...] = (1, 4)
+# Edge subdivision counts per element type chosen to cross 1e-4 px displacement RMSE
+# while staying safely within 30 GB workstation RAM (~1-7 GB peak, run sequentially):
+SUBTESS_DIVS_BY_ELEM: dict[str, tuple[int, ...]] = {
+    "tri6": (2, 4, 8, 16, 32, 64, 80),
+    "quad4": (2, 4, 8, 16, 32, 44),
+    "quad8": (2, 4, 8, 16, 32, 64, 104),
+    "quad9": (2, 4, 8, 16, 32, 64, 112),
+}
+SUBSET_CROP_PX: int = 6
+SAVE_RENDER_SUBSAMPLE: int = 1
+
+# Camera view presets: name -> (cam_pitch_deg, fov_scale, out_dir_name)
+VIEW_PRESETS: dict[str, tuple[float, float, str]] = {
+    "tilted": (-18.0, 1.05, "bench5_cylinder_tess"),
+    "faceon": (0.0, 1.12, "bench5_cylinder_tess_faceon"),
+}
 
 THREADS: int = 1
 REND_WARMUP: int = 1
@@ -45,7 +60,6 @@ ELEM_DATA_DIRS: dict[str, pathlib.Path] = {
     "quad9": CYL_FE_DIR / "cylinder_quad9_out",
 }
 
-# Canonical camera reference directory (ensures identical camera extrinsics across all cases).
 CANONICAL_REF_DIR: pathlib.Path = ELEM_DATA_DIRS["tri6"]
 TEXTURE_PATH: pathlib.Path = ROOT / "texture" / "speckle_mono.bmp"
 OUT_ROOT: pathlib.Path = ROOT / "out" / "bench5_cylinder_tess"
@@ -60,6 +74,16 @@ FIELD_NAMES: tuple[str, ...] = (
     "disp_z",
 )
 FRAME_LABELS: tuple[str, ...] = ("undeformed", "deformed")
+
+
+def erode_mask_square(mask: np.ndarray, radius_px: int) -> np.ndarray:
+    """Erode a 2D boolean mask by a (2*radius_px + 1) square half-subset margin."""
+    if radius_px <= 0:
+        return mask.copy()
+    w = 2 * radius_px + 1
+    padded = np.pad(mask, radius_px, mode="constant", constant_values=False)
+    horiz = np.all(sliding_window_view(padded, w, axis=1), axis=-1)
+    return np.all(sliding_window_view(horiz, w, axis=0), axis=-1)
 
 
 def tris_per_parent(parent_elem: str, divs: int | None) -> int:
@@ -85,6 +109,8 @@ def ensure_binaries(compile_flag: bool) -> tuple[pathlib.Path, pathlib.Path]:
             str(ROOT / "scripts" / "compile_benchmarks.py"),
             "cylinder_tess_acc",
             "cylinder_tess_rend",
+            "--jobs",
+            "1",
             "--precision",
             PRECISION,
             "--simd",
@@ -108,7 +134,7 @@ def load_raw_fields(run_dir: pathlib.Path, frame_idx: int, meta: dict[str, Any])
 
 def plot_six_field_diff(
     diff_px: np.ndarray,
-    both_full: np.ndarray,
+    mask: np.ndarray,
     out_path: pathlib.Path,
     title: str,
     stats_per_field: list[tuple[float, float]],
@@ -118,10 +144,10 @@ def plot_six_field_diff(
     cmap.set_bad(color="#d9d9d9")
 
     for idx, ax in enumerate(axes.flat):
-        vals = np.where(both_full, diff_px[idx], np.nan)
+        vals = np.where(mask, diff_px[idx], np.nan)
         rmse_px, max_px = stats_per_field[idx]
         vmax = max_px if max_px > 0.0 else 1e-6
-        valid = np.abs(diff_px[idx][both_full])
+        valid = np.abs(diff_px[idx][mask])
         p999 = float(np.percentile(valid, 99.9)) if valid.size > 0 else vmax
         clim = p999 if (p999 > 0.0 and vmax > 5.0 * p999) else vmax
         im = ax.imshow(vals, cmap=cmap, vmin=-clim, vmax=clim, interpolation="nearest")
@@ -148,7 +174,7 @@ def plot_magnitude_comparison(
     ncols = len(mag_maps_px)
     if ncols == 0:
         return
-    fig, axes = plt.subplots(1, ncols, figsize=(4.2 * ncols, 4.6), constrained_layout=True)
+    fig, axes = plt.subplots(1, ncols, figsize=(3.6 * ncols, 4.4), constrained_layout=True)
     if ncols == 1:
         axes = [axes]
     cmap = plt.get_cmap("inferno").copy()
@@ -164,19 +190,108 @@ def plot_magnitude_comparison(
         vals = np.where(mask, mag, np.nan)
         im = ax.imshow(vals, cmap=cmap, vmin=0.0, vmax=vmax, interpolation="nearest")
         ax.set_title(
-            f"{label}\nRMSE={rmse_px:.3g} px | max={max_px:.3g} px\ncov={cov_err_pct:.3g}%",
-            fontsize=9,
+            f"{label}\nRMSE={rmse_px:.3g} px\nmax={max_px:.3g} px | cov={cov_err_pct:.3g}%",
+            fontsize=8.5,
         )
         ax.set_xticks([])
         ax.set_yticks([])
 
     if im is not None:
-        cbar = fig.colorbar(im, ax=axes, fraction=0.02, pad=0.02)
+        cbar = fig.colorbar(im, ax=axes, fraction=0.015, pad=0.02)
         cbar.set_label("3D Position Error ||Δx|| [px eq.]", fontsize=9)
     fig.suptitle(title, fontsize=12)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
+
+
+def compute_field_rows(
+    parent_elem: str,
+    ss: int,
+    f_idx: int,
+    frame_name: str,
+    divs: int,
+    label: str,
+    tris_factor: int,
+    eff_elems: int,
+    diff_m: np.ndarray,
+    mask: np.ndarray,
+    cov_err_pct: float,
+    cov_mismatch_px: int,
+    cov_mismatch_px_pct: float,
+    pixel_scale_m: float,
+) -> tuple[list[dict[str, Any]], list[tuple[float, float]], tuple[np.ndarray, float, float]]:
+    pixel_scale_um = pixel_scale_m * 1.0e6
+    covered_px = int(np.sum(mask))
+    rows: list[dict[str, Any]] = []
+    field_stats_px: list[tuple[float, float]] = []
+
+    for fld_i, fld_name in enumerate(FIELD_NAMES):
+        d_m = diff_m[fld_i][mask]
+        rmse_m = float(np.sqrt(np.mean(d_m * d_m)))
+        max_m = float(np.max(np.abs(d_m)))
+        rmse_px = rmse_m / pixel_scale_m
+        max_px = max_m / pixel_scale_m
+        field_stats_px.append((rmse_px, max_px))
+        rows.append({
+            "parent_elem": parent_elem,
+            "sub_sample": ss,
+            "frame_idx": f_idx,
+            "frame_label": frame_name,
+            "subtess_divs": divs,
+            "tess_label": label,
+            "tris_per_parent": tris_factor,
+            "eff_elems": eff_elems,
+            "field": fld_name,
+            "covered_px": covered_px,
+            "coverage_error_pct": cov_err_pct,
+            "coverage_mismatch_px": cov_mismatch_px,
+            "coverage_mismatch_px_pct": cov_mismatch_px_pct,
+            "pixel_scale_um_per_px": pixel_scale_um,
+            "rmse_um": rmse_m * 1.0e6,
+            "max_um": max_m * 1.0e6,
+            "rmse_px": rmse_px,
+            "max_px": max_px,
+        })
+
+    pos_mag_px_info: tuple[np.ndarray, float, float] | None = None
+    for vec_name, sl in (("pos_3d_mag", slice(0, 3)), ("disp_3d_mag", slice(3, 6))):
+        d_vec_m = diff_m[sl]
+        mag_m = np.sqrt(
+            d_vec_m[0] * d_vec_m[0]
+            + d_vec_m[1] * d_vec_m[1]
+            + d_vec_m[2] * d_vec_m[2]
+        )
+        mag_cov_m = mag_m[mask]
+        rmse_m = float(np.sqrt(np.mean(mag_cov_m * mag_cov_m)))
+        max_m = float(np.max(mag_cov_m))
+        rmse_px = rmse_m / pixel_scale_m
+        max_px = max_m / pixel_scale_m
+        rows.append({
+            "parent_elem": parent_elem,
+            "sub_sample": ss,
+            "frame_idx": f_idx,
+            "frame_label": frame_name,
+            "subtess_divs": divs,
+            "tess_label": label,
+            "tris_per_parent": tris_factor,
+            "eff_elems": eff_elems,
+            "field": vec_name,
+            "covered_px": covered_px,
+            "coverage_error_pct": cov_err_pct,
+            "coverage_mismatch_px": cov_mismatch_px,
+            "coverage_mismatch_px_pct": cov_mismatch_px_pct,
+            "pixel_scale_um_per_px": pixel_scale_um,
+            "rmse_um": rmse_m * 1.0e6,
+            "max_um": max_m * 1.0e6,
+            "rmse_px": rmse_px,
+            "max_px": max_px,
+        })
+        if vec_name == "pos_3d_mag":
+            pos_mag_px_info = (mag_m / pixel_scale_m, rmse_px, max_px)
+
+    assert pos_mag_px_info is not None
+    return rows, field_stats_px, pos_mag_px_info
 
 
 def run_accuracy_for_element(
@@ -186,169 +301,146 @@ def run_accuracy_for_element(
     subsample_levels: tuple[int, ...],
     threads: int,
     out_root: pathlib.Path,
-    keep_raw: bool,
-) -> list[dict[str, Any]]:
-    acc_root = out_root / "acc" / parent_elem
-    figs_root = out_root / "figs" / "diff_maps" / parent_elem
+    cam_pitch_deg: float,
+    fov_scale: float,
+    view_tag: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    acc_meta_dir = out_root / "acc"
+    figs_root = out_root / "figs" / "diff_maps"
+    acc_meta_dir.mkdir(parents=True, exist_ok=True)
     data_dir = ELEM_DATA_DIRS[parent_elem]
-    rows: list[dict[str, Any]] = []
+    rows_full: list[dict[str, Any]] = []
+    rows_crop: list[dict[str, Any]] = []
 
     for ss in subsample_levels:
-        print(f"\n[acc:{parent_elem}] === Sub-sampling {ss}x{ss} ===", flush=True)
-        ref_dir = acc_root / f"{parent_elem}_ss{ss}"
-        cmd_ref = [
-            str(acc_bin),
-            "--data-dir", str(data_dir),
-            "--ref-dir", str(CANONICAL_REF_DIR),
-            "--out-dir", str(ref_dir),
-            "--mesh-type", parent_elem,
-            "--sub-sample", str(ss),
-            "--threads", str(threads),
-        ]
-        print(f"[acc:{parent_elem}] Running native {parent_elem} (ss={ss})...", flush=True)
-        subprocess.run(cmd_ref, cwd=ROOT, check=True)
-        ref_meta = json.loads((ref_dir / "meta.json").read_text())
-        pixel_scale_m = float(ref_meta["pixel_scale_m_per_px"])
-        pixel_scale_um = pixel_scale_m * 1.0e6
-
-        ref_frames = [load_raw_fields(ref_dir, f_idx, ref_meta) for f_idx in range(2)]
-        mag_by_frame: dict[int, list[tuple[str, np.ndarray, np.ndarray, float, float, float]]] = {
-            0: [],
-            1: [],
-        }
-
-        for divs in subtess_divs:
-            label = tess_label(parent_elem, divs)
-            tris_factor = tris_per_parent(parent_elem, divs)
-            run_dir = acc_root / f"{label}_ss{ss}"
-            cmd = [
+        print(f"\n[acc:{view_tag}:{parent_elem}] === Sub-sampling {ss}x{ss} ===", flush=True)
+        with tempfile.TemporaryDirectory(prefix=f"riley-cyl-acc-{parent_elem}-ss{ss}-") as tmp:
+            tmp_p = pathlib.Path(tmp)
+            ref_dir = tmp_p / "ref"
+            cmd_ref = [
                 str(acc_bin),
                 "--data-dir", str(data_dir),
                 "--ref-dir", str(CANONICAL_REF_DIR),
-                "--out-dir", str(run_dir),
+                "--out-dir", str(ref_dir),
                 "--mesh-type", parent_elem,
-                "--subtess-divs", str(divs),
+                "--cam-pitch-deg", str(cam_pitch_deg),
+                "--fov-scale", str(fov_scale),
                 "--sub-sample", str(ss),
                 "--threads", str(threads),
             ]
-            print(f"[acc:{parent_elem}] Running {label} (ss={ss})...", flush=True)
-            subprocess.run(cmd, cwd=ROOT, check=True)
-            meta = json.loads((run_dir / "meta.json").read_text())
+            print(f"[acc:{view_tag}:{parent_elem}] Running native {parent_elem} (ss={ss})...", flush=True)
+            subprocess.run(cmd_ref, cwd=ROOT, check=True)
+            shutil.copy2(ref_dir / "meta.json", acc_meta_dir / f"meta_{view_tag}_{parent_elem}_ss{ss}.json")
+            ref_meta = json.loads((ref_dir / "meta.json").read_text())
+            pixel_scale_m = float(ref_meta["pixel_scale_m_per_px"])
+            pixel_scale_um = pixel_scale_m * 1.0e6
 
-            for f_idx, frame_name in enumerate(FRAME_LABELS):
-                ref_arr = ref_frames[f_idx]
-                test_arr = load_raw_fields(run_dir, f_idx, meta)
+            ref_frames = [load_raw_fields(ref_dir, f_idx, ref_meta) for f_idx in range(2)]
+            ref_eroded_masks = [
+                erode_mask_square(ref_frames[f_idx][6] >= 1.0 - 1e-9, SUBSET_CROP_PX)
+                for f_idx in range(2)
+            ]
+            mag_by_frame: dict[int, list[tuple[str, np.ndarray, np.ndarray, float, float, float]]] = {
+                0: [],
+                1: [],
+            }
 
-                cov_ref = ref_arr[6]
-                cov_test = test_arr[6]
-                ref_cov_sum = float(np.sum(cov_ref))
-                cov_err_pct = 100.0 * float(np.sum(np.abs(cov_test - cov_ref))) / ref_cov_sum
-                ref_any = cov_ref > 0.0
-                cov_mismatch_px = int(np.sum(np.abs(cov_test - cov_ref) > 1e-9))
-                cov_mismatch_px_pct = 100.0 * cov_mismatch_px / float(np.sum(ref_any))
+            for divs in subtess_divs:
+                label = tess_label(parent_elem, divs)
+                tris_factor = tris_per_parent(parent_elem, divs)
+                run_dir = tmp_p / label
+                cmd = [
+                    str(acc_bin),
+                    "--data-dir", str(data_dir),
+                    "--ref-dir", str(CANONICAL_REF_DIR),
+                    "--out-dir", str(run_dir),
+                    "--mesh-type", parent_elem,
+                    "--subtess-divs", str(divs),
+                    "--cam-pitch-deg", str(cam_pitch_deg),
+                    "--fov-scale", str(fov_scale),
+                    "--sub-sample", str(ss),
+                    "--threads", str(threads),
+                ]
+                print(f"[acc:{view_tag}:{parent_elem}] Running {label} (ss={ss})...", flush=True)
+                subprocess.run(cmd, cwd=ROOT, check=True)
+                shutil.copy2(
+                    run_dir / "meta.json",
+                    acc_meta_dir / f"meta_{view_tag}_{parent_elem}_{label}_ss{ss}.json",
+                )
+                meta = json.loads((run_dir / "meta.json").read_text())
+                eff_elems = int(meta["eff_elems"])
 
-                both_full = (cov_ref >= 1.0 - 1e-9) & (cov_test >= 1.0 - 1e-9)
-                covered_px = int(np.sum(both_full))
+                for f_idx, frame_name in enumerate(FRAME_LABELS):
+                    ref_arr = ref_frames[f_idx]
+                    test_arr = load_raw_fields(run_dir, f_idx, meta)
 
-                diff_m = test_arr[:6] - ref_arr[:6]
-                diff_px = diff_m / pixel_scale_m
+                    cov_ref = ref_arr[6]
+                    cov_test = test_arr[6]
+                    ref_cov_sum = float(np.sum(cov_ref))
+                    cov_err_pct = 100.0 * float(np.sum(np.abs(cov_test - cov_ref))) / ref_cov_sum
+                    ref_any = cov_ref > 0.0
+                    cov_mismatch_px = int(np.sum(np.abs(cov_test - cov_ref) > 1e-9))
+                    cov_mismatch_px_pct = 100.0 * cov_mismatch_px / float(np.sum(ref_any))
 
-                field_stats_px: list[tuple[float, float]] = []
-                for fld_i, fld_name in enumerate(FIELD_NAMES):
-                    d_m = diff_m[fld_i][both_full]
-                    rmse_m = float(np.sqrt(np.mean(d_m * d_m)))
-                    max_m = float(np.max(np.abs(d_m)))
-                    rmse_px = rmse_m / pixel_scale_m
-                    max_px = max_m / pixel_scale_m
-                    field_stats_px.append((rmse_px, max_px))
-                    rows.append({
-                        "parent_elem": parent_elem,
-                        "sub_sample": ss,
-                        "frame_idx": f_idx,
-                        "frame_label": frame_name,
-                        "subtess_divs": divs,
-                        "tess_label": label,
-                        "tris_per_parent": tris_factor,
-                        "eff_elems": int(meta["eff_elems"]),
-                        "field": fld_name,
-                        "covered_px": covered_px,
-                        "coverage_error_pct": cov_err_pct,
-                        "coverage_mismatch_px": cov_mismatch_px,
-                        "coverage_mismatch_px_pct": cov_mismatch_px_pct,
-                        "pixel_scale_um_per_px": pixel_scale_um,
-                        "rmse_um": rmse_m * 1.0e6,
-                        "max_um": max_m * 1.0e6,
-                        "rmse_px": rmse_px,
-                        "max_px": max_px,
-                    })
+                    both_full = (cov_ref >= 1.0 - 1e-9) & (cov_test >= 1.0 - 1e-9)
+                    both_crop = both_full & ref_eroded_masks[f_idx]
 
-                for vec_name, sl in (("pos_3d_mag", slice(0, 3)), ("disp_3d_mag", slice(3, 6))):
-                    d_vec_m = diff_m[sl]
-                    mag_m = np.sqrt(
-                        d_vec_m[0] * d_vec_m[0]
-                        + d_vec_m[1] * d_vec_m[1]
-                        + d_vec_m[2] * d_vec_m[2]
+                    diff_m = test_arr[:6] - ref_arr[:6]
+                    diff_px = diff_m / pixel_scale_m
+
+                    r_full, stats_full, (mag_px, rmse_px, max_px) = compute_field_rows(
+                        parent_elem, ss, f_idx, frame_name, divs, label, tris_factor, eff_elems,
+                        diff_m, both_full, cov_err_pct, cov_mismatch_px, cov_mismatch_px_pct,
+                        pixel_scale_m,
                     )
-                    mag_cov_m = mag_m[both_full]
-                    rmse_m = float(np.sqrt(np.mean(mag_cov_m * mag_cov_m)))
-                    max_m = float(np.max(mag_cov_m))
-                    rmse_px = rmse_m / pixel_scale_m
-                    max_px = max_m / pixel_scale_m
-                    rows.append({
-                        "parent_elem": parent_elem,
-                        "sub_sample": ss,
-                        "frame_idx": f_idx,
-                        "frame_label": frame_name,
-                        "subtess_divs": divs,
-                        "tess_label": label,
-                        "tris_per_parent": tris_factor,
-                        "eff_elems": int(meta["eff_elems"]),
-                        "field": vec_name,
-                        "covered_px": covered_px,
-                        "coverage_error_pct": cov_err_pct,
-                        "coverage_mismatch_px": cov_mismatch_px,
-                        "coverage_mismatch_px_pct": cov_mismatch_px_pct,
-                        "pixel_scale_um_per_px": pixel_scale_um,
-                        "rmse_um": rmse_m * 1.0e6,
-                        "max_um": max_m * 1.0e6,
-                        "rmse_px": rmse_px,
-                        "max_px": max_px,
-                    })
-                    if vec_name == "pos_3d_mag":
-                        mag_by_frame[f_idx].append(
-                            (label, mag_m / pixel_scale_m, both_full, rmse_px, max_px, cov_err_pct)
+                    rows_full.extend(r_full)
+
+                    r_crop, stats_crop, _ = compute_field_rows(
+                        parent_elem, ss, f_idx, frame_name, divs, label, tris_factor, eff_elems,
+                        diff_m, both_crop, cov_err_pct, cov_mismatch_px, cov_mismatch_px_pct,
+                        pixel_scale_m,
+                    )
+                    rows_crop.extend(r_crop)
+
+                    mag_by_frame[f_idx].append(
+                        (label, mag_px, both_full, rmse_px, max_px, cov_err_pct)
+                    )
+
+                    if f_idx == 1:
+                        if parent_elem == "tri6" and ss == 4:
+                            np.savez_compressed(
+                                acc_meta_dir / f"diff_{view_tag}_{parent_elem}_{label}_ss{ss}_{frame_name}.npz",
+                                disp_x_px=np.where(both_crop, diff_px[3], np.nan).astype(np.float32),
+                                disp_y_px=np.where(both_crop, diff_px[4], np.nan).astype(np.float32),
+                                disp_z_px=np.where(both_crop, diff_px[5], np.nan).astype(np.float32),
+                                both_full=both_full,
+                                both_crop=both_crop,
+                            )
+                        plot_six_field_diff(
+                            diff_px,
+                            both_crop,
+                            figs_root / f"diff_fields_{parent_elem}_{label}_ss{ss}_{frame_name}_6pxcrop.png",
+                            (
+                                f"{parent_elem} -> {label} — {frame_name} (r_px={ss}x{ss}, "
+                                f"6px crop, scale={pixel_scale_um:.2f} um/px, cov_err={cov_err_pct:.4f}%)"
+                            ),
+                            stats_crop,
                         )
 
-                plot_six_field_diff(
-                    diff_px,
-                    both_full,
-                    figs_root / f"ss{ss}" / f"diff_fields_{label}_ss{ss}_{frame_name}.png",
-                    (
-                        f"{parent_elem} -> {label} — {frame_name} (r_px={ss}x{ss}, "
-                        f"scale={pixel_scale_um:.2f} um/px, cov_err={cov_err_pct:.4f}%)"
-                    ),
-                    field_stats_px,
-                )
+                shutil.rmtree(run_dir, ignore_errors=True)
 
-            if not keep_raw:
-                for f_idx in range(2):
-                    (run_dir / f"frame{f_idx}_fields.f64").unlink(missing_ok=True)
+            for f_idx, frame_name in enumerate(FRAME_LABELS):
+                if f_idx == 1:
+                    plot_magnitude_comparison(
+                        mag_by_frame[f_idx],
+                        figs_root / f"diff_pos3d_{parent_elem}_ss{ss}_{frame_name}.png",
+                        (
+                            f"{parent_elem}: 3D Position Error vs. Native — {frame_name} "
+                            f"(r_px={ss}x{ss}, scale={pixel_scale_um:.2f} um/px)"
+                        ),
+                    )
 
-        for f_idx, frame_name in enumerate(FRAME_LABELS):
-            plot_magnitude_comparison(
-                mag_by_frame[f_idx],
-                figs_root / f"ss{ss}" / f"diff_pos3d_compare_ss{ss}_{frame_name}.png",
-                (
-                    f"{parent_elem}: 3D Position Error vs. Native — {frame_name} "
-                    f"(r_px={ss}x{ss}, scale={pixel_scale_um:.2f} um/px)"
-                ),
-            )
-
-        if not keep_raw:
-            for f_idx in range(2):
-                (ref_dir / f"frame{f_idx}_fields.f64").unlink(missing_ok=True)
-
-    return rows
+    return rows_full, rows_crop
 
 
 def run_render_for_element(
@@ -361,13 +453,19 @@ def run_render_for_element(
     reps: int,
     out_root: pathlib.Path,
     save_images: bool,
+    cam_pitch_deg: float,
+    fov_scale: float,
+    view_tag: str,
 ) -> list[dict[str, Any]]:
-    rend_root = out_root / "rend" / parent_elem
+    rend_dir = out_root / "rend"
+    renders_dir = out_root / "renders"
+    rend_dir.mkdir(parents=True, exist_ok=True)
+    renders_dir.mkdir(parents=True, exist_ok=True)
     data_dir = ELEM_DATA_DIRS[parent_elem]
     rows: list[dict[str, Any]] = []
 
     for ss in subsample_levels:
-        print(f"\n[rend:{parent_elem}] === Sub-sampling {ss}x{ss} (threads={threads}) ===", flush=True)
+        print(f"\n[rend:{view_tag}:{parent_elem}] === Sub-sampling {ss}x{ss} (threads={threads}) ===", flush=True)
         parent_total_ms: float | None = None
         parent_dispatch_ms: float | None = None
 
@@ -375,27 +473,40 @@ def run_render_for_element(
         for divs in div_list:
             label = tess_label(parent_elem, divs)
             tris_factor = tris_per_parent(parent_elem, divs)
-            run_dir = rend_root / f"{label}_ss{ss}"
-            cmd = [
-                str(rend_bin),
-                "--data-dir", str(data_dir),
-                "--ref-dir", str(CANONICAL_REF_DIR),
-                "--texture-path", str(TEXTURE_PATH),
-                "--out-dir", str(run_dir),
-                "--mesh-type", parent_elem,
-                "--sub-sample", str(ss),
-                "--threads", str(threads),
-                "--warmup", str(warmup),
-                "--reps", str(reps),
-            ]
-            if divs is not None:
-                cmd.extend(("--subtess-divs", str(divs)))
-            if save_images:
-                cmd.append("--save-images")
+            save_this = save_images or (ss == SAVE_RENDER_SUBSAMPLE)
+            with tempfile.TemporaryDirectory(prefix=f"riley-cyl-rend-{parent_elem}-{label}-") as tmp:
+                run_dir = pathlib.Path(tmp)
+                cmd = [
+                    str(rend_bin),
+                    "--data-dir", str(data_dir),
+                    "--ref-dir", str(CANONICAL_REF_DIR),
+                    "--texture-path", str(TEXTURE_PATH),
+                    "--out-dir", str(run_dir),
+                    "--mesh-type", parent_elem,
+                    "--cam-pitch-deg", str(cam_pitch_deg),
+                    "--fov-scale", str(fov_scale),
+                    "--sub-sample", str(ss),
+                    "--threads", str(threads),
+                    "--warmup", str(warmup),
+                    "--reps", str(reps),
+                ]
+                if divs is not None:
+                    cmd.extend(("--subtess-divs", str(divs)))
+                if save_this:
+                    cmd.append("--save-images")
 
-            print(f"[rend:{parent_elem}] Running {label} (ss={ss}, reps={reps})...", flush=True)
-            subprocess.run(cmd, cwd=ROOT, check=True)
-            timing = json.loads((run_dir / "timing.json").read_text())
+                print(f"[rend:{view_tag}:{parent_elem}] Running {label} (ss={ss}, reps={reps})...", flush=True)
+                subprocess.run(cmd, cwd=ROOT, check=True)
+                shutil.copy2(run_dir / "timing.json", rend_dir / f"timing_{view_tag}_{parent_elem}_{label}_ss{ss}.json")
+                if save_this:
+                    for f_idx, fname in enumerate(FRAME_LABELS):
+                        src_bmp = run_dir / f"cam0_frame{f_idx}_field0.bmp"
+                        if src_bmp.is_file():
+                            shutil.copy2(
+                                src_bmp,
+                                renders_dir / f"render_cyl_{view_tag}_{parent_elem}_{label}_ss{ss}_{fname}.bmp",
+                            )
+                timing = json.loads((run_dir / "timing.json").read_text())
 
             med_total = float(timing["median_total_ms"])
             med_subtess = float(timing["median_subtess_ms"])
@@ -447,6 +558,8 @@ def plot_error_vs_speed_summary(
     element_types: tuple[str, ...],
     subsample_levels: tuple[int, ...],
     out_path: pathlib.Path,
+    field_key: str = "disp_3d_mag",
+    ylabel: str = "Deformed 3D Displacement RMSE [px eq.] (6px crop)",
 ) -> None:
     if not acc_rows or not rend_rows:
         return
@@ -455,10 +568,10 @@ def plot_error_vs_speed_summary(
         (r["parent_elem"], r["sub_sample"], r["tess_label"]): r
         for r in rend_rows
     }
-    pos_map = {
+    acc_map = {
         (r["parent_elem"], r["sub_sample"], r["tess_label"]): r
         for r in acc_rows
-        if r["frame_label"] == "deformed" and r["field"] == "pos_3d_mag"
+        if r["frame_label"] == "deformed" and r["field"] == field_key
     }
 
     ncols = len(element_types)
@@ -479,7 +592,7 @@ def plot_error_vs_speed_summary(
             for r in rend_rows:
                 if r["parent_elem"] != elem or r["sub_sample"] != ss or r["subtess_divs"] == 0:
                     continue
-                acc_r = pos_map.get((elem, ss, r["tess_label"]))
+                acc_r = acc_map.get((elem, ss, r["tess_label"]))
                 if acc_r is None:
                     continue
                 pts_e2e.append(float(r["median_total_ms"]))
@@ -501,8 +614,7 @@ def plot_error_vs_speed_summary(
             for x_v, y_v, lbl in zip(pts_e2e, pts_y, pts_lbl):
                 ax.annotate(lbl, (x_v, y_v), textcoords="offset points", xytext=(3, 3), fontsize=7)
 
-        ax.axhline(1e-4, color="k", linestyle="-.", alpha=0.4, linewidth=0.9)
-        ax.axhline(1e-5, color="k", linestyle=":", alpha=0.4, linewidth=0.9)
+        ax.axhline(1e-4, color="k", linestyle="-.", alpha=0.5, linewidth=1.0)
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_title(f"{elem} (dashed = native, dotted = no subtess)", fontsize=9.5)
@@ -510,9 +622,9 @@ def plot_error_vs_speed_summary(
         ax.grid(True, which="both", alpha=0.25)
         ax.legend(fontsize=7.5)
 
-    axes[0].set_ylabel("Deformed 3D Position RMSE [px eq.]")
+    axes[0].set_ylabel(ylabel)
     fig.suptitle(
-        "Zig In-Core Sub-tessellation Error vs. Render Time (1 Thread; lines at 1e-4 & 1e-5 px)",
+        "Zig In-Core Sub-tessellation Error vs. Render Time (1 Thread; dash-dot = 1e-4 px)",
         fontsize=11.5,
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -534,6 +646,12 @@ def write_csv(path: pathlib.Path, rows: list[dict[str, Any]]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--view",
+        choices=tuple(VIEW_PRESETS.keys()),
+        default="faceon",
+        help="Camera view preset ('faceon' = 0 deg pitch [default], 'tilted' = -18 deg pitch).",
+    )
     parser.add_argument(
         "--elements",
         nargs="+",
@@ -558,64 +676,87 @@ def main() -> None:
         "--subtess-divs",
         type=int,
         nargs="+",
-        default=list(SUBTESS_DIVS),
-        help="Edge subdivision counts (default: SUBTESS_DIVS constant).",
+        default=None,
+        help="Override edge subdivision counts for all selected elements.",
     )
     parser.add_argument("--threads", type=int, default=THREADS)
     parser.add_argument("--warmup", type=int, default=REND_WARMUP)
     parser.add_argument("--reps", type=int, default=REND_REPS)
     parser.add_argument("--compile", action="store_true", help="Force recompile benchmark binaries.")
-    parser.add_argument("--keep-raw", action="store_true", help="Keep raw .f64 accuracy frames on disk.")
-    parser.add_argument("--save-images", action="store_true", help="Save BMP renders from the rend benchmark.")
+    parser.add_argument("--save-images", action="store_true", help="Save BMP renders for all sub-samples.")
     args = parser.parse_args()
 
+    cam_pitch_deg, fov_scale, out_dir_name = VIEW_PRESETS[args.view]
+    out_root = ROOT / "out" / out_dir_name
     element_types = tuple(args.elements)
     subsample_levels = tuple(args.sub_samples)
-    subtess_divs = tuple(args.subtess_divs)
 
     acc_bin, rend_bin = ensure_binaries(args.compile)
 
-    all_acc_rows: list[dict[str, Any]] = []
+    all_acc_full: list[dict[str, Any]] = []
+    all_acc_crop: list[dict[str, Any]] = []
     all_rend_rows: list[dict[str, Any]] = []
 
     for elem in element_types:
+        divs = (
+            tuple(args.subtess_divs)
+            if args.subtess_divs is not None
+            else SUBTESS_DIVS_BY_ELEM[elem]
+        )
         if args.only in ("all", "acc"):
-            all_acc_rows.extend(
-                run_accuracy_for_element(
-                    elem,
-                    acc_bin,
-                    subtess_divs,
-                    subsample_levels,
-                    args.threads,
-                    OUT_ROOT,
-                    keep_raw=args.keep_raw,
-                )
+            r_full, r_crop = run_accuracy_for_element(
+                elem,
+                acc_bin,
+                divs,
+                subsample_levels,
+                args.threads,
+                out_root,
+                cam_pitch_deg=cam_pitch_deg,
+                fov_scale=fov_scale,
+                view_tag=args.view,
             )
+            all_acc_full.extend(r_full)
+            all_acc_crop.extend(r_crop)
         if args.only in ("all", "rend"):
             all_rend_rows.extend(
                 run_render_for_element(
                     elem,
                     rend_bin,
-                    subtess_divs,
+                    divs,
                     subsample_levels,
                     args.threads,
                     args.warmup,
                     args.reps,
-                    OUT_ROOT,
+                    out_root,
                     save_images=args.save_images,
+                    cam_pitch_deg=cam_pitch_deg,
+                    fov_scale=fov_scale,
+                    view_tag=args.view,
                 )
             )
 
-    tables_dir = OUT_ROOT / "tables"
-    write_csv(tables_dir / "accuracy_errors.csv", all_acc_rows)
+    tables_dir = out_root / "tables"
+    write_csv(tables_dir / "accuracy_errors.csv", all_acc_full)
+    write_csv(tables_dir / "accuracy_errors_6pxsubsetcrop.csv", all_acc_crop)
     write_csv(tables_dir / "render_timings.csv", all_rend_rows)
-    if all_acc_rows and all_rend_rows:
+    if all_acc_crop and all_rend_rows:
         plot_error_vs_speed_summary(
-            all_acc_rows,
+            all_acc_crop,
             all_rend_rows,
             element_types,
             subsample_levels,
-            OUT_ROOT / "figs" / "summary_error_vs_speed.png",
+            out_root / "figs" / "summary_error_vs_speed_disp_6pxcrop.png",
+            field_key="disp_3d_mag",
+            ylabel="Deformed 3D Displacement RMSE [px eq.] (6px crop)",
+        )
+        plot_error_vs_speed_summary(
+            all_acc_crop,
+            all_rend_rows,
+            element_types,
+            subsample_levels,
+            out_root / "figs" / "summary_error_vs_speed_pos_6pxcrop.png",
+            field_key="pos_3d_mag",
+            ylabel="Deformed 3D Position RMSE [px eq.] (6px crop)",
         )
 
 

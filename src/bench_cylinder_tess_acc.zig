@@ -23,6 +23,11 @@ const FOV_SCALE_FACTOR: maths.F = 1.05;
 const CAM_PITCH_DEG: maths.F = -18.0;
 const NUM_NODAL_FIELDS: u8 = 7; // x_def, y_def, z_def, disp_x, disp_y, disp_z, coverage
 
+const FieldMode = enum {
+    coords_disp,
+    strain,
+};
+
 const CliArgs = struct {
     data_dir: []const u8 = DEFAULT_DATA_DIR,
     ref_dir: []const u8 = DEFAULT_REF_DIR,
@@ -31,6 +36,9 @@ const CliArgs = struct {
     subtess_divs: ?u8 = null,
     sub_sample: u32 = 2,
     threads: u16 = 1,
+    fov_scale: maths.F = FOV_SCALE_FACTOR,
+    cam_pitch_deg: maths.F = CAM_PITCH_DEG,
+    field_mode: FieldMode = .coords_disp,
 };
 
 fn parseMeshType(value: []const u8) !riley.MeshType {
@@ -82,6 +90,24 @@ fn parseArgs(args: []const []const u8) !CliArgs {
             idx += 1;
             if (idx >= args.len) return error.MissingArgValue;
             parsed.threads = try std.fmt.parseInt(u16, args[idx], 10);
+        } else if (std.mem.eql(u8, arg, "--fov-scale")) {
+            idx += 1;
+            if (idx >= args.len) return error.MissingArgValue;
+            parsed.fov_scale = try std.fmt.parseFloat(maths.F, args[idx]);
+        } else if (std.mem.eql(u8, arg, "--cam-pitch-deg")) {
+            idx += 1;
+            if (idx >= args.len) return error.MissingArgValue;
+            parsed.cam_pitch_deg = try std.fmt.parseFloat(maths.F, args[idx]);
+        } else if (std.mem.eql(u8, arg, "--field-mode")) {
+            idx += 1;
+            if (idx >= args.len) return error.MissingArgValue;
+            if (std.mem.eql(u8, args[idx], "coords_disp")) {
+                parsed.field_mode = .coords_disp;
+            } else if (std.mem.eql(u8, args[idx], "strain")) {
+                parsed.field_mode = .strain;
+            } else {
+                return error.InvalidFieldMode;
+            }
         } else {
             std.debug.print("Unknown argument: {s}\n", .{arg});
             return error.UnknownArgument;
@@ -118,12 +144,18 @@ pub fn main(init: std.process.Init) !void {
         try std.fs.path.join(local_alloc, &.{ cli.data_dir, "field_disp_z.csv" }),
     };
 
+    const strain_files = &[_][]const u8{
+        try std.fs.path.join(local_alloc, &.{ cli.data_dir, "field_strain_xx.csv" }),
+        try std.fs.path.join(local_alloc, &.{ cli.data_dir, "field_strain_yy.csv" }),
+        try std.fs.path.join(local_alloc, &.{ cli.data_dir, "field_strain_xy.csv" }),
+    };
+
     const sim_data = try datio.loadSimData(
         local_alloc,
         io,
         coord_path,
         conn_path,
-        null,
+        if (cli.field_mode == .strain) strain_files else null,
         field_files,
     );
     const disp_source = sim_data.disp orelse return error.MissingDisplacement;
@@ -142,30 +174,54 @@ pub fn main(init: std.process.Init) !void {
     const num_nodes = sim_data.coords.mat.rows_num;
     const num_elems = sim_data.connect.table.rows_num;
 
-    // 3. Build single 7-channel nodal field: [x_def, y_def, z_def, disp_x, disp_y, disp_z, coverage=1].
+    const num_nodal_fields: u8 = switch (cli.field_mode) {
+        .coords_disp => NUM_NODAL_FIELDS,
+        .strain => 4, // strain_xx, strain_yy, strain_xy, coverage
+    };
+
     var nodal_field = try riley.Field.initAlloc(
         local_alloc,
         num_frames,
         num_nodes,
-        NUM_NODAL_FIELDS,
+        num_nodal_fields,
     );
-    for (0..num_frames) |t| {
-        for (0..num_nodes) |n| {
-            const x0 = sim_data.coords.x(n);
-            const y0 = sim_data.coords.y(n);
-            const z0 = sim_data.coords.z(n);
-            const ux = selected_disp.array.get(&.{ t, n, 0 });
-            const uy = selected_disp.array.get(&.{ t, n, 1 });
-            const uz = selected_disp.array.get(&.{ t, n, 2 });
+    switch (cli.field_mode) {
+        .coords_disp => {
+            for (0..num_frames) |t| {
+                for (0..num_nodes) |n| {
+                    const x0 = sim_data.coords.x(n);
+                    const y0 = sim_data.coords.y(n);
+                    const z0 = sim_data.coords.z(n);
+                    const ux = selected_disp.array.get(&.{ t, n, 0 });
+                    const uy = selected_disp.array.get(&.{ t, n, 1 });
+                    const uz = selected_disp.array.get(&.{ t, n, 2 });
 
-            nodal_field.array.set(&.{ t, n, 0 }, x0 + ux);
-            nodal_field.array.set(&.{ t, n, 1 }, y0 + uy);
-            nodal_field.array.set(&.{ t, n, 2 }, z0 + uz);
-            nodal_field.array.set(&.{ t, n, 3 }, ux);
-            nodal_field.array.set(&.{ t, n, 4 }, uy);
-            nodal_field.array.set(&.{ t, n, 5 }, uz);
-            nodal_field.array.set(&.{ t, n, 6 }, 1.0);
-        }
+                    nodal_field.array.set(&.{ t, n, 0 }, x0 + ux);
+                    nodal_field.array.set(&.{ t, n, 1 }, y0 + uy);
+                    nodal_field.array.set(&.{ t, n, 2 }, z0 + uz);
+                    nodal_field.array.set(&.{ t, n, 3 }, ux);
+                    nodal_field.array.set(&.{ t, n, 4 }, uy);
+                    nodal_field.array.set(&.{ t, n, 5 }, uz);
+                    nodal_field.array.set(&.{ t, n, 6 }, 1.0);
+                }
+            }
+        },
+        .strain => {
+            const strain_source = sim_data.field orelse return error.MissingStrainFields;
+            const selected_strain = try ops.selectFieldFrames(
+                local_alloc,
+                &strain_source,
+                frame_indices,
+            );
+            for (0..num_frames) |t| {
+                for (0..num_nodes) |n| {
+                    nodal_field.array.set(&.{ t, n, 0 }, selected_strain.array.get(&.{ t, n, 0 }));
+                    nodal_field.array.set(&.{ t, n, 1 }, selected_strain.array.get(&.{ t, n, 1 }));
+                    nodal_field.array.set(&.{ t, n, 2 }, selected_strain.array.get(&.{ t, n, 2 }));
+                    nodal_field.array.set(&.{ t, n, 3 }, 1.0);
+                }
+            }
+        },
     }
 
     const pipe_source: riley.PipeSourceInput = .{
@@ -177,7 +233,7 @@ pub fn main(init: std.process.Init) !void {
     const stages = [_]riley.ShaderPipeStageInput{ops.stageSource(pipe_source)};
     const pipe: riley.ShaderPipeInput = .{
         .stages = &stages,
-        .resolver = ops.resolverIdentity(NUM_NODAL_FIELDS),
+        .resolver = ops.resolverIdentity(num_nodal_fields),
     };
 
     const mesh_input = riley.MeshInput{
@@ -194,7 +250,7 @@ pub fn main(init: std.process.Init) !void {
     const cam_rot = maths.Rotation.init(
         std.math.degreesToRadians(0.0),
         std.math.degreesToRadians(0.0),
-        std.math.degreesToRadians(CAM_PITCH_DEG),
+        std.math.degreesToRadians(cli.cam_pitch_deg),
     );
     const cam_pos = ops.posFillFrameFromRot(
         &ref_coords,
@@ -202,7 +258,7 @@ pub fn main(init: std.process.Init) !void {
         PIXELS_SIZE,
         FOCAL_LENGTH,
         cam_rot,
-        FOV_SCALE_FACTOR,
+        cli.fov_scale,
     );
 
     const dx = cam_pos.vec[0] - roi_pos.vec[0];
@@ -211,7 +267,7 @@ pub fn main(init: std.process.Init) !void {
     const cam_dist_m = @sqrt(dx * dx + dy * dy + dz * dz);
 
     const cam_in = riley.CameraInput{
-        .render_format = .{ .multifield = NUM_NODAL_FIELDS },
+        .render_format = .{ .multifield = num_nodal_fields },
         .pixels_num = PIXELS_NUM,
         .pixels_size = PIXELS_SIZE,
         .pos_world = cam_pos,
@@ -250,7 +306,7 @@ pub fn main(init: std.process.Init) !void {
     var out_dir = try cwd.openDir(io, cli.out_dir, .{});
     defer out_dir.close(io);
 
-    const frame_stride = @as(usize, NUM_NODAL_FIELDS) * @as(usize, PIXELS_NUM[1]) * @as(usize, PIXELS_NUM[0]);
+    const frame_stride = @as(usize, num_nodal_fields) * @as(usize, PIXELS_NUM[1]) * @as(usize, PIXELS_NUM[0]);
     for (0..num_frames) |t| {
         var name_buf: [64]u8 = undefined;
         const fname = try std.fmt.bufPrint(&name_buf, "frame{d}_fields.f64", .{t});
@@ -271,6 +327,10 @@ pub fn main(init: std.process.Init) !void {
         const mult: usize = if (cli.mesh_type == .tri6) d_usize * d_usize else 2 * d_usize * d_usize;
         break :blk num_elems * mult;
     } else num_elems;
+    const field_names_json: []const u8 = switch (cli.field_mode) {
+        .coords_disp => "[\"x_def\", \"y_def\", \"z_def\", \"disp_x\", \"disp_y\", \"disp_z\", \"coverage\"]",
+        .strain => "[\"strain_xx\", \"strain_yy\", \"strain_xy\", \"coverage\"]",
+    };
 
     try w.print(
         "{{\n" ++
@@ -284,7 +344,7 @@ pub fn main(init: std.process.Init) !void {
             "  \"width\": {d},\n" ++
             "  \"height\": {d},\n" ++
             "  \"num_fields\": {d},\n" ++
-            "  \"field_names\": [\"x_def\", \"y_def\", \"z_def\", \"disp_x\", \"disp_y\", \"disp_z\", \"coverage\"],\n" ++
+            "  \"field_names\": {s},\n" ++
             "  \"cam_pos_m\": [{e:.12}, {e:.12}, {e:.12}],\n" ++
             "  \"roi_pos_m\": [{e:.12}, {e:.12}, {e:.12}],\n" ++
             "  \"cam_dist_m\": {e:.12},\n" ++
@@ -302,7 +362,8 @@ pub fn main(init: std.process.Init) !void {
             cli.sub_sample,
             PIXELS_NUM[0],
             PIXELS_NUM[1],
-            NUM_NODAL_FIELDS,
+            num_nodal_fields,
+            field_names_json,
             cam_pos.vec[0],
             cam_pos.vec[1],
             cam_pos.vec[2],

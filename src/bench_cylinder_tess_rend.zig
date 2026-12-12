@@ -37,6 +37,8 @@ const CliArgs = struct {
     warmup: usize = 1,
     reps: usize = 5,
     save_images: bool = false,
+    fov_scale: maths.F = FOV_SCALE_FACTOR,
+    cam_pitch_deg: maths.F = CAM_PITCH_DEG,
 };
 
 fn parseMeshType(value: []const u8) !riley.MeshType {
@@ -103,6 +105,14 @@ fn parseArgs(args: []const []const u8) !CliArgs {
             parsed.reps = try std.fmt.parseInt(usize, args[idx], 10);
         } else if (std.mem.eql(u8, arg, "--save-images")) {
             parsed.save_images = true;
+        } else if (std.mem.eql(u8, arg, "--fov-scale")) {
+            idx += 1;
+            if (idx >= args.len) return error.MissingArgValue;
+            parsed.fov_scale = try std.fmt.parseFloat(maths.F, args[idx]);
+        } else if (std.mem.eql(u8, arg, "--cam-pitch-deg")) {
+            idx += 1;
+            if (idx >= args.len) return error.MissingArgValue;
+            parsed.cam_pitch_deg = try std.fmt.parseFloat(maths.F, args[idx]);
         } else {
             std.debug.print("Unknown argument: {s}\n", .{arg});
             return error.UnknownArgument;
@@ -205,7 +215,7 @@ pub fn main(init: std.process.Init) !void {
     const cam_rot = maths.Rotation.init(
         std.math.degreesToRadians(0.0),
         std.math.degreesToRadians(0.0),
-        std.math.degreesToRadians(CAM_PITCH_DEG),
+        std.math.degreesToRadians(cli.cam_pitch_deg),
     );
     const cam_pos = ops.posFillFrameFromRot(
         &ref_coords,
@@ -213,7 +223,7 @@ pub fn main(init: std.process.Init) !void {
         PIXELS_SIZE,
         FOCAL_LENGTH,
         cam_rot,
-        FOV_SCALE_FACTOR,
+        cli.fov_scale,
     );
 
     const cam_in = riley.CameraInput{
