@@ -38,11 +38,25 @@ PLOT_AXIS_FONT_SIZE = 24.0
 PLOT_TICK_FONT_SIZE = 23.0
 PLOT_TITLE_FONT_SIZE = 24.0
 PLOT_LEGEND_FONT_SIZE = 23.0
-PLOT_LINE_AXIS_FONT_SIZE = 10.0
-PLOT_LINE_TICK_FONT_SIZE = 10.0
-PLOT_LINE_TITLE_FONT_SIZE = 14.0
-PLOT_LINE_LEGEND_FONT_SIZE = 10.0
-PLOT_LINE_SECONDARY_AXIS_FONT_SIZE = 10.0
+PLOT_LINE_AXIS_FONT_SIZE = 12.5
+PLOT_LINE_TICK_FONT_SIZE = 11.5
+PLOT_LINE_TITLE_FONT_SIZE = 14.5
+PLOT_LINE_LEGEND_FONT_SIZE = 11.5
+PLOT_LINE_SECONDARY_AXIS_FONT_SIZE = 12.5
+
+PLOT_SERIF_FONTS = [
+    "Times New Roman",
+    "Nimbus Roman",
+    "Liberation Serif",
+    "STIXGeneral",
+    "DejaVu Serif",
+]
+
+
+def apply_paper_plot_style(plt_mod) -> None:
+    plt_mod.rcParams["font.family"] = "serif"
+    plt_mod.rcParams["font.serif"] = PLOT_SERIF_FONTS
+    plt_mod.rcParams["mathtext.fontset"] = "stix"
 
 PAPER_DIR = pathlib.Path(os.environ.get("RILEY_PAPER_DIR", "~/paper-riley-raster")).expanduser()
 

@@ -24,7 +24,10 @@ from paper_const import (
     PLOT_LINE_TICK_FONT_SIZE,
     PLOT_LINE_TITLE_FONT_SIZE,
     PLOT_RESOLUTION_DPI,
+    apply_paper_plot_style,
 )
+
+apply_paper_plot_style(plt)
 
 
 BENCH_NAME = "bench_dicuq"
@@ -44,7 +47,8 @@ CASE_DIR_RE = re.compile(
     r"_rasterw-(?P<rasterw>\d+)"
     r"_render-(?P<render>[a-z_]+)"
     r"_save-(?P<save>[a-z_]+?)"
-    r"(?:_overlap-(?P<overlap>[a-z]+))?$"
+    r"(?:_overlap-(?P<overlap>[a-z]+))?"
+    r"(?:_distort-(?P<distort>[a-z0-9_]+))?$"
 )
 
 BATCH_MODE_ORDER = ["1", "W", "2W"]
@@ -100,6 +104,7 @@ class CaseStats:
     raster_throughput_median_mpx_s: float
     raster_throughput_min_mpx_s: float
     raster_throughput_max_mpx_s: float
+    distort: str = "none"
 
 
 @dataclass(slots=True)
@@ -254,6 +259,7 @@ def parse_case_stats(case_dir: pathlib.Path) -> CaseStats | None:
     overlap = match.groupdict().get("overlap")
     if save_mode == "disk" and overlap == "true":
         save_mode = "disk_overlap"
+    distort = match.groupdict().get("distort") or "none"
 
     return CaseStats(
         case_dir=case_dir,
@@ -280,6 +286,7 @@ def parse_case_stats(case_dir: pathlib.Path) -> CaseStats | None:
         raster_throughput_median_mpx_s=raster_throughput_median,
         raster_throughput_min_mpx_s=raster_throughput_min,
         raster_throughput_max_mpx_s=raster_throughput_max,
+        distort=distort,
     )
 
 
@@ -1335,7 +1342,9 @@ def main(include_disk_overlap: bool = True) -> int:
     if not include_disk_overlap:
         SAVE_MODE_ORDER = [m for m in SAVE_MODE_ORDER if m != "disk_overlap"]
 
-    stats = collect_case_stats(include_disk_overlap=include_disk_overlap)
+    all_stats = collect_case_stats(include_disk_overlap=include_disk_overlap)
+    stats = [c for c in all_stats if c.distort == "none"]
+    distort_stats = [c for c in all_stats if c.distort != "none"]
     print_best_config_summary(stats)
 
     plot_raster_scaling(stats, "fig_bench4_raster_scaling")
@@ -1357,6 +1366,18 @@ def main(include_disk_overlap: bool = True) -> int:
         )
     plot_memory_disk_crossover_heatmaps(stats)
     write_amdahl_csv(stats)
+
+    if distort_stats:
+        print("\n=== Mild-barrel distortion thread-scaling summary ===")
+        print_best_config_summary(distort_stats)
+        plot_best_raster_throughput(
+            distort_stats,
+            "fig_bench4_distort_best_raster_throughput",
+        )
+        plot_best_e2e_throughput(
+            distort_stats,
+            "fig_bench4_distort_best_e2e_throughput",
+        )
     return 0
 
 

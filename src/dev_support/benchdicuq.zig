@@ -8,6 +8,7 @@
 // --------------------------------------------------------------------------------------
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
 const rendergroups = @import("../riley/zig/rendergroups.zig");
+const cameramodels = @import("../riley/zig/cameramodels.zig");
 const cameratypes = @import("../riley/zig/cameratypes.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const std = @import("std");
@@ -49,7 +50,48 @@ pub const DicuqDefaults = struct {
     fov_scale: F,
     stereo_ang: F,
     tex_path: []const u8,
+    distort: benchargs.DistortMode = .none,
 };
+
+fn resolveDistortModel(mode: benchargs.DistortMode) cameramodels.DistortParams {
+    return switch (mode) {
+        .none => .none,
+        .mild_barrel => .{
+            .brown_con = .{
+                .k1 = -0.75,
+                .k2 = 0.0,
+                .k3 = 0.0,
+                .p1 = 0.0,
+                .p2 = 0.0,
+            },
+        },
+        .brown => .{
+            .brown_con = .{
+                .k1 = -0.08,
+                .k2 = 0.01,
+                .k3 = -0.002,
+                .p1 = 0.0004,
+                .p2 = -0.0007,
+            },
+        },
+        .brownext => .{
+            .brown_con_ext = .{
+                .k1 = -0.09,
+                .k2 = 0.012,
+                .k3 = -0.0015,
+                .k4 = 0.004,
+                .k5 = -0.0008,
+                .k6 = 0.00015,
+                .p1 = 0.0005,
+                .p2 = -0.0006,
+                .s1 = 0.0,
+                .s2 = 0.0,
+                .s3 = 0.0,
+                .s4 = 0.0,
+            },
+        },
+    };
+}
 
 pub const DicuqFrameRow = struct {
     run_idx: usize,
@@ -265,6 +307,8 @@ pub fn prepareBenchmark(
         fov_scale,
     );
 
+    const distort_model = resolveDistortModel(defaults.distort);
+
     return .{
         .mesh_input = mesh_input,
         .camera_inputs = .{
@@ -276,6 +320,7 @@ pub fn prepareBenchmark(
                 .roi_cent_world = roi_pos,
                 .focal_length = focal_length,
                 .sub_sample = defaults.sub_sample,
+                .distort = distort_model,
                 .background_value = 128.0,
             },
             .{
@@ -286,6 +331,7 @@ pub fn prepareBenchmark(
                 .roi_cent_world = roi_pos,
                 .focal_length = focal_length,
                 .sub_sample = defaults.sub_sample,
+                .distort = distort_model,
                 .background_value = 128.0,
             },
         },

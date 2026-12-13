@@ -26,7 +26,9 @@ import numpy as np
 from PIL import Image
 
 from bench_common import repo_root
-from paper_const import PAPER_DIR, PLOT_RESOLUTION_DPI
+from paper_const import PAPER_DIR, PLOT_RESOLUTION_DPI, apply_paper_plot_style
+
+apply_paper_plot_style(plt)
 
 ROOT = repo_root()
 
@@ -60,7 +62,7 @@ FIG_CROP_MARGIN_PX: int = 60
 
 FIG_TILE_WIDTH: str = "0.27\\textwidth"
 DIFF_FIG_SIZE: tuple[float, float] = (3.2, 2.2)
-DIFF_CBAR_TICK_SIZE: float = 14.0
+DIFF_CBAR_TICK_SIZE: float = 17.0
 PLOT_DPI: float = float(PLOT_RESOLUTION_DPI)
 
 TABLE_CAPTION: str = (
@@ -233,8 +235,7 @@ def build_table_tex(
     return (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
-        "\\footnotesize\n"
-        "\\setlength{\\tabcolsep}{4.5pt}\n"
+        "\\setlength{\\tabcolsep}{4pt}\n"
         f"\\caption{{{TABLE_CAPTION}}}\n"
         f"\\label{{{TABLE_LABEL}}}\n"
         "\\begin{tabular}{@{}lrrrrrrrr@{}}\n"

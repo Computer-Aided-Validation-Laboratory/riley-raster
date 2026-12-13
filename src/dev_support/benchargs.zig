@@ -56,6 +56,7 @@ pub const BenchArgs = struct {
 
 pub const DistortMode = enum {
     none,
+    mild_barrel,
     brown,
     brownext,
 };

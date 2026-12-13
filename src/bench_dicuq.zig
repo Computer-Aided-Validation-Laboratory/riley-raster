@@ -159,6 +159,7 @@ pub fn main(init: std.process.Init) !void {
         .fov_scale = DEFAULT_FOV_SCALE,
         .stereo_ang = DEFAULT_STEREO_ANG,
         .tex_path = DEFAULT_TEX_PATH,
+        .distort = bench_args.distort,
     };
 
     const prepared_benchmark = try benchdicuq.prepareBenchmark(
