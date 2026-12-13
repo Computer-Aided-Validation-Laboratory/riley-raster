@@ -86,21 +86,22 @@ pub fn defaultBenchArgs(
     default_out_dir: []const u8,
     raster_config: rastcfg.RasterConfig,
 ) BenchArgs {
+    const threading = raster_config.advanced.threading orelse rastcfg.AdvancedThreading{};
     return .{
         .out_dir = default_out_dir,
         .image_out_dir = "",
         .render_mode = raster_config.render_mode,
-        .render_group_count = 1,
+        .render_group_count = threading.render_group_count orelse 1,
         .total_threads = switch (raster_config.parallel) {
             .auto => 1,
             .serial => 1,
             .threads => |th| th,
         },
-        .frame_batch_size_per_group = 1,
-        .max_geom_jobs_in_flight_per_group = 1,
-        .max_geom_workers_per_job = 1,
-        .geom_scheduling_mode = .auto,
-        .max_raster_workers_per_job = 1,
+        .frame_batch_size_per_group = threading.frame_batch_size_per_group,
+        .max_geom_jobs_in_flight_per_group = threading.max_geom_jobs_in_flight_per_group,
+        .max_geom_workers_per_job = threading.max_geom_workers_per_job,
+        .geom_scheduling_mode = threading.geom_scheduling_mode,
+        .max_raster_workers_per_job = threading.max_raster_workers_per_job,
         .hull = raster_config.advanced.solver.oneroot.hull,
         .subpixel_center_map = .per_tile,
         .save_strategy = .memory,
@@ -275,6 +276,14 @@ pub fn applyRasterConfig(
     var raster_config = base_config;
     raster_config.render_mode = bench_args.render_mode;
     raster_config.parallel = .{ .threads = bench_args.total_threads };
+    raster_config.advanced.threading = .{
+        .render_group_count = bench_args.render_group_count,
+        .frame_batch_size_per_group = bench_args.frame_batch_size_per_group,
+        .max_geom_jobs_in_flight_per_group = bench_args.max_geom_jobs_in_flight_per_group,
+        .max_geom_workers_per_job = bench_args.max_geom_workers_per_job,
+        .geom_scheduling_mode = bench_args.geom_scheduling_mode,
+        .max_raster_workers_per_job = bench_args.max_raster_workers_per_job,
+    };
     raster_config.advanced.solver.oneroot.hull = bench_args.hull;
     raster_config.save_strategy = bench_args.save_strategy;
     raster_config.output.disk_save_overlap = bench_args.disk_save_overlap;

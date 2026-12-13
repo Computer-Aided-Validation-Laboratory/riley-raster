@@ -78,6 +78,7 @@ pub const InputValidationError = speckleparams.ValidationError || error{
     InvalidSubtessDivs,
     UnsupportedSubtessMeshType,
     InvalidTotalThreads,
+    InvalidRenderGroupCount,
     InvalidFrameBatchSize,
     InvalidGeomJobsInFlight,
     InvalidGeomWorkersPerJob,
@@ -278,6 +279,23 @@ fn checkRasterConfig(config: rasterconfig.RasterConfig) InputValidationError!voi
     switch (config.parallel) {
         .threads => |t| if (t == 0) return error.InvalidTotalThreads,
         else => {},
+    }
+    if (config.advanced.threading) |threading| {
+        if (threading.render_group_count) |group_count| {
+            if (group_count == 0) return error.InvalidRenderGroupCount;
+        }
+        if (threading.frame_batch_size_per_group == 0) {
+            return error.InvalidFrameBatchSize;
+        }
+        if (threading.max_geom_jobs_in_flight_per_group == 0) {
+            return error.InvalidGeomJobsInFlight;
+        }
+        if (threading.max_geom_workers_per_job == 0) {
+            return error.InvalidGeomWorkersPerJob;
+        }
+        if (threading.max_raster_workers_per_job == 0) {
+            return error.InvalidRasterWorkersPerJob;
+        }
     }
     if (config.advanced.raster.tile_size_min == 0) {
         return error.InvalidTileSizeMin;

@@ -115,6 +115,7 @@ pub const RasterConfig = @import("../rasterconfig.zig").RasterConfig;
 pub const ParallelConfig = @import("../rasterconfig.zig").ParallelConfig;
 pub const OutputConfig = @import("../rasterconfig.zig").OutputConfig;
 pub const AdvancedConfig = @import("../rasterconfig.zig").AdvancedConfig;
+pub const AdvancedThreading = @import("../rasterconfig.zig").AdvancedThreading;
 pub const RasterTuning = @import("../rasterconfig.zig").RasterTuning;
 pub const DistortionTuning = @import("../rasterconfig.zig").DistortionTuning;
 pub const SolverTuning = @import("../rasterconfig.zig").SolverTuning;

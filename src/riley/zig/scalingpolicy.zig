@@ -107,6 +107,7 @@ pub fn availableThreadBudget(config: rasterconfig.ParallelConfig) u16 {
 pub fn resolveRenderParallelPlan(
     workload: ParallelWorkload,
     parallel_config: rasterconfig.ParallelConfig,
+    threading_override: ?rasterconfig.AdvancedThreading,
 ) RenderParallelPlan {
     const thread_budget = availableThreadBudget(parallel_config);
 
@@ -117,10 +118,44 @@ pub fn resolveRenderParallelPlan(
         @intCast(@min(independent_jobs, std.math.maxInt(u16))),
     );
 
-    const render_group_count = @max(
+    const auto_render_group_count = @max(
         @as(u16, 1),
         @min(thread_budget, jobs_cap),
     );
+
+    if (threading_override) |adv| {
+        const render_group_count = if (adv.render_group_count) |rg|
+            @max(@as(u16, 1), @min(rg, thread_budget))
+        else
+            auto_render_group_count;
+
+        const workers_per_group = thread_budget / render_group_count +
+            @as(u16, @intFromBool(thread_budget % render_group_count != 0));
+
+        return .{
+            .total_threads = thread_budget,
+            .render_group_count = render_group_count,
+            .frame_batch_size_per_group = @max(@as(u16, 1), adv.frame_batch_size_per_group),
+            .max_geom_jobs_in_flight_per_group = @max(
+                @as(u16, 1),
+                adv.max_geom_jobs_in_flight_per_group,
+            ),
+            .max_geom_workers_per_job = @min(
+                workers_per_group,
+                @max(@as(u16, 1), adv.max_geom_workers_per_job),
+            ),
+            .geom_scheduling_mode = resolveGeometrySchedulingMode(
+                adv.geom_scheduling_mode,
+                workload.element_count,
+            ),
+            .max_raster_workers_per_job = @min(
+                workers_per_group,
+                @max(@as(u16, 1), adv.max_raster_workers_per_job),
+            ),
+        };
+    }
+
+    const render_group_count = auto_render_group_count;
 
     const workers_per_group = thread_budget / render_group_count +
         @as(u16, @intFromBool(thread_budget % render_group_count != 0));
@@ -328,7 +363,7 @@ test "resolveRenderParallelPlan single job serial" {
         .element_count = 100,
         .render_mode = .offline,
     };
-    const resolved = resolveRenderParallelPlan(workload, .serial);
+    const resolved = resolveRenderParallelPlan(workload, .serial, null);
     try std.testing.expectEqual(@as(u16, 1), resolved.total_threads);
     try std.testing.expectEqual(@as(u16, 1), resolved.render_group_count);
     try std.testing.expectEqual(@as(u16, 1), resolved.max_geom_workers_per_job);
@@ -342,7 +377,7 @@ test "resolveRenderParallelPlan single job 16 threads" {
         .element_count = 100,
         .render_mode = .offline,
     };
-    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 16 });
+    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 16 }, null);
     try std.testing.expectEqual(@as(u16, 16), resolved.total_threads);
     try std.testing.expectEqual(@as(u16, 1), resolved.render_group_count);
     try std.testing.expectEqual(@as(u16, 1), resolved.max_geom_workers_per_job);
@@ -356,7 +391,7 @@ test "resolveRenderParallelPlan 8 jobs 16 threads offline" {
         .element_count = 100,
         .render_mode = .offline,
     };
-    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 16 });
+    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 16 }, null);
     try std.testing.expectEqual(@as(u16, 16), resolved.total_threads);
     try std.testing.expectEqual(@as(u16, 8), resolved.render_group_count);
     try std.testing.expectEqual(@as(u16, 1), resolved.max_geom_workers_per_job);
@@ -370,7 +405,7 @@ test "resolveRenderParallelPlan reports largest remainder group" {
         .element_count = 100,
         .render_mode = .offline,
     };
-    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 7 });
+    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 7 }, null);
     try std.testing.expectEqual(@as(u16, 3), resolved.render_group_count);
     try std.testing.expectEqual(@as(u16, 3), resolved.max_raster_workers_per_job);
 }
@@ -382,7 +417,7 @@ test "resolveRenderParallelPlan 20 jobs 16 threads offline" {
         .element_count = 100,
         .render_mode = .offline,
     };
-    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 16 });
+    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 16 }, null);
     try std.testing.expectEqual(@as(u16, 16), resolved.total_threads);
     try std.testing.expectEqual(@as(u16, 16), resolved.render_group_count);
     try std.testing.expectEqual(@as(u16, 1), resolved.max_geom_workers_per_job);
@@ -396,7 +431,7 @@ test "resolveRenderParallelPlan in_order limits concurrency to cameras" {
         .element_count = 100,
         .render_mode = .in_order,
     };
-    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 16 });
+    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 16 }, null);
     try std.testing.expectEqual(@as(u16, 16), resolved.total_threads);
     try std.testing.expectEqual(@as(u16, 2), resolved.render_group_count);
     try std.testing.expectEqual(@as(u16, 8), resolved.max_raster_workers_per_job);
@@ -409,7 +444,35 @@ test "resolveRenderParallelPlan large geometry enables geom workers" {
         .element_count = 1_500_000,
         .render_mode = .offline,
     };
-    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 8 });
+    const resolved = resolveRenderParallelPlan(workload, .{ .threads = 8 }, null);
     try std.testing.expectEqual(@as(u16, 8), resolved.max_geom_workers_per_job);
     try std.testing.expectEqual(@as(u16, 8), resolved.max_raster_workers_per_job);
+}
+
+test "resolveRenderParallelPlan respects explicit AdvancedThreading overrides" {
+    const workload = ParallelWorkload{
+        .camera_count = 2,
+        .frame_count = 10,
+        .element_count = 100,
+        .render_mode = .offline,
+    };
+    const resolved = resolveRenderParallelPlan(
+        workload,
+        .{ .threads = 12 },
+        .{
+            .render_group_count = 2,
+            .frame_batch_size_per_group = 4,
+            .max_geom_jobs_in_flight_per_group = 3,
+            .max_geom_workers_per_job = 2,
+            .geom_scheduling_mode = .pack,
+            .max_raster_workers_per_job = 5,
+        },
+    );
+    try std.testing.expectEqual(@as(u16, 12), resolved.total_threads);
+    try std.testing.expectEqual(@as(u16, 2), resolved.render_group_count);
+    try std.testing.expectEqual(@as(u16, 4), resolved.frame_batch_size_per_group);
+    try std.testing.expectEqual(@as(u16, 3), resolved.max_geom_jobs_in_flight_per_group);
+    try std.testing.expectEqual(@as(u16, 2), resolved.max_geom_workers_per_job);
+    try std.testing.expectEqual(rasterconfig.GeometrySchedulingMode.pack, resolved.geom_scheduling_mode);
+    try std.testing.expectEqual(@as(u16, 5), resolved.max_raster_workers_per_job);
 }

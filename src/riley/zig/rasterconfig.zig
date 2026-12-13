@@ -52,11 +52,33 @@ pub const OutputConfig = struct {
     save_frame_buff_count: usize = buildconfig.SaveFrameBuffCount,
 };
 
-/// Groups raster, lens-distortion, and geometry-solver tuning options.
+/// Groups raster, lens-distortion, geometry-solver, and optional explicit threading tuning.
 pub const AdvancedConfig = struct {
     raster: RasterTuning = .{},
     distortion: DistortionTuning = .{},
     solver: SolverTuning = .{},
+    /// When `null`, Riley infers render groups, batching, and worker counts from
+    /// `RasterConfig.parallel` and the scene workload. When non-null, these settings
+    /// control the scheduler directly.
+    threading: ?AdvancedThreading = null,
+};
+
+/// Direct low-level control over render-group topology, frame batching, and per-stage
+/// worker limits. Used only when `RasterConfig.advanced.threading` is non-null.
+pub const AdvancedThreading = struct {
+    /// Optional explicit render-group count (must be >= 1 when set). When `null`,
+    /// Riley infers the group count from `RasterConfig.parallel` and the workload.
+    render_group_count: ?u16 = null,
+    /// Maximum number of frame-camera jobs assigned to one render-group batch.
+    frame_batch_size_per_group: u16 = 1,
+    /// Maximum number of geometry jobs a render group may have active at once.
+    max_geom_jobs_in_flight_per_group: u16 = 1,
+    /// Maximum number of workers a single geometry job may use internally.
+    max_geom_workers_per_job: u16 = 1,
+    /// Policy for distributing render-group workers across geometry jobs.
+    geom_scheduling_mode: GeometrySchedulingMode = .auto,
+    /// Maximum number of workers the active raster job in a render group may use.
+    max_raster_workers_per_job: u16 = 1,
 };
 
 /// Overrides or bounds the automatically chosen tile, stripe, and raster buffer settings.

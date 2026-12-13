@@ -318,6 +318,7 @@ fn resolveRenderParallelPlan(
     return scalingpolicy.resolveRenderParallelPlan(
         workload,
         config.parallel,
+        config.advanced.threading,
     );
 }
 
@@ -554,7 +555,10 @@ fn dispatchFrameJobsOffline(
         .images_arr = images_arr,
         .bench_capture = bench_capture,
         .total_scene_elems = maxCameraMeshElems(camera_meshes),
-        .batch_size = 1,
+        .batch_size = if (config.advanced.threading) |threading|
+            @max(@as(usize, 1), threading.frame_batch_size_per_group)
+        else
+            1,
         .err_state = &err_state,
     };
 
@@ -640,6 +644,7 @@ fn processOfflineRenderGroupLoop(
             render_group.io,
             render_group.workers,
             shared.total_scene_elems,
+            shared.config,
             jobs,
         );
 
@@ -694,7 +699,10 @@ fn dispatchFrameJobsInOrder(
     bench_capture: ?[]report.FrameBenchCapture,
 ) !void {
     const total_scene_elems = maxCameraMeshElems(camera_meshes);
-    const batch_size = 1;
+    const batch_size: usize = if (config.advanced.threading) |threading|
+        @max(@as(usize, 1), threading.frame_batch_size_per_group)
+    else
+        1;
 
     for (0..num_time) |frame_idx| {
         var err_state = FrameJobErrorState{};
@@ -803,6 +811,7 @@ fn processInOrderRenderGroupLoop(
             render_group.io,
             render_group.workers,
             shared.total_scene_elems,
+            shared.config,
             jobs,
         );
 
@@ -963,18 +972,29 @@ fn processGeometryBatch(
     io: std.Io,
     group_workers: u16,
     total_scene_elems: usize,
+    config: rasterconfig.RasterConfig,
     jobs: []PreparedFrameJob,
 ) !void {
     const geom_mode = scalingpolicy.resolveGeometrySchedulingMode(
-        .auto,
+        if (config.advanced.threading) |threading| threading.geom_scheduling_mode else .auto,
         total_scene_elems,
     );
 
-    const max_geom_workers: u16 = if (total_scene_elems >=
+    const max_geom_workers: u16 = if (config.advanced.threading) |threading|
+        @max(@as(u16, 1), threading.max_geom_workers_per_job)
+    else if (total_scene_elems >=
         scalingpolicy.GEOM_THREADING_ELEMENT_THRESHOLD and group_workers > 1)
         group_workers
     else
         1;
+
+    const spread_jobs_cap: usize = if (config.advanced.threading) |threading|
+        @min(
+            @as(usize, @max(@as(u16, 1), threading.max_geom_jobs_in_flight_per_group)),
+            @as(usize, @max(@as(u16, 1), group_workers)),
+        )
+    else
+        @as(usize, @max(@as(u16, 1), group_workers));
 
     var wave_start: usize = 0;
 
@@ -982,10 +1002,7 @@ fn processGeometryBatch(
         const jobs_remaining = jobs.len - wave_start;
 
         const wave_jobs = switch (geom_mode) {
-            .spread => @min(
-                jobs_remaining,
-                @as(usize, @max(@as(u16, 1), group_workers)),
-            ),
+            .spread => @min(jobs_remaining, spread_jobs_cap),
             .pack => @min(@as(usize, 1), jobs_remaining),
             .auto => unreachable,
         };
@@ -1027,8 +1044,11 @@ fn processRasterBatch(
     save_overlap: ?*saveoverlap.SaveOverlap,
     jobs: []PreparedFrameJob,
 ) !void {
-    _ = config;
-    const raster_workers = @max(@as(u16, 1), group_workers);
+    const group_cap = @max(@as(u16, 1), group_workers);
+    const raster_workers = if (config.advanced.threading) |threading|
+        @min(group_cap, @max(@as(u16, 1), threading.max_raster_workers_per_job))
+    else
+        group_cap;
 
     for (jobs) |*job| {
         defer job.deinit(group_alloc);

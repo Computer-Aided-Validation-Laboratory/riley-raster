@@ -83,6 +83,7 @@ pub const RasterConfig = core.RasterConfig;
 pub const ParallelConfig = core.ParallelConfig;
 pub const OutputConfig = core.OutputConfig;
 pub const AdvancedConfig = core.AdvancedConfig;
+pub const AdvancedThreading = core.AdvancedThreading;
 pub const RasterTuning = core.RasterTuning;
 pub const DistortionTuning = core.DistortionTuning;
 pub const SolverTuning = core.SolverTuning;

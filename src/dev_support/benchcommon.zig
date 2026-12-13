@@ -378,6 +378,50 @@ pub fn writeBenchmarkConfig(
         "active_threads_total_max={d}\n",
         .{active_threads_total},
     );
+    if (config.advanced.threading) |threading| {
+        try writer.print(
+            "frame_batch_size_per_group={d}\n",
+            .{threading.frame_batch_size_per_group},
+        );
+        try writer.print(
+            "max_geom_jobs_in_flight_per_group={d}\n",
+            .{threading.max_geom_jobs_in_flight_per_group},
+        );
+        try writer.print(
+            "max_geom_workers_per_job={d}\n",
+            .{threading.max_geom_workers_per_job},
+        );
+        try writer.print(
+            "geom_scheduling_mode={s}\n",
+            .{@tagName(threading.geom_scheduling_mode)},
+        );
+        try writer.print(
+            "max_raster_workers_per_job={d}\n",
+            .{threading.max_raster_workers_per_job},
+        );
+        try writer.print(
+            "active_threads_raster_max={d}\n",
+            .{calcActiveThreadsRaster(
+                render_group_workers,
+                threading.max_raster_workers_per_job,
+            )},
+        );
+        try writer.print(
+            "active_threads_geom_spread_max={d}\n",
+            .{calcActiveThreadsGeomSpread(
+                render_group_workers,
+                threading.max_geom_jobs_in_flight_per_group,
+                threading.max_geom_workers_per_job,
+            )},
+        );
+        try writer.print(
+            "active_threads_geom_pack_max={d}\n",
+            .{calcActiveThreadsGeomPack(
+                render_group_workers,
+                threading.max_geom_workers_per_job,
+            )},
+        );
+    }
     const hull = config.advanced.solver.oneroot.hull;
     const hull_mode = if (hull.mode == .on_binning_and_pre_newton)
         (if (hull.fallback == .convex) "on_convex_fallback" else "on_no_fallback")
