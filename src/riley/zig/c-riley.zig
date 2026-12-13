@@ -183,6 +183,8 @@ pub const CCameraInput = extern struct {
     roi_cent_world: CVec3F64,
     focal_length: F,
     sub_sample: u32,
+    has_principal_point_px: u8,
+    principal_point_px: CVec2F64,
     background_value: F,
     distort: CDistort,
     psf: CPSF,
@@ -391,6 +393,7 @@ pub const CShaderEntry = extern struct {
 pub const CMeshInput = extern struct {
     mesh_type: u32,
     normal_type: u32,
+    subtess_divs: u8,
     coords: CArray2DF64,
     connect: CArray2DUsize,
     disp: CArray3DF64,
@@ -432,6 +435,13 @@ pub const CRasterConfig = extern struct {
     buffer_mode: u32,
     output_name_format: ?[*:0]const u8,
     edge_spacing_px: F,
+    has_advanced_threading: u8,
+    threading_render_group_count: u16,
+    threading_frame_batch_size_per_group: u16,
+    threading_max_geom_jobs_in_flight_per_group: u16,
+    threading_max_geom_workers_per_job: u16,
+    threading_geom_scheduling_mode: u32,
+    threading_max_raster_workers_per_job: u16,
 };
 
 pub const RILEY_SOLVER_MULTIROOT_FAST: u32 = 1;
@@ -444,6 +454,9 @@ pub const RILEY_HULL_FALLBACK_NONE: u32 = 0;
 pub const RILEY_HULL_FALLBACK_CONVEX: u32 = 1;
 pub const RILEY_PATCH_CERTIFICATE_BERNSTEIN: u32 = 0;
 pub const RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU: u32 = 1;
+pub const RILEY_GEOM_SCHEDULING_SPREAD: u32 = 0;
+pub const RILEY_GEOM_SCHEDULING_PACK: u32 = 1;
+pub const RILEY_GEOM_SCHEDULING_AUTO: u32 = 2;
 
 fn clearLastError() void {
     @memset(last_error_buf[0..], 0);
@@ -1253,6 +1266,10 @@ fn buildCameraInput(
         .roi_cent_world = cVec3ToVec3(in_camera.roi_cent_world),
         .focal_length = in_camera.focal_length,
         .sub_sample = in_camera.sub_sample,
+        .principal_point_px = if (in_camera.has_principal_point_px != 0)
+            .{ in_camera.principal_point_px.x, in_camera.principal_point_px.y }
+        else
+            null,
         .background_value = in_camera.background_value,
         .distort = try distortFromC(&in_camera.distort),
         .psf = try psfFromC(&in_camera.psf),
@@ -1845,6 +1862,7 @@ fn buildMeshInput(allocator: std.mem.Allocator, in_mesh: *const CMeshInput) !ril
     var mesh: riley.MeshInput = .{
         .mesh_type = mesh_type,
         .normal_type = try normalTypeFromC(in_mesh.normal_type),
+        .subtess_divs = if (in_mesh.subtess_divs == 0) null else in_mesh.subtess_divs,
         .coords = try buildCoordsFromC(&in_mesh.coords),
         .connect = try buildConnectFromC(&in_mesh.connect),
         .disp = disp.field,
@@ -2023,6 +2041,25 @@ fn buildRasterConfig(
         config.output_name_format = std.mem.span(format);
     }
 
+    if (in_config.has_advanced_threading != 0) {
+        config.advanced.threading = .{
+            .render_group_count = if (in_config.threading_render_group_count == 0)
+                null
+            else
+                in_config.threading_render_group_count,
+            .frame_batch_size_per_group = in_config.threading_frame_batch_size_per_group,
+            .max_geom_jobs_in_flight_per_group = in_config.threading_max_geom_jobs_in_flight_per_group,
+            .max_geom_workers_per_job = in_config.threading_max_geom_workers_per_job,
+            .geom_scheduling_mode = switch (in_config.threading_geom_scheduling_mode) {
+                RILEY_GEOM_SCHEDULING_SPREAD => .spread,
+                RILEY_GEOM_SCHEDULING_PACK => .pack,
+                RILEY_GEOM_SCHEDULING_AUTO => .auto,
+                else => return error.InvalidGeomSchedulingMode,
+            },
+            .max_raster_workers_per_job = in_config.threading_max_raster_workers_per_job,
+        };
+    }
+
     return config;
 }
 
@@ -2063,6 +2100,18 @@ pub export fn rileyDefaultRasterConfig(out_config: *CRasterConfig) void {
         .bernstein => RILEY_PATCH_CERTIFICATE_BERNSTEIN,
         .bernstein_solzhu => RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU,
     };
+    const default_threading: riley.AdvancedThreading = .{};
+    result.has_advanced_threading = 0;
+    result.threading_render_group_count = 0;
+    result.threading_frame_batch_size_per_group = default_threading.frame_batch_size_per_group;
+    result.threading_max_geom_jobs_in_flight_per_group = default_threading.max_geom_jobs_in_flight_per_group;
+    result.threading_max_geom_workers_per_job = default_threading.max_geom_workers_per_job;
+    result.threading_geom_scheduling_mode = switch (default_threading.geom_scheduling_mode) {
+        .spread => RILEY_GEOM_SCHEDULING_SPREAD,
+        .pack => RILEY_GEOM_SCHEDULING_PACK,
+        .auto => RILEY_GEOM_SCHEDULING_AUTO,
+    };
+    result.threading_max_raster_workers_per_job = default_threading.max_raster_workers_per_job;
     out_config.* = result;
 }
 
@@ -2124,6 +2173,11 @@ fn cameraInputToC(in_camera: riley.CameraInput) CCameraInput {
         .roi_cent_world = vec3ToCVec3(in_camera.roi_cent_world),
         .focal_length = in_camera.focal_length,
         .sub_sample = in_camera.sub_sample,
+        .has_principal_point_px = @intFromBool(in_camera.principal_point_px != null),
+        .principal_point_px = if (in_camera.principal_point_px) |pp|
+            .{ .x = pp[0], .y = pp[1] }
+        else
+            .{ .x = 0.0, .y = 0.0 },
         .background_value = in_camera.background_value,
         .render_format_tag = switch (in_camera.render_format) {
             .mono => 0,

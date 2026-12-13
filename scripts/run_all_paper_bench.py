@@ -94,7 +94,7 @@ def main() -> int:
     dicuq_cases = experiment_8_paper_cases(max_threads=args.max_threads)
     for case in dicuq_cases:
         options = list(case["args"])
-        options[options.index("--sample-mode") + 1] = "lut_lerp"
+        options[options.index("--sample-mode") + 1] = "direct"
         if args.smoke:
             threads = options[options.index("--total-threads") + 1]
             save = options[options.index("--save-strategy") + 1]

@@ -128,7 +128,7 @@ pub fn main(init: std.process.Init) !void {
         .tex = texture,
         .samp_cfg = .{
             .sample = .cubic_catmull_rom,
-            .mode = if (paper) .lut_lerp else .direct,
+            .mode = .direct,
         },
 
         .scaling = .none,

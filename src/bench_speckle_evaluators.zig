@@ -267,7 +267,7 @@ const Options = struct {
         };
     }
     fn textureConfig(self: Options) texturetypes.TexSampConfig {
-        return .{ .sample = self.texture_filter, .mode = if (self.texture_filter == .cubic_catmull_rom) .lut_lerp else .direct };
+        return .{ .sample = self.texture_filter, .mode = .direct };
     }
     fn rasterConfig(self: Options) rasterconfig.RasterConfig {
         return .{ .parallel = .{ .threads = self.threads }, .save_strategy = if (self.mode == .evaluation) .none else .memory };
@@ -610,7 +610,7 @@ test "speckle benchmark resource metrics distinguish live records from capacity"
 test "speckle benchmark named options and default gate" {
     const defaults = try Options.parse(&.{"bench"});
     try std.testing.expectEqual([2]u32{ 3840, 2160 }, defaults.pixels());
-    try std.testing.expectEqualDeep(texturetypes.TexSampConfig{ .sample = .cubic_catmull_rom, .mode = .lut_lerp }, defaults.textureConfig());
+    try std.testing.expectEqualDeep(texturetypes.TexSampConfig{ .sample = .cubic_catmull_rom, .mode = .direct }, defaults.textureConfig());
     for ([_][]const u8{ "nearest", "linear", "cubic_catmull_rom" }) |filter| {
         const opts = try Options.parse(&.{ "bench", "--evaluator", "texture", "--texture-filter", filter });
         try std.testing.expectEqualStrings(filter, @tagName(opts.textureConfig().sample));

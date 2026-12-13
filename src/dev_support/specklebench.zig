@@ -353,11 +353,11 @@ pub const Evaluation = struct {
     }
 
     pub fn evaluateTexture(self: *Evaluation, shader: TextureShader, frames: usize) !void {
-        if (shader.samp_cfg.mode != (if (shader.samp_cfg.sample == .cubic_catmull_rom) texturetypes.TexSampMode.lut_lerp else texturetypes.TexSampMode.direct)) return error.UnsupportedBenchmarkTextureMode;
+        if (shader.samp_cfg.mode != texturetypes.TexSampMode.direct) return error.UnsupportedBenchmarkTextureMode;
         switch (shader.samp_cfg.sample) {
             .nearest => try self.evaluateKernel(null, .{ .sample = .nearest }, shader, frames),
             .linear => try self.evaluateKernel(null, .{ .sample = .linear }, shader, frames),
-            .cubic_catmull_rom => try self.evaluateKernel(null, .{ .sample = .cubic_catmull_rom, .mode = .lut_lerp }, shader, frames),
+            .cubic_catmull_rom => try self.evaluateKernel(null, .{ .sample = .cubic_catmull_rom, .mode = .direct }, shader, frames),
             else => return error.UnsupportedBenchmarkTextureFilter,
         }
     }

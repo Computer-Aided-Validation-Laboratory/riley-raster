@@ -88,6 +88,8 @@ size_t rileyTestAbiLayout(size_t index) {
         offsetof(CCameraInput, roi_cent_world),
         offsetof(CCameraInput, focal_length),
         offsetof(CCameraInput, sub_sample),
+        offsetof(CCameraInput, has_principal_point_px),
+        offsetof(CCameraInput, principal_point_px),
         offsetof(CCameraInput, background_value),
         offsetof(CCameraInput, distort),
         offsetof(CCameraInput, psf),
@@ -236,6 +238,7 @@ size_t rileyTestAbiLayout(size_t index) {
         sizeof(CMeshInput), _Alignof(CMeshInput),
         offsetof(CMeshInput, mesh_type),
         offsetof(CMeshInput, normal_type),
+        offsetof(CMeshInput, subtess_divs),
         offsetof(CMeshInput, coords),
         offsetof(CMeshInput, connect),
         offsetof(CMeshInput, disp),
@@ -274,6 +277,13 @@ size_t rileyTestAbiLayout(size_t index) {
         offsetof(CRasterConfig, buffer_mode),
         offsetof(CRasterConfig, output_name_format),
         offsetof(CRasterConfig, edge_spacing_px),
+        offsetof(CRasterConfig, has_advanced_threading),
+        offsetof(CRasterConfig, threading_render_group_count),
+        offsetof(CRasterConfig, threading_frame_batch_size_per_group),
+        offsetof(CRasterConfig, threading_max_geom_jobs_in_flight_per_group),
+        offsetof(CRasterConfig, threading_max_geom_workers_per_job),
+        offsetof(CRasterConfig, threading_geom_scheduling_mode),
+        offsetof(CRasterConfig, threading_max_raster_workers_per_job),
     };
     return layout[index];
 }

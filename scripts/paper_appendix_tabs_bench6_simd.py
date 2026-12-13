@@ -28,7 +28,7 @@ BENCH6_ELEMENT_CASES = [("tri3", "tri3"), *ELEMENT_CASES]
 TAB_BENCH6_CAPTION = (
     "Single-thread end-to-end timings and throughputs by x86-64 CPU target "
     "(\\texttt{-mcpu}) comparing scalar and 8-wide \\texttt{f64} SIMD kernels "
-    "with adaptive hulls enabled (\\texttt{sphere2000}, Catmull--Rom LUT-lerp "
+    "with adaptive hulls enabled (\\texttt{sphere2000}, Catmull--Rom direct "
     "shader, 25 repetitions). Values are reported as median $\\pm$ median "
     "absolute deviation (MAD)."
 )

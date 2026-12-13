@@ -32,6 +32,9 @@ extern "C" {
 #define RILEY_HULL_FALLBACK_CONVEX (1u)
 #define RILEY_PATCH_CERTIFICATE_BERNSTEIN (0u)
 #define RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU (1u)
+#define RILEY_GEOM_SCHEDULING_SPREAD (0u)
+#define RILEY_GEOM_SCHEDULING_PACK (1u)
+#define RILEY_GEOM_SCHEDULING_AUTO (2u)
 
 /// Two-component unsigned 32-bit vector, used for pixel counts in x and y.
 typedef struct CVec2U32 {
@@ -163,6 +166,8 @@ typedef struct CCameraInput {
     CVec3F64 roi_cent_world;
     double focal_length;
     uint32_t sub_sample;
+    uint8_t has_principal_point_px;
+    CVec2F64 principal_point_px;
     double background_value;
     CDistort distort;
     CPSF psf;
@@ -379,6 +384,7 @@ typedef struct CShaderEntry {
 typedef struct CMeshInput {
     uint32_t mesh_type;
     uint32_t normal_type;
+    uint8_t subtess_divs;
     CArray2DF64 coords;
     CArray2DUsize connect;
     CArray3DF64 disp;
@@ -420,6 +426,13 @@ typedef struct CRasterConfig {
     uint32_t buffer_mode;
     const char* output_name_format;
     double edge_spacing_px;
+    uint8_t has_advanced_threading;
+    uint16_t threading_render_group_count;
+    uint16_t threading_frame_batch_size_per_group;
+    uint16_t threading_max_geom_jobs_in_flight_per_group;
+    uint16_t threading_max_geom_workers_per_job;
+    uint32_t threading_geom_scheduling_mode;
+    uint16_t threading_max_raster_workers_per_job;
 } CRasterConfig;
 
 size_t rileyGetLastError(uint8_t * out_buf, size_t out_buf_len);

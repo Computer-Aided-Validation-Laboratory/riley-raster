@@ -186,6 +186,7 @@ class Camera:
     render_format: Any = RenderFormat.mono
     render_channels: int = 1
     output_files: tuple[ImageSaveOpts, ...] | list[ImageSaveOpts] | None = None
+    principal_point_px: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         self.render_format = RenderFormat(self.render_format)
@@ -297,6 +298,47 @@ class RenderMode(IntEnum):
     offline = 1
 
 
+class GeometrySchedulingMode(IntEnum):
+    """Policy for distributing render-group workers across geometry jobs."""
+
+    spread = 0
+    pack = 1
+    auto = 2
+
+
+@dataclass(slots=True)
+class AdvancedThreading:
+    """Explicit low-level render-group, batching, and per-stage worker controls."""
+
+    render_group_count: int | None = None
+    frame_batch_size_per_group: int = 1
+    max_geom_jobs_in_flight_per_group: int = 1
+    max_geom_workers_per_job: int = 1
+    geom_scheduling_mode: int = GeometrySchedulingMode.auto
+    max_raster_workers_per_job: int = 1
+
+    def __post_init__(self) -> None:
+        if self.render_group_count is not None:
+            if isinstance(self.render_group_count, bool) or not isinstance(
+                self.render_group_count, Integral
+            ):
+                raise TypeError("render_group_count must be a positive integer or None.")
+            if self.render_group_count < 1 or self.render_group_count > 65535:
+                raise ValueError("render_group_count must be between 1 and 65535.")
+        for field_name in (
+            "frame_batch_size_per_group",
+            "max_geom_jobs_in_flight_per_group",
+            "max_geom_workers_per_job",
+            "max_raster_workers_per_job",
+        ):
+            val = getattr(self, field_name)
+            if isinstance(val, bool) or not isinstance(val, Integral):
+                raise TypeError(f"{field_name} must be an integer.")
+            if val < 1 or val > 65535:
+                raise ValueError(f"{field_name} must be between 1 and 65535.")
+        self.geom_scheduling_mode = GeometrySchedulingMode(self.geom_scheduling_mode)
+
+
 @dataclass(slots=True)
 class RasterConfig:
     """Control render scheduling, output, validation and raster tuning.
@@ -351,9 +393,12 @@ class RasterConfig:
     oneroot_hull_fallback: int = 0
     oneroot_nodal_bbox_padding_fraction: float = 0.15
     multiroot_patch_certificate: int = 1
+    threading: AdvancedThreading | None = None
 
     def __post_init__(self) -> None:
         _check_parallel(self.parallel)
+        if self.threading is not None and not isinstance(self.threading, AdvancedThreading):
+            raise TypeError("threading must be an AdvancedThreading instance or None.")
 
 
 def _check_parallel(parallel: Any) -> None:
@@ -1131,6 +1176,7 @@ class Mesh:
     disp: np.ndarray | None
     shaders: MeshShaderSet
     normal_type: NormalType = NormalType.exact
+    subtess_divs: int | None = None
 
 
 class ImageFormat(IntEnum):

@@ -26,6 +26,9 @@ cdef extern from "riley.h":
     const uint32_t RILEY_HULL_FALLBACK_CONVEX
     const uint32_t RILEY_PATCH_CERTIFICATE_BERNSTEIN
     const uint32_t RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU
+    const uint32_t RILEY_GEOM_SCHEDULING_SPREAD
+    const uint32_t RILEY_GEOM_SCHEDULING_PACK
+    const uint32_t RILEY_GEOM_SCHEDULING_AUTO
 
     ctypedef struct CVec2U32:
         uint32_t x
@@ -125,6 +128,8 @@ cdef extern from "riley.h":
         CVec3F64 roi_cent_world
         double focal_length
         uint32_t sub_sample
+        uint8_t has_principal_point_px
+        CVec2F64 principal_point_px
         double background_value
         CDistort distort
         CPSF psf
@@ -291,6 +296,7 @@ cdef extern from "riley.h":
     ctypedef struct CMeshInput:
         uint32_t mesh_type
         uint32_t normal_type
+        uint8_t subtess_divs
         CArray2DF64 coords
         CArray2DUsize connect
         CArray3DF64 disp
@@ -330,6 +336,13 @@ cdef extern from "riley.h":
         uint32_t buffer_mode
         const char* output_name_format
         double edge_spacing_px
+        uint8_t has_advanced_threading
+        uint16_t threading_render_group_count
+        uint16_t threading_frame_batch_size_per_group
+        uint16_t threading_max_geom_jobs_in_flight_per_group
+        uint16_t threading_max_geom_workers_per_job
+        uint32_t threading_geom_scheduling_mode
+        uint16_t threading_max_raster_workers_per_job
 
     size_t rileyGetLastError(uint8_t * out_buf, size_t out_buf_len)
     void rileyDefaultRasterConfig(CRasterConfig * out_config)

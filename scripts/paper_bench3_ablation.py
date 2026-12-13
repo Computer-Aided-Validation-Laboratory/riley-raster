@@ -36,8 +36,8 @@ TABLE_SPEEDUP_CAPTION = (
 BENCH_NAME = "bench_sphere2000"
 EXPERIMENT_DIR = "experiment_1"
 SAVE_STRATEGY = "memory"
-REPRESENTATIVE_SHADER_LABEL = "Catmull--Rom LUT-lerp"
-REPRESENTATIVE_CASE_SUFFIX = "tex8_grey_cubic_catmull_rom_lut_lerp"
+REPRESENTATIVE_SHADER_LABEL = "Catmull--Rom direct"
+REPRESENTATIVE_CASE_SUFFIX = "tex8_grey_cubic_catmull_rom_direct"
 
 ELEMENT_CASES = [
     ("quad4", "quad4"),

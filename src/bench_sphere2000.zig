@@ -100,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
     };
     const samp_cfgs = [_]textypes.TexSampConfig{
         .{ .sample = .linear, .mode = .direct },
-        .{ .sample = .cubic_catmull_rom, .mode = .lut_lerp },
+        .{ .sample = .cubic_catmull_rom, .mode = .direct },
         .{ .sample = .cubic_mitchell_netravali, .mode = .lut_lerp },
         .{ .sample = .lanczos3, .mode = .lut_lerp },
         .{ .sample = .cubic_bspline, .mode = .lut_lerp },
@@ -164,7 +164,7 @@ pub fn main(init: std.process.Init) !void {
         for (shader_types) |st| {
             if (bench_args.smoke and st != .nodal_grey) continue;
             for (samp_cfgs) |sc| {
-                if (paper and (st != .tex8_grey or sc.sample != .cubic_catmull_rom or sc.mode != .lut_lerp)) continue;
+                if (paper and (st != .tex8_grey or sc.sample != .cubic_catmull_rom or sc.mode != .direct)) continue;
                 if (bench_args.smoke and sc.sample != .linear) continue;
                 const samp_cfg = if (st == .tex8_grey or st == .tex8_rgb) sc else null;
                 const case_name = try common.calcCaseName(
