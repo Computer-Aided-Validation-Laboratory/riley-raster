@@ -54,9 +54,9 @@ VIEW_PRESETS: dict[str, tuple[float, float, str]] = {
     "faceon": (0.0, 1.12, "bench5_cylinder_tess_faceon"),
 }
 
-THREADS: int = 1
+THREADS: int = 4
 REND_WARMUP: int = 1
-REND_REPS: int = 5
+REND_REPS: int = 25
 PRECISION: str = "f64"
 SIMD: str = "on"
 
@@ -744,9 +744,12 @@ def main() -> None:
             )
 
     tables_dir = out_root / "tables"
-    write_csv(tables_dir / "accuracy_errors.csv", all_acc_full)
-    write_csv(tables_dir / "accuracy_errors_6pxsubsetcrop.csv", all_acc_crop)
-    write_csv(tables_dir / "render_timings.csv", all_rend_rows)
+    if all_acc_full:
+        write_csv(tables_dir / "accuracy_errors.csv", all_acc_full)
+    if all_acc_crop:
+        write_csv(tables_dir / "accuracy_errors_6pxsubsetcrop.csv", all_acc_crop)
+    if all_rend_rows:
+        write_csv(tables_dir / "render_timings.csv", all_rend_rows)
     if all_acc_crop and all_rend_rows:
         plot_error_vs_speed_summary(
             all_acc_crop,

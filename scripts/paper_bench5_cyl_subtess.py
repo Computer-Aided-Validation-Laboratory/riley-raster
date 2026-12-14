@@ -65,23 +65,19 @@ DIFF_FIG_SIZE: tuple[float, float] = (3.2, 2.2)
 DIFF_CBAR_TICK_SIZE: float = 17.0
 PLOT_DPI: float = float(PLOT_RESOLUTION_DPI)
 
-TABLE_CAPTION: str = (
-    "Face-on compressed cylinder ($0^\\circ$ pitch, 5~MPx, $13.62\\,\\mu\\text{m/px}$, "
-    "deformed state, single-threaded \\texttt{f64} with SIMD enabled): deformed 3D "
-    "coordinate and displacement errors under a 6-pixel DIC half-subset boundary crop "
-    "($r_{\\mathrm{px}}=4\\times 4$) and end-to-end speckle-texture render throughput "
-    "(cubic Catmull--Rom direct shader, 2 frames) for native higher-order elements versus "
-    "in-core \\texttt{tri3} sub-tessellation. Bold entries mark the subdivision level "
-    "achieving 3D displacement $\\text{RMSE} < 10^{-4}$~px; curved quadratic elements "
-    "remain at $4.9\\text{--}7.0\\times 10^{-4}$~px coordinate RMSE even at "
-    "$7.7\\text{--}17.7\\times 10^{6}$ triangles. Ratio denotes end-to-end render time "
-    "relative to the native parent element ($>1\\times$ indicates slower than native Newton)."
+TABLE_CAPTION_TEMPLATE: str = (
+    "Higher-order native Newton solver versus \\texttt{{tri3}} sub-tessellation accuracy "
+    "(6-pixel cropped deformed RMSE) and end-to-end render performance ({threads_desc}, "
+    "median of {reps} repetitions) across increasing edge subdivisions $d$ targeting "
+    "$10^{{-4}}$~px displacement accuracy. Bold entries mark the first subdivision level "
+    "achieving displacement $\\text{{RMSE}} < 10^{{-4}}$~px; Ratio is end-to-end render "
+    "time relative to the native parent element."
 )
 TABLE_LABEL: str = "tab:bench5_cyl_subtess"
 
 FIG_CAPTION: str = (
-    "Sub-tessellation convergence for the deformed face-on \\texttt{tri6} cylinder "
-    "($0^\\circ$ pitch, $13.62\\,\\mu\\text{m/px}$). The native \\texttt{tri6} speckle "
+    "Sub-tessellation convergence for the deformed face-on \\texttt{tri6} cylinder. "
+    "The native \\texttt{tri6} speckle "
     "render is shown at the top, followed by signed axial displacement ($u_y$) difference "
     "maps in pixel-equivalent units [px] under a 6-pixel boundary crop ($r_{\\mathrm{px}}=4\\times 4$) "
     "in descending edge-subdivision order ($d=80, 32, 2$), and the coarsest "
@@ -232,11 +228,15 @@ def build_table_tex(
             body_lines.append("\\midrule")
 
     body = "\n".join(body_lines)
+    threads = int(timing_rows[0]["threads"])
+    reps = int(timing_rows[0]["reps"])
+    threads_desc = "single-threaded" if threads == 1 else f"{threads}-threaded"
+    table_caption = TABLE_CAPTION_TEMPLATE.format(threads_desc=threads_desc, reps=reps)
     return (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
         "\\setlength{\\tabcolsep}{4pt}\n"
-        f"\\caption{{{TABLE_CAPTION}}}\n"
+        f"\\caption{{{table_caption}}}\n"
         f"\\label{{{TABLE_LABEL}}}\n"
         "\\begin{tabular}{@{}lrrrrrrrr@{}}\n"
         "\\toprule\n"
