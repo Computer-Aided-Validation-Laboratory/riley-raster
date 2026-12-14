@@ -126,6 +126,7 @@ EXPERIMENT_7_GEOM_JOBS_IN_FLIGHT_VALUES = EXPERIMENT_5_GEOM_JOBS_IN_FLIGHT_VALUE
 EXPERIMENT_8_TOTAL_ACTIVE_THREADS = TOTAL_ACTIVE_THREADS
 EXPERIMENT_8_SAVE_STRATEGIES = SAVE_STRATEGIES
 EXPERIMENT_8_DISTORT_MODES = ["none", "mild_barrel"]
+EXPERIMENT_8_DISTORT_SUBPX_MAPS = ["per_tile", "full_in_mem"]
 
 
 
@@ -217,9 +218,11 @@ def make_case(
     save_strategy: str,
     disk_save_overlap: bool = False,
     distort: str = "none",
+    subpixel_center_map: str = "per_tile",
 ) -> dict[str, object]:
     workers_group = workers_per_group(total_threads, render_group_count)
     distort_suffix = "" if distort == "none" else f"_distort-{distort}"
+    subpx_suffix = "" if subpixel_center_map == "per_tile" else f"_subpxmap-{subpixel_center_map}"
     case_name = (
         "bench_dicuq"
         f"_threads-{total_threads}"
@@ -234,6 +237,7 @@ def make_case(
         f"_save-{save_strategy}"
         f"_overlap-{str(disk_save_overlap).lower()}"
         f"{distort_suffix}"
+        f"{subpx_suffix}"
     )
     args = [
         "--render-group-count",
@@ -263,6 +267,8 @@ def make_case(
     ]
     if distort != "none":
         args.extend(["--distort", distort])
+    if subpixel_center_map != "per_tile":
+        args.extend(["--subpixel-center-map", subpixel_center_map])
     return {
         "experiment": experiment,
         "case_name": case_name,
@@ -539,27 +545,30 @@ def experiment_8_paper_cases(max_threads: int | None = None) -> list[dict[str, o
             thread_list.append(max_threads)
     cases: list[dict[str, object]] = []
     for distort in EXPERIMENT_8_DISTORT_MODES:
-        for total_threads in thread_list:
-            # Run both 1xT (single group, all T threads on raster) and Tx1 (T groups x 1 worker, best E2E).
-            group_counts = [1] if total_threads == 1 else [1, total_threads]
-            for render_group_count in group_counts:
-                group_workers = workers_per_group(total_threads, render_group_count)
-                for save_strategy in EXPERIMENT_8_SAVE_STRATEGIES:
-                    cases.append(
-                        make_case(
-                            experiment="experiment_8_paper",
-                            total_threads=total_threads,
-                            render_group_count=render_group_count,
-                            render_mode="offline",
-                            frame_batch_size_per_group=group_workers,
-                            max_geom_jobs_in_flight_per_group=group_workers,
-                            max_geom_workers_per_job=1,
-                            geom_scheduling_mode="spread",
-                            max_raster_workers_per_job=group_workers,
-                            save_strategy=save_strategy,
-                            distort=distort,
+        subpx_maps = ["per_tile"] if distort == "none" else list(EXPERIMENT_8_DISTORT_SUBPX_MAPS)
+        for subpx_map in subpx_maps:
+            for total_threads in thread_list:
+                # Run both 1xT (single group, all T threads on raster) and Tx1 (T groups x 1 worker, best E2E).
+                group_counts = [1] if total_threads == 1 else [1, total_threads]
+                for render_group_count in group_counts:
+                    group_workers = workers_per_group(total_threads, render_group_count)
+                    for save_strategy in EXPERIMENT_8_SAVE_STRATEGIES:
+                        cases.append(
+                            make_case(
+                                experiment="experiment_8_paper",
+                                total_threads=total_threads,
+                                render_group_count=render_group_count,
+                                render_mode="offline",
+                                frame_batch_size_per_group=group_workers,
+                                max_geom_jobs_in_flight_per_group=group_workers,
+                                max_geom_workers_per_job=1,
+                                geom_scheduling_mode="spread",
+                                max_raster_workers_per_job=group_workers,
+                                save_strategy=save_strategy,
+                                distort=distort,
+                                subpixel_center_map=subpx_map,
+                            )
                         )
-                    )
     return unique_cases(cases)
 
 

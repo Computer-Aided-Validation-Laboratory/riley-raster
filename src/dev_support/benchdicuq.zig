@@ -51,6 +51,7 @@ pub const DicuqDefaults = struct {
     stereo_ang: F,
     tex_path: []const u8,
     distort: benchargs.DistortMode = .none,
+    subpixel_center_map: cameratypes.SubPixelCenterMap = .per_tile,
 };
 
 fn resolveDistortModel(mode: benchargs.DistortMode) cameramodels.DistortParams {
@@ -321,6 +322,7 @@ pub fn prepareBenchmark(
                 .focal_length = focal_length,
                 .sub_sample = defaults.sub_sample,
                 .distort = distort_model,
+                .subpixel_center_map = defaults.subpixel_center_map,
                 .background_value = 128.0,
             },
             .{
@@ -332,6 +334,7 @@ pub fn prepareBenchmark(
                 .focal_length = focal_length,
                 .sub_sample = defaults.sub_sample,
                 .distort = distort_model,
+                .subpixel_center_map = defaults.subpixel_center_map,
                 .background_value = 128.0,
             },
         },

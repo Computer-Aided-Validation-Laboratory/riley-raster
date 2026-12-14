@@ -48,7 +48,8 @@ CASE_DIR_RE = re.compile(
     r"_render-(?P<render>[a-z_]+)"
     r"_save-(?P<save>[a-z_]+?)"
     r"(?:_overlap-(?P<overlap>[a-z]+))?"
-    r"(?:_distort-(?P<distort>[a-z0-9_]+))?$"
+    r"(?:_distort-(?P<distort>[a-z0-9_]+))?"
+    r"(?:_subpxmap-(?P<subpxmap>[a-z0-9_]+))?$"
 )
 
 BATCH_MODE_ORDER = ["1", "W", "2W"]

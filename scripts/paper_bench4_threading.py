@@ -29,12 +29,14 @@ AMDAHL_SOURCE_NAME = "bench4_amdahl.csv"
 AMDAHL_TABLE_NAME = "bench4_amdahl_table.csv"
 
 THREADING_FIG_CAPTION = (
-    "Thread-scaling behaviour for the DIC UQ benchmark with offline rendering. "
-    "Top row (pinhole camera model): (a) best raster-loop throughput and (b) best "
-    "end-to-end throughput by save mode. Bottom row (mild-barrel Brown--Conrady "
-    "lens distortion, $k_1=-0.75$): (c) best raster-loop throughput and (d) best "
+    "Thread-scaling behaviour for the DIC UQ benchmark with offline "
+    "rendering under the pinhole camera model. Panel (a) shows the best "
+    "raster-loop throughput by save mode, and panel (b) shows the best "
     "end-to-end throughput by save mode. The right-hand axis reports speedup "
-    "relative to the one-thread baseline, and the dashed lines denote ideal linear scaling."
+    "relative to the one-thread baseline, and the dashed lines denote ideal "
+    "linear scaling. Enabling mild-barrel Brown--Conrady lens distortion "
+    "($k_1=-0.75$) introduces a $13\\text{--}18\\%$ throughput penalty across "
+    "thread counts with essentially unchanged parallel scaling."
 )
 
 SUBFIGURE_WIDTH = "0.48\\textwidth"
@@ -51,9 +53,11 @@ def subfigure_block(file_name: str, width_str: str, label: str) -> str:
     )
 
 
-def build_figs_tex(include_distort: bool = True) -> str:
-    top_row = (
-        subfigure_block(
+def build_figs_tex() -> str:
+    return (
+        "\\begin{figure}[htbp]\n"
+        "\\centering\n"
+        + subfigure_block(
             f"{RASTER_FIG_STEM}.png",
             SUBFIGURE_WIDTH,
             "fig:bench4_raster_scaling",
@@ -64,29 +68,6 @@ def build_figs_tex(include_distort: bool = True) -> str:
             SUBFIGURE_WIDTH,
             "fig:bench4_e2e_scaling",
         )
-    )
-    if include_distort:
-        bottom_row = (
-            "\n\\vspace{0.5em}\n"
-            + subfigure_block(
-                f"{DISTORT_RASTER_FIG_STEM}.png",
-                SUBFIGURE_WIDTH,
-                "fig:bench4_distort_raster_scaling",
-            )
-            + "\n\\hfill\n"
-            + subfigure_block(
-                f"{DISTORT_E2E_FIG_STEM}.png",
-                SUBFIGURE_WIDTH,
-                "fig:bench4_distort_e2e_scaling",
-            )
-        )
-    else:
-        bottom_row = ""
-    return (
-        "\\begin{figure}[htbp]\n"
-        "\\centering\n"
-        + top_row
-        + bottom_row
         + "\n"
         + f"\\caption{{{THREADING_FIG_CAPTION}}}\n"
         + "\\label{fig:bench4_threading}\n"
@@ -135,8 +116,8 @@ def copy_required_assets() -> bool:
 def main() -> int:
     require_bench_binaries((4,))
     analysis.main(include_disk_overlap=False)
-    has_distort = copy_required_assets()
-    write_tabs_tex(FIGS_TEX_NAME, build_figs_tex(include_distort=has_distort))
+    copy_required_assets()
+    write_tabs_tex(FIGS_TEX_NAME, build_figs_tex())
     return 0
 
 

@@ -193,7 +193,7 @@ def build_table_tex(
             mpx4 = float(t4["median_mpx_per_s"])
             rat4 = float(t4["ratio_e2e_vs_parent"])
 
-            elem_cell = f"\\texttt{{{elem}}}" if row_idx == 0 else ""
+            elem_cell = f"\\texttt{{{elem}}}" if d == 0 else "\\texttt{tri3}"
             is_disp_hit = d == first_disp_hit and d != 0
             is_coord_hit = d == first_coord_hit and d != 0
 

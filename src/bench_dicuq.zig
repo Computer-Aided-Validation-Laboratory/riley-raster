@@ -160,6 +160,7 @@ pub fn main(init: std.process.Init) !void {
         .stereo_ang = DEFAULT_STEREO_ANG,
         .tex_path = DEFAULT_TEX_PATH,
         .distort = bench_args.distort,
+        .subpixel_center_map = bench_args.subpixel_center_map,
     };
 
     const prepared_benchmark = try benchdicuq.prepareBenchmark(

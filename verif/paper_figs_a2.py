@@ -46,6 +46,7 @@ def plot_maps(output, maps):
             extent=extent, origin="upper", xlim=(0, width), ylim=(height, 0),
             xticks=(0, width // 2, width), yticks=(0, height // 2, height),
             xlabel="x [px]", ylabel="y [px]",
+            symbol=r"\epsilon_{\mathrm{dr}}",
         )
 
 

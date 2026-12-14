@@ -68,7 +68,7 @@ def write_tables(run: pathlib.Path, smoke: bool) -> None:
                 row_label = f"\\texttt{{{element}}} & \\texttt{{{variant}}} & \\texttt{{{tag}}}"
                 cells = [fmt_triplet_any(median, mad, metric) for metric in METRICS]
                 timings.append(" & ".join([row_label, *cells]))
-                speedups.append(f"{row_label} & {raster_ratio:.3f} & {e2e_ratio:.3f}")
+                speedups.append(f"{row_label} & ${raster_ratio:.3f}\\times$ & ${e2e_ratio:.3f}\\times$")
 
     smoke_note = " Reduced smoke workload." if smoke else ""
     tables = [

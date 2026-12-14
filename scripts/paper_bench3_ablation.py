@@ -83,7 +83,7 @@ def stats_path(simd_label: str, hull_mode: str) -> pathlib.Path:
 
 
 def fmt_speedup(value: float) -> str:
-    return f"${value:.2f}$"
+    return f"${value:.2f}\\times$"
 
 
 def build_raw_table_tex() -> str:

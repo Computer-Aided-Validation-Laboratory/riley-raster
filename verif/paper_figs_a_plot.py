@@ -22,7 +22,10 @@ import paper_figs_a_params as style
 
 
 @context(Path(__file__).with_name("paper.mplstyle"))
-def plot_panel(image, path, *, extent, origin, xlim, ylim, xticks, yticks, xlabel, ylabel):
+def plot_panel(
+    image, path, *, extent, origin, xlim, ylim, xticks, yticks, xlabel, ylabel,
+    symbol=r"\epsilon_{\mathrm{er}}",
+):
     maximum = float(np.nanmax(image))
     exponent = int(np.floor(np.log10(maximum))) if maximum > 0 else 0
     scale = 10.0**exponent
@@ -41,7 +44,7 @@ def plot_panel(image, path, *, extent, origin, xlim, ylim, xticks, yticks, xlabe
     axis.set_ylabel(ylabel, fontsize=style.AXIS_FONT_SIZE)
     axis.tick_params(labelsize=style.AXIS_TICK_FONT_SIZE)
     axis.tick_params(axis="x", pad=style.X_TICK_PAD_PT)
-    title = r"$\epsilon_{rp}$ [px]"
+    title = rf"${symbol}$ [px]"
     if exponent != 0:
         title += rf" $(\times 10^{{{exponent}}})$"
     axis.set_title(title, fontsize=style.TITLE_FONT_SIZE, pad=style.TITLE_PAD_PT)
