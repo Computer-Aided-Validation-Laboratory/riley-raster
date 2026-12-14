@@ -7,11 +7,11 @@
 
 timeStep = 1
 
-# endTime = 63
-# maxDisp = 0.01e-3
-
-endTime = 1
+endTime = 63
 maxDisp = 0.01e-3
+
+#endTime = 1
+#maxDisp = 0.01e-3
 
 # Mechanical Loads/BCs
 topDispRate = ${fparse maxDisp / endTime}  # m/s
@@ -107,15 +107,15 @@ meshRatio = 6
 [Executioner]
     type = Transient
 
-    # Pure linear elasticity: single GAMG+GMRES solve (~6 GB RAM, ~80s on MR=6)
-    solve_type = 'LINEAR'
+    # Best solver options for low element count large deformation plasticity
+    solve_type = 'NEWTON'
     automatic_scaling = true
-    petsc_options = '-ksp_converged_reason'
-    petsc_options_iname = '-pc_type -ksp_type -ksp_gmres_restart -pc_gamg_threshold'
-    petsc_options_value = ' gamg     gmres     200                0.02'
+    petsc_options = '-snes_converged_reason'
+    petsc_options_iname = '-pc_type -ksp_type -ksp_gmres_restart'
+    petsc_options_value = ' lu       gmres     200'
 
-    l_max_its = 1000
-    l_tol = 1e-10
+    l_max_its = 100
+    l_tol = 1e-6
 
     nl_max_its = 50
     nl_rel_tol = 1e-6

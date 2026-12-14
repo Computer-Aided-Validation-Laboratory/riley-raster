@@ -41,7 +41,7 @@ def main() -> None:
         out_dir = Path(tmp) / "run"
         moose_runner = MooseRunner(
             n_tasks=None,
-            n_threads=4,
+            n_threads=8,
             output_file_base=OUTPUT_BASE,
         )
         moose_runner.run(MOOSE_FILE, output_dir=out_dir, input_root=BASE_DIR)
