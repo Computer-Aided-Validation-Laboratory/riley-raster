@@ -82,9 +82,17 @@ def export_bmp_as_png(src_path: Path, dst_path: Path) -> None:
 def read_camera(path: Path) -> dict[str, float]:
     with path.open(newline="") as stream:
         rows = dict(csv.reader(stream))
-    keys = ("fx_px", "fy_px", "cx_px", "cy_px", "pos_x_m", "pos_y_m", "pos_z_m",
-            "rot_alpha_z_deg", "rot_beta_y_deg", "rot_gamma_x_deg")
-    return {key: float(rows[key]) for key in keys}
+    required_keys = (
+        "pixels_x", "pixels_y", "pixel_size_x_m", "focal_length_m",
+        "fx_px", "fy_px", "cx_px", "cy_px", "pos_x_m", "pos_y_m", "pos_z_m",
+        "rot_alpha_z_deg", "rot_beta_y_deg", "rot_gamma_x_deg",
+    )
+    optional_keys = ("k1", "k2", "k3", "p1", "p2")
+    out = {key: float(rows[key]) for key in required_keys}
+    for key in optional_keys:
+        if key in rows:
+            out[key] = float(rows[key])
+    return out
 
 
 def run_stereo_dic(render_dir: Path, results_dir: Path, smoke: bool) -> tuple[Path, Path]:
@@ -250,7 +258,7 @@ def save_panel_image_with_colorbar(
 
 def load_fe_front_face(dataset: Path) -> pv.PolyData:
     coords_mm = np.loadtxt(dataset / "coords.csv", delimiter=",") * 1000.0
-    corners = np.loadtxt(dataset / "connect.csv", delimiter=",", dtype=np.int64)[:, :4]
+    corners = np.rint(np.loadtxt(dataset / "connect.csv", delimiter=",")[:, :4]).astype(np.int64)
     foot = coords_mm[corners, 2]
     front = corners[np.isclose(foot, coords_mm[:, 2].max()).all(axis=1)]
     if not len(front):
@@ -534,7 +542,9 @@ def build_gpg_table_tex(render_dir: Path, subset_size: int) -> str:
     ]
     rel_rot = rotations[1] * rotations[0].inv()
     rel_t = translations[1] - rel_rot.apply(translations[0])
+    rel_t = np.where(np.abs(rel_t) < 1e-12, 0.0, rel_t)
     angles = rel_rot.as_euler("ZYX", degrees=True)[::-1]
+    angles = np.where(np.abs(angles) < 1e-12, 0.0, angles)
     baseline = float(np.linalg.norm(rel_t))
     c0 = cameras[0]
     k1 = c0.get("k1", 0.0)
@@ -590,6 +600,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Render, reconstruct and plot the paper capability demonstration.")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--out-dir", type=Path, help="New directory for this run")
+    parser.add_argument("--reuse-renders", type=Path, help="Reuse existing Zig renders in this run directory and re-run stereo DIC + plots")
+    parser.add_argument("--reuse-run", type=Path, help="Reuse existing renders and stereo-dic results in this directory")
     parser.add_argument("--paper-dir", type=Path, help="Optional manuscript asset export")
     parser.add_argument("--dicuq-data", type=Path, help="Riley surface CSV dataset for the specimen")
     args = parser.parse_args()
@@ -598,36 +610,59 @@ def main() -> int:
     except FileNotFoundError as error:
         parser.error(str(error))
 
-    optimize = "Debug" if args.smoke else "ReleaseFast"
-    run = new_run(args.out_dir, "capability", args.smoke)
-    for name in ("data", "texture"):
-        (run / name).symlink_to(ROOT / name, target_is_directory=True)
-    command = [
-        "zig", "build", "paper-capability-renders", "-Dprecision=f64",
-        "-Dsimd=on", f"-Doptimize={optimize}", f"-Dpaper-work-dir={run}",
-    ]
-    if args.smoke:
-        command.append("-Dpaper-smoke=true")
-    with (run / "build.log").open("w") as log:
-        try:
-            subprocess.run(
-                command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True,
-                env=dict(os.environ, RILEY_PAPER_FE_DIR=str(dataset)),
-            )
-        except subprocess.CalledProcessError:
-            print(f"Capability renders failed. See {log.name}", file=sys.stderr)
-            raise
+    if args.reuse_run is not None:
+        run = args.reuse_run.resolve()
+        cal_dir = run / "out" / "demo04_stereocal"
+        render_dir = run / "out" / "demo03_dicuq"
+        results_dir = run / "stereo-dic"
+        cam0_frames = sorted(
+            render_dir.glob("cam0_frame*_field0.bmp"),
+            key=lambda image: int(image.stem.split("_")[1].removeprefix("frame")),
+        )
+        reference = results_dir / f"dic_results_{cam0_frames[0].stem}.csv"
+        final = results_dir / f"dic_results_{cam0_frames[-1].stem}.csv"
+        if not reference.is_file() or not final.is_file():
+            raise FileNotFoundError(f"Expected DIC result files {reference.name} and {final.name} in {results_dir}")
+    elif args.reuse_renders is not None:
+        run = args.reuse_renders.resolve()
+        cal_dir = run / "out" / "demo04_stereocal"
+        render_dir = run / "out" / "demo03_dicuq"
+        results_dir = run / "stereo-dic"
+        if results_dir.exists():
+            shutil.rmtree(results_dir)
+        reference, final = run_stereo_dic(render_dir, results_dir, args.smoke)
+        write_version(results_dir)
+    else:
+        optimize = "Debug" if args.smoke else "ReleaseFast"
+        run = new_run(args.out_dir, "capability", args.smoke)
+        for name in ("data", "texture"):
+            (run / name).symlink_to(ROOT / name, target_is_directory=True)
+        command = [
+            "zig", "build", "paper-capability-renders", "-Dprecision=f64",
+            "-Dsimd=on", f"-Doptimize={optimize}", f"-Dpaper-work-dir={run}",
+        ]
+        if args.smoke:
+            command.append("-Dpaper-smoke=true")
+        with (run / "build.log").open("w") as log:
+            try:
+                subprocess.run(
+                    command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True,
+                    env=dict(os.environ, RILEY_PAPER_FE_DIR=str(dataset)),
+                )
+            except subprocess.CalledProcessError:
+                print(f"Capability renders failed. See {log.name}", file=sys.stderr)
+                raise
 
-    cal_dir = run / "out" / "demo04_stereocal"
-    render_dir = run / "out" / "demo03_dicuq"
-    results_dir = run / "stereo-dic"
-    write_version(cal_dir)
-    write_version(render_dir)
-    reference, final = run_stereo_dic(render_dir, results_dir, args.smoke)
-    write_version(results_dir)
+        cal_dir = run / "out" / "demo04_stereocal"
+        render_dir = run / "out" / "demo03_dicuq"
+        results_dir = run / "stereo-dic"
+        write_version(cal_dir)
+        write_version(render_dir)
+        reference, final = run_stereo_dic(render_dir, results_dir, args.smoke)
+        write_version(results_dir)
 
     assets = run / "paper"
-    assets.mkdir()
+    assets.mkdir(exist_ok=True)
     for source, names in ((cal_dir, (CAL_CAM0_PNG, CAL_CAM1_PNG)),
                           (render_dir, (RENDER_CAM0_PNG, RENDER_CAM1_PNG))):
         for camera, name in enumerate(names):

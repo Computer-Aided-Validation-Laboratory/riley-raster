@@ -36,7 +36,7 @@ THREADING_FIG_CAPTION = (
     "end-to-end throughput by save mode. The right-hand axis reports speedup "
     "relative to the one-thread baseline, and the dashed lines denote ideal "
     "linear scaling. Enabling mild-barrel Brown--Conrady lens distortion "
-    "($k_1=-0.75$) introduces a $13\\text{--}18\\%$ throughput penalty across "
+    "($k_1=-0.03$) introduces a $13\\text{--}18\\%$ throughput penalty across "
     "thread counts with essentially unchanged parallel scaling."
 )
 
