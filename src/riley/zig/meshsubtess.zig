@@ -725,6 +725,7 @@ test "meshsubtess: tri6 analytic quadratic reproduction and deduplication" {
 }
 
 test "meshsubtess: quad4, quad8, quad9 analytic reproduction and deduplication" {
+    const tolerance: F = if (F == f32) 2e-6 else 1e-12;
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
@@ -761,7 +762,7 @@ test "meshsubtess: quad4, quad8, quad9 analytic reproduction and deduplication" 
             try std.testing.expectApproxEqAbs(
                 0.5 - 1.2 * x + 2.3 * y + 0.8 * x * y,
                 out.coords.z(v),
-                1e-12,
+                tolerance,
             );
         }
     }
@@ -802,7 +803,7 @@ test "meshsubtess: quad4, quad8, quad9 analytic reproduction and deduplication" 
             const y = out.coords.y(v);
             const exp_z = 1.0 + 0.5 * x - 1.5 * y + 2.0 * x * x +
                 3.0 * x * y - 2.5 * y * y + 1.2 * x * x * y - 0.7 * x * y * y;
-            try std.testing.expectApproxEqAbs(exp_z, out.coords.z(v), 1e-12);
+            try std.testing.expectApproxEqAbs(exp_z, out.coords.z(v), tolerance);
         }
     }
 
@@ -841,13 +842,13 @@ test "meshsubtess: quad4, quad8, quad9 analytic reproduction and deduplication" 
             const x = out.coords.x(v);
             const y = out.coords.y(v);
             const exp_z = 1.0 + 2.0 * x * x - 2.5 * y * y + 4.5 * x * x * y * y;
-            try std.testing.expectApproxEqAbs(exp_z, out.coords.z(v), 1e-12);
+            try std.testing.expectApproxEqAbs(exp_z, out.coords.z(v), tolerance);
         }
         for (0..out.connect.table.rows_num) |e| {
             const area = signedAreaXY(&out.coords, out.connect.getElem(e));
             try std.testing.expect(area > 0.0);
             total_area += area;
         }
-        try std.testing.expectApproxEqAbs(@as(F, 2.0), total_area, 1e-12);
+        try std.testing.expectApproxEqAbs(@as(F, 2.0), total_area, tolerance);
     }
 }
