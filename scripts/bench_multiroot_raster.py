@@ -7,7 +7,9 @@
 #
 # Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 # --------------------------------------------------------------------------------------
+import sys
+
 from benchmark_harness import main
 
 if __name__ == "__main__":
-    raise SystemExit(main("multiroot"))
+    raise SystemExit(main("multiroot_raster", sys.argv[1:] or ["--study"]))

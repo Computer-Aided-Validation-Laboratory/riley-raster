@@ -17,7 +17,8 @@ BENCHMARKS = (
     "sphere2000zoom",
     "thread_geom",
     "dist_psf",
-    "multiroot",
+    "multiroot_raster",
+    "multiroot_meshes",
     "buffer_psf",
 )
 # This benchmark has its own fresh-process A/B runner, not the CSV harness.
@@ -42,29 +43,32 @@ PAPER_SIMD_CPU_TARGETS = {
 STUDIES = {
     "dicuq": "study_dicuq.py",
     "dist_psf": "study_dist_psf.py",
-    "multiroot": "study_multiroot.py",
+    "multiroot_raster": "study_multiroot_raster.py",
+    "multiroot_meshes": "bench_multiroot_meshes.py",
     "buffer_psf": "study_buffer_psf.py",
     "tiltraster": "study_tiltraster.py",
 }
 EXPERIMENTS = {
     name: {"hulls": (("--hull-mode", "on_convex_fallback"), ("--hull-mode", "on_no_fallback"))}
     for name in BENCHMARKS
-    if name not in ("multiroot", "buffer_psf", "dist_psf")
+    if name not in ("multiroot_raster", "multiroot_meshes", "buffer_psf", "dist_psf")
 }
-EXPERIMENTS["multiroot"] = {
+EXPERIMENTS["multiroot_raster"] = {
     "scene_sizes": tuple(
         ("--elements-per-type", str(elements // 4), "--scene", scene)
-        for elements in (96, 960, 9600, 96000)
+        for elements in (96, 960, 9600)
         for scene in ("one_root", "multi_root")
     ),
     "solver": tuple(("--mode", mode) for mode in ("singleroot", "multiroot_fast", "multiroot_robust")),
+    "shaders": tuple(("--shader", shader) for shader in ("checker", "nodal", "texture", "pipe")),
+}
+EXPERIMENTS["multiroot_meshes"] = {
     "spheres": tuple(
         ("--scene", scene, "--element-type", element, "--mode", mode, "--multi-root-edge-mode", "pre_calc")
         for scene in ("sphere200", "sphere2000")
         for element in ("tri6", "quad8", "quad9")
         for mode in ("singleroot", "multiroot_fast", "multiroot_robust")
     ),
-    "shaders": tuple(("--shader", shader) for shader in ("checker", "nodal", "texture", "pipe")),
 }
 EXPERIMENTS["buffer_psf"] = {
     "buffers": tuple(

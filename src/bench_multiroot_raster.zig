@@ -12,7 +12,6 @@ const std = @import("std");
 const riley = @import("riley/zig/riley.zig");
 const cam = @import("riley/zig/cameraprojops.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const meshio = @import("riley/zig/meshio.zig");
 const meshpipe = @import("riley/zig/meshpipeline.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const frontend = @import("riley/zig/rasterfrontend.zig");
@@ -27,12 +26,13 @@ const texturetypes = @import("riley/zig/texturetypes.zig");
 const fieldtypes = @import("riley/zig/fieldtypes.zig");
 const ndarray = @import("riley/zig/ndarray.zig");
 
-const SceneKind = enum { multi_root, one_root, sphere200, sphere2000 };
+const SceneKind = enum { multi_root, one_root, cylinder, sphere200, sphere2000 };
+const MeshFrame = enum { initial, deformed };
 const ElementMix = enum { mixed, quad4, tri6, quad8, quad9 };
 const ShaderCase = enum { checker, nodal, texture, pipe };
 
-const BenchArgs = struct {
-    out_dir: []const u8 = "out/bench_stats_multiroot",
+pub const BenchArgs = struct {
+    out_dir: []const u8 = "out/bench_stats_multiroot_raster",
     elements_per_type: usize = 24,
     element_mix: ElementMix = .mixed,
     width: u32 = 512,
@@ -42,6 +42,7 @@ const BenchArgs = struct {
     threads: u16 = 1,
     sub_sample: u32 = 4,
     scene: SceneKind = .multi_root,
+    frame: MeshFrame = .initial,
     shader: ShaderCase = .checker,
     flat_scale: F = 1,
     mode: rastcfg.SolverMode = .multiroot_robust,
@@ -63,8 +64,12 @@ fn argSlice(arg: anytype) []const u8 {
     };
 }
 
-fn parseArgs(args: anytype) !BenchArgs {
-    var result = BenchArgs{};
+fn parseArgs(args: anytype, mesh_benchmark: bool) !BenchArgs {
+    var result: BenchArgs = if (mesh_benchmark) .{
+        .scene = .sphere200,
+        .element_mix = .quad9,
+        .out_dir = "out/bench_stats_multiroot_meshes",
+    } else .{};
     var ii: usize = 1;
     while (ii < args.len) : (ii += 2) {
         if (ii + 1 >= args.len) return error.MissingArgumentValue;
@@ -92,6 +97,9 @@ fn parseArgs(args: anytype) !BenchArgs {
         } else if (std.mem.eql(u8, key, "--scene")) {
             result.scene = std.meta.stringToEnum(SceneKind, value) orelse
                 return error.InvalidScene;
+        } else if (std.mem.eql(u8, key, "--frame")) {
+            result.frame = std.meta.stringToEnum(MeshFrame, value) orelse
+                return error.InvalidFrame;
         } else if (std.mem.eql(u8, key, "--shader")) {
             result.shader = std.meta.stringToEnum(ShaderCase, value) orelse
                 return error.InvalidShader;
@@ -381,7 +389,7 @@ fn makeMesh(
     };
 }
 
-const checker: shadertypes.FuncInput = .{
+pub const checker: shadertypes.FuncInput = .{
     .coord_mode = .world_reference,
     .builtin = .checker,
     .params = .{
@@ -391,29 +399,26 @@ const checker: shadertypes.FuncInput = .{
     .scaling = .auto,
 };
 
-fn loadSphere(alloc: std.mem.Allocator, io: std.Io, scene: SceneKind, element: ElementMix) !meshtypes.MeshInput {
-    const mesh_type: gk.MeshType = switch (element) {
-        .tri6 => .tri6,
-        .quad8 => .quad8,
-        .quad9 => .quad9,
-        else => return error.InvalidSphereElementType,
-    };
-    const directory = try std.fmt.allocPrint(alloc, "data/bench/{s}_{s}", .{ @tagName(element), @tagName(scene) });
-    const coords = try std.fs.path.join(alloc, &.{ directory, "coords.csv" });
-    const connect = try std.fs.path.join(alloc, &.{ directory, "connect.csv" });
-    const data = try meshio.loadSimData(alloc, io, coords, connect, null, null);
-    return .{
-        .mesh_type = mesh_type,
-        .coords = data.coords,
-        .connect = data.connect,
-        .disp = null,
-        .shaders = .{ .mono_direct = .{ .func = checker } },
-    };
-}
+pub const MeshCase = struct {
+    mesh: meshtypes.MeshInput,
+    camera: cameratypes.CameraInput,
+};
 
 pub fn main(init: std.process.Init) !void {
+    return run(init, null);
+}
+
+pub fn run(init: std.process.Init, comptime load_mesh: anytype) !void {
+    const mesh_benchmark = @TypeOf(load_mesh) != @TypeOf(null);
     const outer_alloc = init.gpa;
-    const args = try parseArgs(try init.minimal.args.toSlice(init.arena.allocator()));
+    const args = try parseArgs(try init.minimal.args.toSlice(init.arena.allocator()), mesh_benchmark);
+    const mesh_scene = switch (args.scene) {
+        .cylinder, .sphere200, .sphere2000 => true,
+        .one_root, .multi_root => false,
+    };
+    if (mesh_scene != mesh_benchmark) return error.InvalidSceneForBenchmark;
+    if (args.frame == .deformed and args.scene != .cylinder) return error.InvalidFrame;
+    if (mesh_benchmark and args.shader != .checker) return error.ExpectedMeshCheckerShader;
     var threaded_io = riley.getThreadedIo(
         outer_alloc,
         init.minimal,
@@ -426,37 +431,32 @@ pub fn main(init: std.process.Init) !void {
     const local_alloc = arena.allocator();
 
     const all_types = [_]ElementMix{ .quad4, .tri6, .quad8, .quad9 };
-    const sphere = args.scene == .sphere200 or args.scene == .sphere2000;
-    if (sphere and args.shader != .checker) return error.ExpectedSphereCheckerShader;
-    const sphere_element: ElementMix = if (args.element_mix == .mixed) .quad9 else args.element_mix;
-    const selected_types: []const ElementMix = if (sphere)
-        &.{sphere_element}
-    else if (args.element_mix == .mixed)
-        &all_types
-    else
-        &.{args.element_mix};
     var mesh_storage: [all_types.len]meshtypes.MeshInput = undefined;
-    const meshes = mesh_storage[0..selected_types.len];
-    for (selected_types, meshes, 0..) |element_type, *mesh, group_idx| {
-        mesh.* = if (sphere) try loadSphere(local_alloc, io, args.scene, element_type) else switch (element_type) {
-            .quad4 => try makeMesh(4, local_alloc, .quad4, group_idx, args),
-            .tri6 => try makeMesh(6, local_alloc, .tri6, group_idx, args),
-            .quad8 => try makeMesh(8, local_alloc, .quad8, group_idx, args),
-            .quad9 => try makeMesh(9, local_alloc, .quad9, group_idx, args),
-            .mixed => unreachable,
+    const meshes = mesh_storage[0..if (mesh_benchmark) 1 else if (args.element_mix == .mixed) all_types.len else 1];
+    const camera = if (mesh_benchmark) camera: {
+        const fixture = try load_mesh(local_alloc, io, args);
+        meshes[0] = fixture.mesh;
+        break :camera fixture.camera;
+    } else camera: {
+        const selected_types: []const ElementMix = if (args.element_mix == .mixed) &all_types else &.{args.element_mix};
+        for (selected_types, meshes, 0..) |element_type, *mesh, group_idx| {
+            mesh.* = switch (element_type) {
+                .quad4 => try makeMesh(4, local_alloc, .quad4, group_idx, args),
+                .tri6 => try makeMesh(6, local_alloc, .tri6, group_idx, args),
+                .quad8 => try makeMesh(8, local_alloc, .quad8, group_idx, args),
+                .quad9 => try makeMesh(9, local_alloc, .quad9, group_idx, args),
+                .mixed => unreachable,
+            };
+        }
+        break :camera cameratypes.CameraInput{
+            .pixels_num = .{ args.width, args.height },
+            .pixels_size = .{ 1, 1 },
+            .pos_world = .{ .vec = .{ 0, 0, 0 } },
+            .rot_world = Rotation.init(0, 0, 0),
+            .roi_cent_world = .{ .vec = .{ 0, 0, -2.2 } },
+            .focal_length = 1,
+            .sub_sample = args.sub_sample,
         };
-    }
-    // Keep a 1% margin on each side of the shorter sensor dimension.
-    const sphere_focal: F = @floatFromInt(@min(args.width, args.height));
-    const sphere_depth: F = @sqrt(1.0 + 1.0 / (0.49 * 0.49));
-    const camera = cameratypes.CameraInput{
-        .pixels_num = .{ args.width, args.height },
-        .pixels_size = .{ 1, 1 },
-        .pos_world = .{ .vec = .{ 0, 0, if (sphere) 5 + sphere_depth else 0 } },
-        .rot_world = Rotation.init(0, 0, 0),
-        .roi_cent_world = .{ .vec = .{ 0, 0, if (sphere) 5 else -2.2 } },
-        .focal_length = if (sphere) sphere_focal else 1,
-        .sub_sample = args.sub_sample,
     };
     const config = rastcfg.RasterConfig{
         .parallel = .{ .threads = args.threads },
@@ -476,7 +476,7 @@ pub fn main(init: std.process.Init) !void {
     };
     var out_dir = try orch.openDirEnsured(io, args.out_dir);
     defer out_dir.close(io);
-    var file = try out_dir.createFile(io, "raw_stats_multiroot.csv", .{});
+    var file = try out_dir.createFile(io, if (mesh_benchmark) "raw_stats_multiroot_meshes.csv" else "raw_stats_multiroot_raster.csv", .{});
     defer file.close(io);
     var write_buf: [4096]u8 = undefined;
     var buffered = file.writer(io, &write_buf);
@@ -486,7 +486,7 @@ pub fn main(init: std.process.Init) !void {
             "run,elements,width,height,sub_sample," ++
             "visible,shaded,solver_calls,solver_iters,solver_diverged," ++
             "geometry_ms,prepare_ms,raster_ms,active_ms,e2e_ms," ++
-            "melems_s,mpx_s,element_type,patch_certificate,hull_mode,hull_checks,hull_passes,seed_order,binning_ms,multiroot_admitted,multiroot_attempts,multiroot_lane_slots,certified_early,early_1,early_2,early_3,early_4,early_5,early_6,early_7,early_8,early_9\n",
+            "melems_s,mpx_s,element_type,patch_certificate,hull_mode,hull_checks,hull_passes,seed_order,binning_ms,multiroot_admitted,multiroot_attempts,multiroot_lane_slots,certified_early,early_1,early_2,early_3,early_4,early_5,early_6,early_7,early_8,early_9" ++ (if (mesh_benchmark) ",frame\n" else "\n"),
     );
     for (0..args.warmup + args.runs) |rr| {
         var capture: [1]report.FrameBenchCapture = undefined;
@@ -542,7 +542,7 @@ pub fn main(init: std.process.Init) !void {
                 e2e_ms,
                 @as(F, @floatFromInt(log.total_elems)) / seconds / 1e6,
                 mpixels / seconds,
-                @tagName(if (sphere) sphere_element else args.element_mix),
+                @tagName(args.element_mix),
                 @tagName(args.patch_certificate),
                 "four_children",
                 log.tess_checks,
@@ -558,6 +558,7 @@ pub fn main(init: std.process.Init) !void {
             @reduce(.Add, @as(@Vector(9, u64), log.multiroot_early)),
         });
         for (log.multiroot_early) |count| try writer.print(",{d}", .{count});
+        if (mesh_benchmark) try writer.print(",{s}", .{@tagName(args.frame)});
         try writer.writeByte('\n');
         std.debug.print(
             "{s} bench {s} run {d}: e2e={d:.3} ms " ++

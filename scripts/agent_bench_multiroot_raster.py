@@ -46,7 +46,8 @@ def run_block(binary, dest, scene, element, count, mode, args):
         result = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
     if result.returncode:
         raise ValueError(f"Benchmark failed. See {dest / 'run.log'}")
-    rows = read_rows(dest / "raw_stats_multiroot.csv")
+    raw = dest / "raw_stats_multiroot_raster.csv"
+    rows = read_rows(raw if raw.is_file() else dest / "raw_stats_multiroot.csv")
     if len(rows) != args.runs or any(row["multi_root_edge_mode"] != "pre_calc" for row in rows):
         raise ValueError(f"Unexpected benchmark samples in {dest}")
     return rows

@@ -571,9 +571,14 @@ pub fn build(b: *std.Build) void {
             .source_path = "src/bench_dist_psf.zig",
         },
         .{
-            .step_name = "bench-multiroot",
-            .description = "Benchmark multi-root hierarchy policies",
-            .source_path = "src/bench_multiroot.zig",
+            .step_name = "bench-multiroot-raster",
+            .description = "Benchmark multi-root raster policies on synthetic scenes",
+            .source_path = "src/bench_multiroot_raster.zig",
+        },
+        .{
+            .step_name = "bench-multiroot-meshes",
+            .description = "Benchmark multi-root raster policies on cylinder and sphere meshes",
+            .source_path = "src/bench_multiroot_meshes.zig",
         },
         .{
             .step_name = "bench-buffer-psf",

@@ -72,13 +72,13 @@ jobs:
           output=$(mktemp -d "$PWD/out/bench-build-args.XXXXXX")
           trap 'rm -rf "$output"' EXIT
           opts=(-Doptimize=Debug -Dprecision=f64 -Dsimd=on)
-          zig build bench-multiroot "${opts[@]}" -- --out-dir "$output/new/nested" \
+          zig build bench-multiroot-raster "${opts[@]}" -- --out-dir "$output/new/nested" \
             --width 64 --height 48 --elements-per-type 1 --runs 1 --warmup 0
           awk -F, 'NR == 2 { ok = ($9 == 4 && $10 == 64 && $11 == 48) } END { exit !(NR == 2 && ok) }' \
-            "$output/new/nested/raw_stats_multiroot.csv"
+            "$output/new/nested/raw_stats_multiroot_raster.csv"
           zig build bench-speckle-evaluators "${opts[@]}" -- --list-evaluators 2>&1 | grep '"evaluators":\['
-          if zig build bench-multiroot "${opts[@]}" -- --unknown-option 0 >"$output/invalid.log" 2>&1; then
-            echo 'bench-multiroot accepted an unknown option'; exit 1
+          if zig build bench-multiroot-raster "${opts[@]}" -- --unknown-option 0 >"$output/invalid.log" 2>&1; then
+            echo 'bench-multiroot-raster accepted an unknown option'; exit 1
           fi
           grep -F 'error: UnknownArgument' "$output/invalid.log"
 
