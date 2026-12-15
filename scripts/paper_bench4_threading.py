@@ -27,6 +27,7 @@ DISTORT_E2E_FIG_STEM = "fig_bench4_distort_best_e2e_throughput"
 FIGS_TEX_NAME = "bench4_figs.tex"
 AMDAHL_SOURCE_NAME = "bench4_amdahl.csv"
 AMDAHL_TABLE_NAME = "bench4_amdahl_table.csv"
+DISTORT_COMP_NAME = "bench4_pinhole_vs_dist.csv"
 
 THREADING_FIG_CAPTION = (
     "Thread-scaling behaviour for the DIC UQ benchmark with offline "
@@ -110,6 +111,9 @@ def copy_required_assets() -> bool:
         OUT_DIR / AMDAHL_SOURCE_NAME,
         AMDAHL_TABLE_NAME,
     )
+    distort_comp = OUT_DIR / DISTORT_COMP_NAME
+    if distort_comp.is_file():
+        copy_file_to_outputs(distort_comp, DISTORT_COMP_NAME)
     return has_distort
 
 

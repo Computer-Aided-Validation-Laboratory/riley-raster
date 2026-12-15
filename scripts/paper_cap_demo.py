@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib.metadata
 import os
 import shutil
 import subprocess
@@ -29,11 +30,13 @@ from scipy.spatial.transform import Rotation
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import Delaunay
 
-from paper_const import PLOT_RESOLUTION_DPI
+from paper_const import PLOT_RESOLUTION_DPI, apply_paper_plot_style
 from paper_run_common import ROOT, dicuq_dataset, new_run, write_version
 
+apply_paper_plot_style(plt)
 
-FIGS_TEX_NAME = "cap_demo_figs.tex"
+FIGS_TEX_NAME = "figs_cap_demo.tex"
+TAB_GPG_TEX_NAME = "tab_dic_gpg.tex"
 SUBFIGURE_WIDTH = "0.245\\textwidth"
 SUBFIGURE_GAP = "0.01\\textwidth"
 PNG_DPI = int(PLOT_RESOLUTION_DPI)
@@ -106,10 +109,26 @@ def run_stereo_dic(render_dir: Path, results_dir: Path, smoke: bool) -> tuple[Pa
                     for camera in cameras]
     relative_rotation = rotations[1] * rotations[0].inv()
     relative_translation = translations[1] - relative_rotation.apply(translations[0])
-    intrinsics = [calib.CamIntrinsics(fx=camera["fx_px"], fy=camera["fy_px"], fs=0.0,
-                                     cx=camera["cx_px"], cy=camera["cy_px"],
-                                     distortion=np.zeros(5))
-                  for camera in cameras]
+    intrinsics = [
+        calib.CamIntrinsics(
+            fx=camera["fx_px"],
+            fy=camera["fy_px"],
+            fs=0.0,
+            cx=camera["cx_px"],
+            cy=camera["cy_px"],
+            distortion=np.array(
+                [
+                    camera.get("k1", 0.0),
+                    camera.get("k2", 0.0),
+                    camera.get("p1", 0.0),
+                    camera.get("p2", 0.0),
+                    camera.get("k3", 0.0),
+                ],
+                dtype=np.float64,
+            ),
+        )
+        for camera in cameras
+    ]
     angles = relative_rotation.as_euler("ZYX", degrees=True)[::-1]
     calibration = calib.Calib(*intrinsics, translation=relative_translation, rotation=angles)
     results_dir.mkdir()
@@ -125,8 +144,8 @@ def run_stereo_dic(render_dir: Path, results_dir: Path, smoke: bool) -> tuple[Pa
     dic.calculate_3d(
         reference=reference, deformed=deformed, calibration=calibration,
         roi_mask=roi_mask, seed=[(int(x), int(y))],
-        subset_size=subset_size, subset_step=10, num_threads=4,
-        output_basepath=results_dir, print_level=1,
+        subset_size=subset_size, subset_step=10, shape_function="QUAD",
+        num_threads=4, output_basepath=results_dir, print_level=1,
     )
     return tuple(results_dir / f"dic_results_{image.stem}.csv"
                  for image in (reference[0], deformed[0][-1]))
@@ -498,6 +517,75 @@ def build_figs_tex() -> str:
     )
 
 
+def build_gpg_table_tex(render_dir: Path, subset_size: int) -> str:
+    pyvale_ver = importlib.metadata.version("pyvale")
+    cameras = [read_camera(render_dir / f"cam{c}_data_opencv.csv") for c in range(2)]
+    rotations = [
+        Rotation.from_euler(
+            "ZYX",
+            [cam[f"rot_{name}_deg"] for name in ("alpha_z", "beta_y", "gamma_x")],
+            degrees=True,
+        )
+        for cam in cameras
+    ]
+    translations = [
+        np.array([cam[f"pos_{axis}_m"] for axis in "xyz"]) * 1000.0
+        for cam in cameras
+    ]
+    rel_rot = rotations[1] * rotations[0].inv()
+    rel_t = translations[1] - rel_rot.apply(translations[0])
+    angles = rel_rot.as_euler("ZYX", degrees=True)[::-1]
+    baseline = float(np.linalg.norm(rel_t))
+    c0 = cameras[0]
+    k1 = c0.get("k1", 0.0)
+    dist_str = (
+        f"$k_1 = {k1:g},\\; k_2 = k_3 = p_1 = p_2 = 0$"
+        if abs(k1) > 0.0
+        else "$k_1 = k_2 = k_3 = p_1 = p_2 = 0$"
+    )
+    return (
+        "\\begin{table}[htbp]\n"
+        "\\centering\n"
+        "\\caption{Stereo DIC parameters used for the \\texttt{Riley} capability demonstration, "
+        "following reporting guidelines of the International Digital Image Correlation Society "
+        "(iDICs) Good Practice Guide \\cite{international_digital_image_correlation_society_good_2025}.}\n"
+        "\\label{tab:dic_gpg_parameters}\n"
+        "\\begin{tabular}{ll}\n"
+        "\\toprule\n"
+        "Parameter & Value / Details \\\\\n"
+        "\\midrule\n"
+        "\\multicolumn{2}{l}{\\textbf{Hardware \\& Imaging}} \\\\\n"
+        "Camera & $2 \\times$ Simulated cameras (stereo pair) \\\\\n"
+        f"Sensor resolution & ${int(round(c0['pixels_x']))} \\times {int(round(c0['pixels_y']))}$ pixels ($\\sim 5$ MPx) \\\\\n"
+        f"Pixel size & ${c0['pixel_size_x_m'] * 1e6:.2f}~\\mu\\mathrm{{m}}$ \\\\\n"
+        "Image format & 8-bit BMP \\\\\n"
+        "\\midrule\n"
+        "\\multicolumn{2}{l}{\\textbf{Intrinsics}} \\\\\n"
+        f"Focal length $f_x, f_y$ & ${c0['focal_length_m'] * 1e3:.1f}$~mm (${c0['fx_px']:,.2f}$~px) \\\\\n"
+        f"Principal point $(c_x, c_y)$ & $({c0['cx_px']:.1f}, {c0['cy_px']:.1f})$~px \\\\\n"
+        "Skew $s$ & $0.0$~px \\\\\n"
+        f"Distortion coefficients & {dist_str} \\\\\n"
+        "\\midrule\n"
+        "\\multicolumn{2}{l}{\\textbf{Extrinsics}} \\\\\n"
+        "Standoff distance & $\\sim 500.0$~mm \\\\\n"
+        f"Stereo baseline & ${baseline:.3f}$~mm \\\\\n"
+        "Stereo angle & $20.0^\\circ$ \\\\\n"
+        f"Relative translation $T_x, T_y, T_z$ & $[{rel_t[0]:.3f}, {rel_t[1]:.1f}, {rel_t[2]:.3f}]$~mm \\\\\n"
+        f"Relative rotation $\\theta, \\phi, \\psi$ & $[{angles[0]:.1f}^\\circ, {angles[1]:.1f}^\\circ, {angles[2]:.1f}^\\circ]$ \\\\\n"
+        "\\midrule\n"
+        "\\multicolumn{2}{l}{\\textbf{Analysis}} \\\\\n"
+        f"DIC Software & \\texttt{{pyvale}} v{pyvale_ver} \\cite{{hirst_pyvale_2026}} \\\\\n"
+        "Match criterion & Zero-Normalized Sum of Squared Differences (ZNSSD) \\\\\n"
+        "Shape function & Second-order (quadratic) \\\\\n"
+        "Interpolation method & Bicubic b-spline \\\\\n"
+        f"Subset size & ${subset_size} \\times {subset_size}$ pixels \\\\\n"
+        "Step size & $10$ pixels \\\\\n"
+        "\\bottomrule\n"
+        "\\end{tabular}\n"
+        "\\end{table}\n"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Render, reconstruct and plot the paper capability demonstration.")
     parser.add_argument("--smoke", action="store_true")
@@ -584,6 +672,9 @@ def main() -> int:
     )
 
     (assets / FIGS_TEX_NAME).write_text(build_figs_tex())
+    (assets / TAB_GPG_TEX_NAME).write_text(
+        build_gpg_table_tex(render_dir, 21 if args.smoke else 51)
+    )
     write_version(assets)
     if args.paper_dir:
         shutil.copytree(assets, args.paper_dir, dirs_exist_ok=True)

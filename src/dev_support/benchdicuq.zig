@@ -59,7 +59,7 @@ fn resolveDistortModel(mode: benchargs.DistortMode) cameramodels.DistortParams {
         .none => .none,
         .mild_barrel => .{
             .brown_con = .{
-                .k1 = -0.75,
+                .k1 = -0.03,
                 .k2 = 0.0,
                 .k3 = 0.0,
                 .p1 = 0.0,

@@ -17,6 +17,7 @@ const ops = riley.ops;
 
 const DistortCase = enum {
     none,
+    paper_mild_barrel,
     brown_con,
     brown_con_ext,
 };
@@ -24,6 +25,13 @@ const DistortCase = enum {
 fn buildDistort(distort_case: DistortCase) riley.DistortParams {
     return switch (distort_case) {
         .none => .none,
+        .paper_mild_barrel => .{ .brown_con = riley.BrownConParams{
+            .k1 = -0.03,
+            .k2 = 0.0,
+            .k3 = 0.0,
+            .p1 = 0.0,
+            .p2 = 0.0,
+        } },
         .brown_con => .{ .brown_con = riley.BrownConParams{
             .k1 = -0.2,
             .k2 = 0.1,
@@ -155,7 +163,7 @@ pub fn main(init: std.process.Init) !void {
 
     std.debug.print("Setting up camera...\n", .{});
     const roi_pos = ops.boundsCenter(&sim_data.coords);
-    const distort_case: DistortCase = if (paper) .none else .brown_con;
+    const distort_case: DistortCase = if (paper) .paper_mild_barrel else .brown_con;
     const distort = buildDistort(distort_case);
 
     // Camera 0: face on

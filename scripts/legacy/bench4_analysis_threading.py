@@ -1379,7 +1379,51 @@ def main(include_disk_overlap: bool = True) -> int:
             distort_stats,
             "fig_bench4_distort_best_e2e_throughput",
         )
+        write_distort_comparison_csv(stats, distort_stats)
     return 0
+
+
+def write_distort_comparison_csv(
+    pinhole_stats: list[CaseStats],
+    distort_stats: list[CaseStats],
+) -> None:
+    best_pinhole = best_case_by_threads_and_save(pinhole_stats)
+    best_distort = best_case_by_threads_and_save(distort_stats)
+    out_path = OUT_DIR / "bench4_pinhole_vs_dist.csv"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([
+            "save_mode",
+            "threads",
+            "pinhole_e2e_ms",
+            "distort_e2e_ms",
+            "pinhole_e2e_mpx_s",
+            "distort_e2e_mpx_s",
+            "time_penalty_pct",
+            "throughput_penalty_pct",
+        ])
+        for save_mode in SAVE_MODE_ORDER:
+            threads_list = sorted(
+                {t for (t, s) in best_pinhole if s == save_mode}
+                & {t for (t, s) in best_distort if s == save_mode}
+            )
+            for threads in threads_list:
+                p_case = best_pinhole[(threads, save_mode)]
+                d_case = best_distort[(threads, save_mode)]
+                time_pen_pct = 100.0 * (d_case.e2e_median_ms - p_case.e2e_median_ms) / p_case.e2e_median_ms
+                tp_pen_pct = 100.0 * (p_case.e2e_throughput_median_mpx_s - d_case.e2e_throughput_median_mpx_s) / p_case.e2e_throughput_median_mpx_s
+                writer.writerow([
+                    save_mode,
+                    threads,
+                    f"{p_case.e2e_median_ms:.6f}",
+                    f"{d_case.e2e_median_ms:.6f}",
+                    f"{p_case.e2e_throughput_median_mpx_s:.6f}",
+                    f"{d_case.e2e_throughput_median_mpx_s:.6f}",
+                    f"{time_pen_pct:.3f}",
+                    f"{tp_pen_pct:.3f}",
+                ])
+    print(f"Wrote {out_path}")
 
 
 if __name__ == "__main__":
