@@ -1,3 +1,11 @@
+// --------------------------------------------------------------------------------------
+// Riley: A High Performance Rasteriser for DIC UQ
+//
+// Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+// Licensed under the MIT License (see LICENSE file for details)
+//
+// Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+// --------------------------------------------------------------------------------------
 const std = @import("std");
 const cameratypes = @import("../riley/zig/cameratypes.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
@@ -28,8 +36,7 @@ pub fn camera(size: [2]u32, focal_px: f64, principal: [2]f64) cameratypes.Camera
 }
 
 pub fn parentNodes(comptime element: geometrykernels.MeshType) [element.getNodesNum()][2]f64 {
-    return if (element == .tri3) .{ .{ 0, 0 }, .{ 1, 0 }, .{ 0, 1 } } else
-        geometrykernels.parentNodeCoords(element.getNodesNum());
+    return if (element == .tri3) .{ .{ 0, 0 }, .{ 1, 0 }, .{ 0, 1 } } else geometrykernels.parentNodeCoords(element.getNodesNum());
 }
 
 pub fn render(
