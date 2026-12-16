@@ -15,7 +15,7 @@ from pathlib import Path
 
 from multiroot_population import ANGLES, OVERLAPS, QUOTAS
 import paper_captions as cap
-from paper_figs_common import ROOT, finalize_bundle, parse_args
+from paper_common import ROOT, finalize_bundle, parse_args
 import verif_params as p
 
 

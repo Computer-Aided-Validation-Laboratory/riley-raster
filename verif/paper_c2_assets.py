@@ -13,8 +13,8 @@ from collections import Counter, defaultdict
 import csv
 
 import paper_captions as cap
-from paper_figs_c1 import GEOMETRIES, statistics_row
-from paper_figs_common import ROOT, finalize_bundle, parse_args
+from paper_c1_assets import GEOMETRIES, statistics_row
+from paper_common import ROOT, finalize_bundle, parse_args
 from verif_params import DISTORTION_CASES, OUTPUT_DIR
 
 

@@ -21,7 +21,7 @@ from PIL import Image
 
 from common import Case, camera, mesh, preflight
 import paper_captions as cap
-from paper_figs_common import finalize_bundle, parse_args
+from paper_common import finalize_bundle, parse_args
 from rabbits import load, place
 import verif_params as p
 
@@ -173,7 +173,7 @@ def figure_tex(ss_levels):
 def parse_d_args():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    from paper_figs_common import OUTPUT, PAPER_DIR
+    from paper_common import OUTPUT, PAPER_DIR
     parser.add_argument("--paper-dir", type=Path, default=PAPER_DIR)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--no-sync-paper", action="store_false", dest="sync_paper")

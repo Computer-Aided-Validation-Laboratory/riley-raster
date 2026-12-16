@@ -61,9 +61,11 @@ def case_output_path(case, smoke, directory=None):
     return output_root(smoke, directory) / name
 
 
-def binary(case):
-    bin_dir = Path(os.environ.get("RILEY_VERIF_BIN_DIR", ROOT / "bin"))
-    return bin_dir / f"verif_{stem(case)}"
+def binary():
+    bin_dir = Path(
+        os.environ.get("RILEY_VERIF_BIN_DIR", ROOT / "zig-out" / "bin")
+    )
+    return bin_dir / "verif_atof_driver"
 
 
 def preflight(cases):
@@ -76,10 +78,12 @@ def preflight(cases):
         raise SystemExit("Invalid verification thread, batch, or memory configuration.")
     if min(p.ACCURACY,p.ALIGNMENT,p.B2_TOL,p.F_ORACLE_TOL,p.F_DEPTH_TOL)<=0:
         raise SystemExit("Verification tolerances must be positive.")
-    missing = [str(binary(case)) for case in cases if not os.access(binary(case), os.X_OK)]
-    if missing:
-        raise SystemExit("Missing executable(s):\n" + "\n".join(missing)
-                         + "\nRun python verif/verif_compile.py")
+    driver = binary()
+    if not os.access(driver, os.X_OK):
+        raise SystemExit(
+            f"Missing executable:\n{driver}\n"
+            "Run python verif/verif_compile.py"
+        )
     if set(cases)&{"A1","A2"}:
         manifest=A1_A2_INPUTS
         if not manifest.is_file():
@@ -229,7 +233,9 @@ class Case:
             file.write(serialized)
             file.flush()
             start = time.perf_counter()
-            run = subprocess.run([binary(self.case), file.name], cwd=ROOT, capture_output=True)
+            run = subprocess.run(
+                [binary(), file.name], cwd=ROOT, capture_output=True
+            )
             elapsed=time.perf_counter()-start
             with self.native_lock:
                 self.native_seconds += elapsed
@@ -274,10 +280,10 @@ class Case:
                         python=sys.version, numpy=np.__version__, scipy=scipy.__version__,
                         commit=git("rev-parse", "HEAD"), dirty=git("status", "--porcelain"),
                         build_mode=p.BUILD_MODE, target=p.BUILD_TARGET, precision="f64",
-                        simd=True, binary_sha256=digest(binary(self.case)),
+                        simd=True, binary_sha256=digest(binary()),
                         native_seconds=self.native_seconds, elapsed_seconds=time.perf_counter()-self.start,
                         failure_artifacts=self.images, omitted_failure_artifacts=self.omitted_images)
-        build=ROOT/"bin"/"verif_build.json"
+        build = binary().parent / "verif_build.json"
         if build.is_file():
             record=json.loads(build.read_text())
             if record["artifact_sha256"]==metadata["binary_sha256"]:

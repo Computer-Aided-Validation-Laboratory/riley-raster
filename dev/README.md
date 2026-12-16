@@ -152,17 +152,10 @@ zig build test-basic -Dprecision=f32 -Dsimd=off
 
 ## Benchmarks
 
-To build and smoke-test the shared-harness benchmarks in one command:
+The shared-harness smoke profiles default to one repeat, small images, and a
+reduced case selection.
 
-```shell
-python scripts/run_all_bench.py --profile smoke --build
-```
-
-Omit `--build` to use binaries already installed in `bin/`. Smoke profiles
-check execution, not representative performance: they default to one repeat,
-small images, and a reduced case selection.
-
-This batch does not run the speckle evaluator benchmark. Speckle uses a
+Speckle uses a
 [dedicated A/B runner](PROCEDURAL.md#internal-evaluator-experiments-and-benchmarking),
 which CI checks with native tests on Ubuntu and a texture-only comparison using
 a frozen executable on Windows.

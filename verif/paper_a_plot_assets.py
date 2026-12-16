@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 import numpy as np
 
-import paper_figs_a_params as style
+import paper_a_params as style
 
 
 @context(Path(__file__).with_name("paper.mplstyle"))

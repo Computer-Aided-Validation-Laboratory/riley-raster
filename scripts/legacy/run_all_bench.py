@@ -9,6 +9,10 @@
 # --------------------------------------------------------------------------------------
 """Run all native benchmarks using the same harness options."""
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from benchmark_catalog import BENCHMARKS
 from benchmark_harness import main
 

@@ -10,8 +10,11 @@
 """Compile the six paper verification executables."""
 import argparse
 import pathlib
+import sys
 import shlex
 import subprocess
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from paper_run_common import ROOT, VERIF_SMOKE_PREFIX, riley_version
 

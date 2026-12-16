@@ -15,7 +15,7 @@ import json
 from math import fsum, sqrt
 
 import paper_captions as cap
-from paper_figs_common import ROOT, finalize_bundle, parse_args, scientific
+from paper_common import ROOT, finalize_bundle, parse_args, scientific
 import verif_params as params
 
 

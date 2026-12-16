@@ -19,6 +19,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
 from bench_common import repo_root
 from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import (
@@ -75,10 +77,10 @@ def ensure_summary_rows() -> list[dict[str, str]]:
     if not summary_path.exists():
         print(
             "Missing verif_2 summary, generating it with "
-            "scripts/paper_verif_2_helper.py..."
+            "scripts/legacy/paper_verif_2_helper.py..."
         )
         subprocess.run(
-            [sys.executable, "scripts/paper_verif_2_helper.py"],
+            [sys.executable, "scripts/legacy/paper_verif_2_helper.py"],
             cwd=repo_root(),
             check=True,
         )
@@ -102,12 +104,12 @@ def ensure_summary_rows() -> list[dict[str, str]]:
     if missing_pairs:
         print(
             "verif_2 summary is missing required rows; regenerating with "
-            "scripts/paper_verif_2_helper.py...",
+            "scripts/legacy/paper_verif_2_helper.py...",
         )
         subprocess.run(
             [
                 sys.executable,
-                "scripts/paper_verif_2_helper.py",
+                "scripts/legacy/paper_verif_2_helper.py",
                 "--subset",
                 "all",
             ],

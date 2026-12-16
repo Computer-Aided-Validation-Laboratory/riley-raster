@@ -21,9 +21,14 @@ if __name__ == "__main__":
     print(shlex.join(cmd), flush=True)
     subprocess.run(cmd, cwd=ROOT, check=True)
     preflight(TAGS)
-    record = dict(command=cmd, zig_version=subprocess.check_output(["zig","version"],text=True).strip(),
-                  commit=git("rev-parse","HEAD"), artifact_sha256=digest(binary(next(iter(TAGS)))))
-    build = ROOT/"bin"/"verif_build.json"
+    zig_ver = subprocess.check_output(["zig", "version"], text=True).strip()
+    record = dict(
+        command=cmd,
+        zig_version=zig_ver,
+        commit=git("rev-parse", "HEAD"),
+        artifact_sha256=digest(binary()),
+    )
+    build = binary().parent / "verif_build.json"
     temporary=build.with_suffix(".tmp")
     temporary.write_text(encode(record)+"\n")
     temporary.replace(build)

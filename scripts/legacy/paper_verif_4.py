@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import csv
 import pathlib
+import sys
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from bench_common import repo_root
 from paper_run_common import VERIF_ROOT, require_verif_binaries

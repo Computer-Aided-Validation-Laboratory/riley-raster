@@ -10,7 +10,7 @@
 """Generate the common verification overview and lens tables."""
 
 import paper_captions as cap
-from paper_figs_common import finalize_bundle, parse_args
+from paper_common import finalize_bundle, parse_args
 import verif_params as p
 
 

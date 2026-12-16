@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import pathlib
 import shutil
 import subprocess
@@ -27,6 +28,7 @@ from PIL import Image
 
 from bench_common import repo_root
 from paper_const import PAPER_DIR, PLOT_RESOLUTION_DPI, apply_paper_plot_style
+from paper_run_common import PAPER_CYLINDER_RUN_DIR
 
 apply_paper_plot_style(plt)
 
@@ -36,7 +38,6 @@ ROOT = repo_root()
 # Configuration CONSTANTS
 # --------------------------------------------------------------------------------------
 DATA_ROOT: pathlib.Path = ROOT / "out" / "bench5_cylinder_tess_faceon"
-OUT_DIR_DEFAULT: pathlib.Path = DATA_ROOT / "paper"
 
 ELEMENT_ORDER: tuple[str, ...] = ("tri6", "quad4", "quad8", "quad9")
 DISP_RMSE_TARGET_PX: float = 1.0e-4
@@ -120,22 +121,29 @@ def fmt_sci_tex(val: float) -> str:
     return f"{mant:.2f}\\times 10^{{{exp}}}"
 
 
-def ensure_faceon_data(data_root: pathlib.Path, force_run: bool) -> None:
+def ensure_faceon_data(
+    data_root: pathlib.Path, force_run: bool, diff_divs: tuple[int, ...], smoke: bool,
+) -> None:
     acc_crop_csv = data_root / "tables" / "accuracy_errors_6pxsubsetcrop.csv"
     tim_csv = data_root / "tables" / "render_timings.csv"
-    sample_npz = (
+    sample_npz = [
         data_root
         / "acc"
-        / f"diff_faceon_{FIG_ELEM}_{tess_label(FIG_ELEM, FIG_DIFF_DIVS_DESC[0])}_ss{FIG_DIFF_SUBSAMPLE}_deformed.npz"
-    )
-    if not force_run and acc_crop_csv.is_file() and tim_csv.is_file() and sample_npz.is_file():
+        / f"diff_faceon_{FIG_ELEM}_{tess_label(FIG_ELEM, d)}_ss{FIG_DIFF_SUBSAMPLE}_deformed.npz"
+        for d in diff_divs
+    ]
+    if not force_run and all(path.is_file() for path in (acc_crop_csv, tim_csv, *sample_npz)):
         return
     cmd = [
         sys.executable,
         str(ROOT / "scripts" / "bench_cylinder_tess.py"),
         "--view",
         "faceon",
+        "--out-dir",
+        str(data_root),
     ]
+    if smoke:
+        cmd.append("--smoke")
     print(f"[bench5] Running face-on benchmark: {' '.join(cmd)}", flush=True)
     subprocess.run(cmd, cwd=ROOT, check=True)
 
@@ -143,6 +151,8 @@ def ensure_faceon_data(data_root: pathlib.Path, force_run: bool) -> None:
 def build_table_tex(
     acc_crop_rows: list[dict[str, str]],
     timing_rows: list[dict[str, str]],
+    *,
+    smoke: bool = False,
 ) -> str:
     acc_map: dict[tuple[str, int, int, str, str], dict[str, str]] = {
         (
@@ -164,8 +174,9 @@ def build_table_tex(
     }
 
     body_lines: list[str] = []
-    for elem_idx, elem in enumerate(ELEMENT_ORDER):
-        divs_list = TABLE_DIVS_BY_ELEM[elem]
+    elements = (FIG_ELEM,) if smoke else ELEMENT_ORDER
+    for elem_idx, elem in enumerate(elements):
+        divs_list = (0, 2) if smoke else TABLE_DIVS_BY_ELEM[elem]
         first_disp_hit: int | None = None
         first_coord_hit: int | None = None
         for d in divs_list:
@@ -224,7 +235,7 @@ def build_table_tex(
                 f"{mpx1:.2f} & {rat1_cell} & {mpx4:.2f} & {rat4_cell} \\\\"
             )
 
-        if elem_idx < len(ELEMENT_ORDER) - 1:
+        if elem_idx < len(elements) - 1:
             body_lines.append("\\midrule")
 
     body = "\n".join(body_lines)
@@ -232,6 +243,8 @@ def build_table_tex(
     reps = int(timing_rows[0]["reps"])
     threads_desc = "single-threaded" if threads == 1 else f"{threads}-threaded"
     table_caption = TABLE_CAPTION_TEMPLATE.format(threads_desc=threads_desc, reps=reps)
+    if smoke:
+        table_caption += " Reduced smoke workload."
     return (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
@@ -366,8 +379,8 @@ def render_subfigure_block(file_name: str, width_str: str, label: str) -> str:
     )
 
 
-def build_column_figure_tex() -> str:
-    low_div = FIG_DIFF_DIVS_DESC[-1]
+def build_column_figure_tex(diff_divs: tuple[int, ...] = FIG_DIFF_DIVS_DESC) -> str:
+    low_div = diff_divs[-1]
     row_lines = [
         "\\makecell[c]{Ref.\\\\\\texttt{" + FIG_ELEM + "}} & "
         + render_subfigure_block(
@@ -378,7 +391,7 @@ def build_column_figure_tex() -> str:
         + " \\\\",
     ]
 
-    for d in FIG_DIFF_DIVS_DESC:
+    for d in diff_divs:
         row_lines.append(
             f"\\makecell[c]{{Diff.\\\\$d={d}$}} & "
             + subfigure_block(
@@ -400,25 +413,30 @@ def build_column_figure_tex() -> str:
     )
 
     rows_tex = "\n".join(row_lines)
+    caption = FIG_CAPTION if diff_divs == FIG_DIFF_DIVS_DESC else (
+        r"Deformed face-on \texttt{tri6} cylinder with the reduced $d=2$ smoke workload."
+    )
     return (
         "\\begin{figure}[htbp]\n"
         "\\centering\n"
         "\\begin{tabular}{cc}\n"
         f"{rows_tex}\n"
         "\\end{tabular}\n"
-        f"\\caption{{{FIG_CAPTION}}}\n"
+        f"\\caption{{{caption}}}\n"
         f"\\label{{{FIG_LABEL}}}\n"
         "\\end{figure}\n"
     )
 
 
-def export_column_figure_assets(data_root: pathlib.Path, out_dir: pathlib.Path) -> list[pathlib.Path]:
+def export_column_figure_assets(
+    data_root: pathlib.Path, out_dir: pathlib.Path, diff_divs: tuple[int, ...] = FIG_DIFF_DIVS_DESC,
+) -> list[pathlib.Path]:
     acc_dir = data_root / "acc"
     renders_dir = data_root / "renders"
 
     first_npz_path = (
         acc_dir
-        / f"diff_faceon_{FIG_ELEM}_{tess_label(FIG_ELEM, FIG_DIFF_DIVS_DESC[0])}_ss{FIG_DIFF_SUBSAMPLE}_deformed.npz"
+        / f"diff_faceon_{FIG_ELEM}_{tess_label(FIG_ELEM, diff_divs[0])}_ss{FIG_DIFF_SUBSAMPLE}_deformed.npz"
     )
     with np.load(first_npz_path) as data:
         bbox = compute_crop_bbox(data["both_full"], FIG_CROP_MARGIN_PX)
@@ -430,13 +448,13 @@ def export_column_figure_assets(data_root: pathlib.Path, out_dir: pathlib.Path) 
     save_cropped_render_png(ref_bmp, bbox, ref_png)
     created.extend([ref_png, ref_png.with_suffix(".svg")])
 
-    low_div = FIG_DIFF_DIVS_DESC[-1]
+    low_div = diff_divs[-1]
     low_bmp = renders_dir / f"render_cyl_faceon_{FIG_ELEM}_{tess_label(FIG_ELEM, low_div)}_ss1_deformed.bmp"
     low_png = out_dir / f"fig_bench5_cyl_render_div{low_div}.png"
     save_cropped_render_png(low_bmp, bbox, low_png)
     created.extend([low_png, low_png.with_suffix(".svg")])
 
-    for d in FIG_DIFF_DIVS_DESC:
+    for d in diff_divs:
         npz_path = (
             acc_dir
             / f"diff_faceon_{FIG_ELEM}_{tess_label(FIG_ELEM, d)}_ss{FIG_DIFF_SUBSAMPLE}_deformed.npz"
@@ -452,16 +470,16 @@ def export_column_figure_assets(data_root: pathlib.Path, out_dir: pathlib.Path) 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    batch_root = os.environ.get("RILEY_PAPER_BENCH_ROOT")
     parser.add_argument(
         "--data-dir",
         type=pathlib.Path,
-        default=DATA_ROOT,
+        default=pathlib.Path(batch_root) / PAPER_CYLINDER_RUN_DIR if batch_root else DATA_ROOT,
         help="Face-on cylinder benchmark output directory.",
     )
     parser.add_argument(
         "--out-dir",
         type=pathlib.Path,
-        default=OUT_DIR_DEFAULT,
         help="Directory for generated paper .tex tables and figure assets.",
     )
     parser.add_argument(
@@ -483,21 +501,24 @@ def main() -> int:
     args = parser.parse_args()
 
     data_root = args.data_dir.resolve()
-    out_dir = args.out_dir.resolve()
+    out_dir = args.out_dir.resolve() if args.out_dir else data_root / "paper"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    ensure_faceon_data(data_root, force_run=args.run_bench)
+    profile = data_root / "profile.txt"
+    smoke = profile.is_file() and profile.read_text().strip() == "smoke"
+    diff_divs = (2,) if smoke else FIG_DIFF_DIVS_DESC
+    ensure_faceon_data(data_root, args.run_bench, diff_divs, smoke)
 
     acc_crop_rows = load_csv_rows(data_root / "tables" / "accuracy_errors_6pxsubsetcrop.csv")
     timing_rows = load_csv_rows(data_root / "tables" / "render_timings.csv")
 
-    tab_tex = build_table_tex(acc_crop_rows, timing_rows)
+    tab_tex = build_table_tex(acc_crop_rows, timing_rows, smoke=smoke)
     tab_path = out_dir / "tabs_bench5.tex"
     tab_path.write_text(tab_tex)
     print(f"[out] Wrote {tab_path}", flush=True)
 
-    fig_assets = export_column_figure_assets(data_root, out_dir)
-    figs_tex = build_column_figure_tex()
+    fig_assets = export_column_figure_assets(data_root, out_dir, diff_divs)
+    figs_tex = build_column_figure_tex(diff_divs)
     figs_path = out_dir / "figs_bench5.tex"
     figs_path.write_text(figs_tex)
     print(f"[out] Wrote {figs_path}", flush=True)

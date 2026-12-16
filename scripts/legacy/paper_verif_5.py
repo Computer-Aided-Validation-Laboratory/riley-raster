@@ -12,12 +12,15 @@ from __future__ import annotations
 import csv
 import math
 import pathlib
+import sys
 import re
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from bench_common import repo_root
 from paper_run_common import VERIF_ROOT, require_verif_binaries

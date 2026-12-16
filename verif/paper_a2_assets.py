@@ -15,9 +15,9 @@ from tempfile import TemporaryDirectory
 from common import Case, preflight
 from inversion import a2
 import paper_captions as cap
-import paper_figs_a_params as style
-from paper_figs_a_plot import plot_panel, subfigure
-from paper_figs_common import finalize_bundle, parse_args, scientific
+import paper_a_params as style
+from paper_a_plot_assets import plot_panel, subfigure
+from paper_common import finalize_bundle, parse_args, scientific
 import verif_params as p
 
 

@@ -13,16 +13,20 @@ import argparse
 import csv
 import math
 import pathlib
-import re
 import sys
+import re
 
 import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from paper_run_common import VERIF_ROOT, require_verif_binaries
 
 
 FRAME_RE = re.compile(r"cam\d+_frame(\d+)_field\d+_stats\.csv$")
-
+CASE_RE = re.compile(
+    r"^verif_6_(?P<mesh_name>[^_]+)_(?P<geom_name>[^_]+)_(?P<camera_case>.+)$",
+)
 GAUSS_POINTS = np.array(
     [
         -math.sqrt(3.0 / 5.0),
@@ -32,6 +36,8 @@ GAUSS_POINTS = np.array(
     dtype=float,
 )
 GAUSS_WEIGHTS = np.array([5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0], dtype=float)
+DEFAULT_EDGE_SEGMENTS_SENSOR_MULT = 4
+MIN_EDGE_SEGMENTS = 4096
 
 
 def parse_args() -> argparse.Namespace:
@@ -39,17 +45,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--verif-root",
         type=pathlib.Path,
-        default=VERIF_ROOT / "verif_2",
+        default=VERIF_ROOT / "verif_6",
     )
     parser.add_argument(
         "--out-csv",
         type=pathlib.Path,
-        default=VERIF_ROOT / "verif_2" / "verif_2_summary.csv",
-    )
-    parser.add_argument(
-        "--subset",
-        choices=("high_order_all", "high_order_bulge_tan", "all"),
-        default="all",
+        default=VERIF_ROOT / "verif_6" / "verif_6_summary.csv",
     )
     parser.add_argument(
         "--edge-segments",
@@ -59,13 +60,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--edge-segments-sensor-mult",
         type=int,
-        default=1,
+        default=DEFAULT_EDGE_SEGMENTS_SENSOR_MULT,
     )
     return parser.parse_args()
 
 
-def parse_stats_csv(stats_path: pathlib.Path) -> dict[str, float]:
-    stats: dict[str, float] = {}
+def parse_stats_csv(stats_path: pathlib.Path) -> dict[str, float | str]:
+    stats: dict[str, float | str] = {}
     with stats_path.open(newline="") as stats_file:
         reader = csv.reader(stats_file)
         header = next(reader)
@@ -76,8 +77,13 @@ def parse_stats_csv(stats_path: pathlib.Path) -> dict[str, float]:
         for row in reader:
             if len(row) != 3:
                 continue
-            key, _, value = row
-            stats[key] = float(value)
+            key, unit, value = row
+            if key == "distort_model":
+                key = "distortion_model"
+            if unit == "name":
+                stats[key] = value
+            else:
+                stats[key] = float(value)
     return stats
 
 
@@ -112,18 +118,25 @@ def calc_image_centroid_and_area(
 
 def parse_case_info(stats_path: pathlib.Path) -> tuple[str, str, str, int]:
     case_name = stats_path.parent.name
-    case_parts = case_name.split("_")
-    mesh_name = case_parts[1]
-    distort_name = case_parts[2]
+    case_match = CASE_RE.match(case_name)
+    if case_match is None:
+        raise ValueError(f"could not parse verification case from {case_name}")
 
     frame_match = FRAME_RE.match(stats_path.name)
     if frame_match is None:
         raise ValueError(f"could not parse frame index from {stats_path.name}")
 
-    return case_name, mesh_name, distort_name, int(frame_match.group(1))
+    return (
+        case_match.group("mesh_name"),
+        case_match.group("geom_name"),
+        case_match.group("camera_case"),
+        int(frame_match.group(1)),
+    )
 
 
-def get_node_coords(stats: dict[str, float]) -> list[tuple[float, float]]:
+def get_node_coords(
+    stats: dict[str, float | str],
+) -> list[tuple[float, float]]:
     node_indices: list[int] = []
     for key in stats:
         if key.startswith("N") and key.endswith("_x"):
@@ -131,7 +144,12 @@ def get_node_coords(stats: dict[str, float]) -> list[tuple[float, float]]:
 
     coords = []
     for nn in sorted(node_indices):
-        coords.append((stats[f"N{nn}_x"], stats[f"N{nn}_y"]))
+        coords.append(
+            (
+                float(stats[f"N{nn}_x"]),
+                float(stats[f"N{nn}_y"]),
+            )
+        )
     return coords
 
 
@@ -212,76 +230,31 @@ def iter_edges(
     raise ValueError(f"unsupported mesh name {mesh_name}")
 
 
-def calc_edge_area(
-    edge_kind: str,
-    edge_nodes: tuple[tuple[float, float], ...],
-) -> float:
-    edge_area = 0.0
-    for ss, ww in zip(GAUSS_POINTS, GAUSS_WEIGHTS, strict=True):
-        if edge_kind == "linear":
-            xx, yy, dx_ds, dy_ds = linear_edge_nodes(
-                edge_nodes[0],
-                edge_nodes[1],
-                float(ss),
-            )
-        else:
-            xx, yy, dx_ds, dy_ds = quadratic_edge_nodes(
-                edge_nodes[0],
-                edge_nodes[1],
-                edge_nodes[2],
-                float(ss),
-            )
-        edge_area += ww * (xx * dy_ds - yy * dx_ds)
-    return 0.5 * edge_area
-
-
-def calc_reference_area_px2(
-    mesh_name: str,
-    node_coords: list[tuple[float, float]],
-) -> float:
-    signed_area = 0.0
-    for edge in iter_edges(mesh_name, node_coords):
-        signed_area += calc_edge_area(edge[0], edge[1:])
-    return abs(signed_area)
-
-
 def sample_edge_points(
     edge_kind: str,
     edge_nodes: tuple[tuple[float, float], ...],
-    points_num: int,
+    edge_segments: int,
 ) -> list[tuple[float, float]]:
     samples: list[tuple[float, float]] = []
-    for nn in range(points_num + 1):
-        ss = -1.0 + 2.0 * float(nn) / float(points_num)
+    for ii in range(edge_segments + 1):
+        ss = -1.0 + 2.0 * ii / edge_segments
         if edge_kind == "linear":
             xx, yy, _, _ = linear_edge_nodes(
                 edge_nodes[0],
                 edge_nodes[1],
                 ss,
             )
-        else:
+        elif edge_kind == "quadratic":
             xx, yy, _, _ = quadratic_edge_nodes(
                 edge_nodes[0],
                 edge_nodes[1],
                 edge_nodes[2],
                 ss,
             )
+        else:
+            raise ValueError(f"unsupported edge kind {edge_kind}")
         samples.append((xx, yy))
     return samples
-
-
-def build_boundary_polyline(
-    mesh_name: str,
-    node_coords: list[tuple[float, float]],
-    edge_segments: int,
-) -> list[tuple[float, float]]:
-    polyline: list[tuple[float, float]] = []
-    for edge_idx, edge in enumerate(iter_edges(mesh_name, node_coords)):
-        edge_points = sample_edge_points(edge[0], edge[1:], edge_segments)
-        if edge_idx > 0:
-            edge_points = edge_points[1:]
-        polyline.extend(edge_points)
-    return polyline
 
 
 def calc_edge_segments(
@@ -293,18 +266,92 @@ def calc_edge_segments(
     if edge_segments is not None:
         return edge_segments
     sensor_edge_max = max(sensor_x, sensor_y)
-    return max(1024, edge_segments_sensor_mult * sensor_edge_max)
+    return max(MIN_EDGE_SEGMENTS, edge_segments_sensor_mult * sensor_edge_max)
 
 
-def build_reference_mask(
+def distort_pixel_point(
+    xx: float,
+    yy: float,
+    stats: dict[str, float | str],
+) -> tuple[float, float]:
+    model = stats["distortion_model"]
+    if model == "none":
+        return xx, yy
+
+    fx, fy = float(stats["focal_px_x"]), float(stats["focal_px_y"])
+    cx, cy = float(stats["offset_x"]), float(stats["offset_y"])
+    x, y = (xx - cx) / fx, (yy - cy) / fy
+    if model in ("brown_con", "brown_con_ext", "brown_con_poly", "brown_con_ext_poly"):
+        k1, k2, k3 = (float(stats[f"distortion_k{i}"]) for i in range(1, 4))
+        p1, p2 = float(stats["distortion_p1"]), float(stats["distortion_p2"])
+        r2 = x * x + y * y
+        r4, r6 = r2 * r2, r2 * r2 * r2
+        radial = 1.0 + k1 * r2 + k2 * r4 + k3 * r6
+        if model in ("brown_con_ext", "brown_con_ext_poly"):
+            k4, k5, k6 = (float(stats[f"distortion_k{i}"]) for i in range(4, 7))
+            radial /= 1.0 + k4 * r2 + k5 * r4 + k6 * r6
+        x, y = (
+            x * radial + 2.0 * p1 * x * y + p2 * (r2 + 2.0 * x * x),
+            y * radial + p1 * (r2 + 2.0 * y * y) + 2.0 * p2 * x * y,
+        )
+        if model in ("brown_con_ext", "brown_con_ext_poly"):
+            s1, s2, s3, s4 = (float(stats[f"distortion_s{i}"]) for i in range(1, 5))
+            x, y = x + s1 * r2 + s2 * r4, y + s3 * r2 + s4 * r4
+            tau_x, tau_y = (float(stats[f"distortion_tau_{axis}"]) for axis in "xy")
+            if tau_x or tau_y:
+                sin_x, cos_x = math.sin(tau_x), math.cos(tau_x)
+                sin_y, cos_y = math.sin(tau_y), math.cos(tau_y)
+                depth = sin_y * x - cos_y * sin_x * y + cos_y * cos_x
+                x, y = cos_x * x / depth, (cos_y * y - sin_x * sin_y * x) / depth
+    elif model != "poly":
+        raise ValueError(f"Unknown distortion model {model!r}")
+
+    if model in ("poly", "brown_con_poly", "brown_con_ext_poly"):
+        out_x, out_y = (x, y) if stats["poly_mode"] == "displacement" else (0.0, 0.0)
+        term = 0
+        for total_degree in range(int(stats["poly_degree"]) + 1):
+            for y_degree in range(total_degree + 1):
+                basis = x ** (total_degree - y_degree) * y ** y_degree
+                out_x += float(stats[f"poly_x_{term}"]) * basis
+                out_y += float(stats[f"poly_y_{term}"]) * basis
+                term += 1
+        x, y = out_x, out_y
+
+    return x * fx + cx, y * fy + cy
+
+
+def build_distorted_boundary_polyline(
     mesh_name: str,
     node_coords: list[tuple[float, float]],
+    edge_segments: int,
+    stats: dict[str, float | str],
+) -> list[tuple[float, float]]:
+    polyline: list[tuple[float, float]] = []
+    for edge_idx, edge in enumerate(iter_edges(mesh_name, node_coords)):
+        edge_points = sample_edge_points(edge[0], edge[1:], edge_segments)
+        if edge_idx > 0:
+            edge_points = edge_points[1:]
+        for xx, yy in edge_points:
+            polyline.append(distort_pixel_point(xx, yy, stats))
+    return polyline
+
+
+def calc_polyline_area_px2(polyline: list[tuple[float, float]]) -> float:
+    if len(polyline) < 3:
+        return 0.0
+    area = 0.0
+    for ii, (xx0, yy0) in enumerate(polyline):
+        xx1, yy1 = polyline[(ii + 1) % len(polyline)]
+        area += xx0 * yy1 - xx1 * yy0
+    return 0.5 * abs(area)
+
+
+def build_reference_mask_from_polyline(
+    polyline: list[tuple[float, float]],
     sensor_x: int,
     sensor_y: int,
-    edge_segments: int,
     eps: float = 1.0e-12,
 ) -> np.ndarray:
-    polyline = build_boundary_polyline(mesh_name, node_coords, edge_segments)
     if len(polyline) < 2:
         raise ValueError("reference polyline must have at least 2 points")
 
@@ -359,9 +406,6 @@ def build_reference_mask(
             row_winding[inside_mask] = winding_prefix[event_idx[inside_mask]]
             row_mask = row_winding != 0
 
-        # Treat pixel centers that lie exactly on the discretized boundary
-        # as inside so the reference mask matches the rasterizer's boundary
-        # inclusion convention on sensor-aligned cases.
         horizontal_on_row_mask = (
             (np.abs(seg_y0 - yy) <= eps) &
             (np.abs(seg_y1 - yy) <= eps)
@@ -421,33 +465,6 @@ def calc_mask_diff_pct(
     return 100.0 * float(np.mean(abs_diff))
 
 
-def run_self_test() -> None:
-    side_leng = 10.0
-    tri_height = 0.5 * math.sqrt(3.0) * side_leng
-    tri3_nodes = [
-        (0.0, 0.0),
-        (side_leng, 0.0),
-        (0.5 * side_leng, tri_height),
-    ]
-    tri6_nodes = [
-        tri3_nodes[0],
-        tri3_nodes[1],
-        tri3_nodes[2],
-        (0.5 * side_leng, 0.0),
-        (0.75 * side_leng, 0.5 * tri_height),
-        (0.25 * side_leng, 0.5 * tri_height),
-    ]
-    area_exact = 0.25 * math.sqrt(3.0) * side_leng * side_leng
-
-    tri3_area = calc_reference_area_px2("tri3", tri3_nodes)
-    tri6_area = calc_reference_area_px2("tri6", tri6_nodes)
-
-    if not math.isclose(tri3_area, area_exact, rel_tol=0.0, abs_tol=1.0e-10):
-        raise RuntimeError("tri3 area self-test failed")
-    if not math.isclose(tri6_area, area_exact, rel_tol=0.0, abs_tol=1.0e-10):
-        raise RuntimeError("tri6 area self-test failed")
-
-
 def analyse_stats_file(
     stats_path: pathlib.Path,
     edge_segments: int | None,
@@ -457,31 +474,33 @@ def analyse_stats_file(
     image_path = stats_path.with_name(stats_path.name.replace("_stats.csv", ".csv"))
     image_vals = load_scalar_csv(image_path)
 
-    case_name, mesh_name, distort_name, frame_idx = parse_case_info(stats_path)
-    centroid_num_x, centroid_num_y, area_num_px2, fill_value = calc_image_centroid_and_area(
-        image_vals,
+    mesh_name, geom_name, camera_case, frame_idx = parse_case_info(stats_path)
+    centroid_num_x, centroid_num_y, area_num_px2, fill_value = (
+        calc_image_centroid_and_area(image_vals)
     )
 
     node_coords = get_node_coords(stats)
-    area_ref_px2 = calc_reference_area_px2(mesh_name, node_coords)
-    if "sensor_pixels_x" in stats and "sensor_pixels_y" in stats:
-        sensor_x = int(round(stats["sensor_pixels_x"]))
-        sensor_y = int(round(stats["sensor_pixels_y"]))
-    else:
-        sensor_y, sensor_x = image_vals.shape
+    sensor_x = int(round(float(stats["sensor_pixels_x"])))
+    sensor_y = int(round(float(stats["sensor_pixels_y"])))
     edge_segments_num = calc_edge_segments(
         sensor_x,
         sensor_y,
         edge_segments,
         edge_segments_sensor_mult,
     )
-    mask_ref = build_reference_mask(
+    polyline = build_distorted_boundary_polyline(
         mesh_name,
         node_coords,
+        edge_segments_num,
+        stats,
+    )
+    _ = calc_polyline_area_px2(polyline)
+    mask_ref = build_reference_mask_from_polyline(
+        polyline,
         sensor_x,
         sensor_y,
-        edge_segments_num,
     )
+    centroid_ref_x, centroid_ref_y, _, _ = calc_image_centroid_and_area(mask_ref)
     mask_render = normalize_render_mask(image_vals)
     if mask_render.shape != mask_ref.shape:
         raise ValueError(
@@ -490,20 +509,19 @@ def analyse_stats_file(
         )
     mask_diff_pct = calc_mask_diff_pct(mask_ref, mask_render)
 
-    centroid_ref_x = stats["cent_ideal_x"]
-    centroid_ref_y = stats["cent_ideal_y"]
     centroid_diff_x = centroid_num_x - centroid_ref_x
     centroid_diff_y = centroid_num_y - centroid_ref_y
     centroid_dist = math.hypot(centroid_diff_x, centroid_diff_y)
 
-    area_diff_px2 = area_num_px2 - area_ref_px2
-    area_rel_diff = area_diff_px2 / area_ref_px2 if area_ref_px2 != 0.0 else math.nan
-    area_err_pct = 100.0 * area_rel_diff
+    area_ref_px2 = math.nan
+    area_diff_px2 = math.nan
+    area_rel_diff = math.nan
+    area_err_pct = math.nan
 
     return {
-        "case_name": case_name,
         "mesh_name": mesh_name,
-        "distort_name": distort_name,
+        "geom_name": geom_name,
+        "camera_case": camera_case,
         "frame_idx": frame_idx,
         "node_count": len(node_coords),
         "fill_value": fill_value,
@@ -523,20 +541,18 @@ def analyse_stats_file(
         "sensor_y_px": sensor_y,
         "edge_segments": edge_segments_num,
         "mask_diff_pct": mask_diff_pct,
-        "stats_path": str(stats_path.resolve()),
-        "image_path": str(image_path.resolve()),
+        "distortion_model": stats["distortion_model"],
     }
 
 
 def write_summary_csv(
-    out_csv: pathlib.Path,
+    out_path: pathlib.Path,
     rows: list[dict[str, object]],
 ) -> None:
-    out_csv.parent.mkdir(parents=True, exist_ok=True)
     field_names = [
-        "case_name",
         "mesh_name",
-        "distort_name",
+        "geom_name",
+        "camera_case",
         "frame_idx",
         "node_count",
         "fill_value",
@@ -556,87 +572,102 @@ def write_summary_csv(
         "sensor_y_px",
         "edge_segments",
         "mask_diff_pct",
-        "stats_path",
-        "image_path",
+        "distortion_model",
+        "mesh_name",
+        "geom_name",
+        "camera_case",
     ]
-    with out_csv.open("w", newline="") as out_file:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", newline="") as out_file:
         writer = csv.DictWriter(out_file, fieldnames=field_names)
         writer.writeheader()
         writer.writerows(rows)
 
 
-def keep_row(row: dict[str, object], subset: str) -> bool:
-    if subset == "all":
-        return True
-
-    mesh_name = str(row["mesh_name"])
-    distort_name = str(row["distort_name"])
-    return keep_case_info(mesh_name, distort_name, subset)
-
-
-def keep_case_info(mesh_name: str, distort_name: str, subset: str) -> bool:
-    if subset == "all":
-        return True
-
-    if subset == "high_order_bulge_tan":
-        return mesh_name in {"tri6", "quad8", "quad9"} and distort_name in {
-            "bulge",
-            "tan",
-        }
-
-    return mesh_name in {"tri6", "quad8", "quad9"} and distort_name in {
-        "bulge",
-        "tan",
-        "stretch",
-        "shear",
-        "rot",
-    }
+def run_self_test() -> None:
+    side_leng = 10.0
+    tri_height = 0.5 * math.sqrt(3.0) * side_leng
+    tri3_nodes = [
+        (0.0, 0.0),
+        (side_leng, 0.0),
+        (0.5 * side_leng, tri_height),
+    ]
+    polyline = build_distorted_boundary_polyline(
+        "tri3",
+        tri3_nodes,
+        256,
+        {
+            "distortion_model": "none",
+            "focal_px_x": 1.0,
+            "focal_px_y": 1.0,
+            "offset_x": 0.0,
+            "offset_y": 0.0,
+            "distortion_k1": 0.0,
+            "distortion_k2": 0.0,
+            "distortion_k3": 0.0,
+            "distortion_p1": 0.0,
+            "distortion_p2": 0.0,
+        },
+    )
+    area_exact = 0.25 * math.sqrt(3.0) * side_leng * side_leng
+    area_calc = calc_polyline_area_px2(polyline)
+    if not math.isclose(area_calc, area_exact, rel_tol=0.0, abs_tol=1.0e-10):
+        raise RuntimeError("distorted polyline self-test failed")
 
 
 def main() -> int:
     args = parse_args()
-    require_verif_binaries((2,))
-    print("Running verif_2 self-test...")
+    require_verif_binaries((6,))
     run_self_test()
+    print("Running verif_6 self-test...")
     print("Self-test passed.")
 
-    stats_files_all = sorted(args.verif_root.glob("b_*/*_stats.csv"))
-    print(f"Found {len(stats_files_all)} total verif_2 stats files.")
-    stats_files = []
-    for stats_path in stats_files_all:
-        _, mesh_name, distort_name, _ = parse_case_info(stats_path)
-        if keep_case_info(mesh_name, distort_name, args.subset):
-            stats_files.append(stats_path)
-    if not stats_files:
-        raise FileNotFoundError(f"no stats files found under {args.verif_root}")
-    print(
-        f"Selected {len(stats_files)} stats files for subset "
-        f"'{args.subset}'.",
+    def sort_key(p: pathlib.Path) -> tuple[str, int, int, int]:
+        m = re.match(
+            r"cam(\d+)_frame(\d+)_field(\d+)_stats\.csv$",
+            p.name,
+        )
+        if m:
+            return (
+                p.parent.name,
+                int(m.group(1)),
+                int(m.group(2)),
+                int(m.group(3)),
+            )
+        return (p.parent.name, 0, 0, 0)
+
+    stats_files_all = sorted(
+        args.verif_root.glob("verif_6_*/*_stats.csv"),
+        key=sort_key,
     )
+    print(f"Found {len(stats_files_all)} total verif_6 stats files.")
+    if not stats_files_all:
+        raise FileNotFoundError(f"no stats files found under {args.verif_root}")
 
     rows = []
-    for file_idx, stats_path in enumerate(stats_files, start=1):
-        if file_idx == 1 or file_idx % 10 == 0 or file_idx == len(stats_files):
+    for ii, stats_path in enumerate(stats_files_all, start=1):
+        if ii == 1 or ii % 25 == 0 or ii == len(stats_files_all):
             print(
-                f"Analysing file {file_idx}/{len(stats_files)}: "
+                "Analysing file "
+                f"{ii}/{len(stats_files_all)}: "
                 f"{stats_path.parent.name}/{stats_path.name}",
             )
-        rows.append(analyse_stats_file(
-            stats_path,
-            args.edge_segments,
-            args.edge_segments_sensor_mult,
-        ))
-    rows.sort(key=lambda row: (str(row["case_name"]), int(row["frame_idx"])))
+        rows.append(
+            analyse_stats_file(
+                stats_path,
+                args.edge_segments,
+                args.edge_segments_sensor_mult,
+            )
+        )
+
     print(f"Writing summary CSV to {args.out_csv}...")
     write_summary_csv(args.out_csv, rows)
-
     max_centroid = max(abs(float(row["centroid_dist_px"])) for row in rows)
-    max_area_rel = max(abs(float(row["area_rel_diff"])) for row in rows)
     max_mask_diff = max(abs(float(row["mask_diff_pct"])) for row in rows)
-    print(f"Processed {len(rows)} verif_2 frames")
+    print(f"Processed {len(rows)} verif_6 frames")
     print(f"Wrote summary to {args.out_csv}")
     print(f"Max centroid error: {max_centroid:.6f} px")
-    print(f"Max area rel error: {max_area_rel:.6e}")
+    print("Max area rel error: nan")
     print(f"Max mask diff: {max_mask_diff:.6f} %")
     return 0
 

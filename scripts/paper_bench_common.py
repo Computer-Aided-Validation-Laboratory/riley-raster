@@ -16,7 +16,7 @@ import statistics
 from collections import Counter
 
 from bench_common import repo_root
-from paper_run_common import VERIF_ROOT
+from paper_run_common import PAPER_BENCH_DIRS, VERIF_ROOT
 from paper_const import PAPER_DIR
 from paper_const import TABLE_MAD_DECIMAL_PLACES
 from paper_const import TABLE_MEDIAN_DECIMAL_PLACES
@@ -29,7 +29,9 @@ def bench_tag(bench_name: str) -> str:
 def benchmark_root_dir(bench_name: str) -> pathlib.Path:
     explicit = os.environ.get("RILEY_PAPER_BENCH_ROOT")
     if explicit:
-        return pathlib.Path(explicit) / bench_name
+        run_dir = pathlib.Path(explicit).expanduser()
+        numbered = run_dir / PAPER_BENCH_DIRS.get(bench_name, bench_name)
+        return numbered if numbered.is_dir() else run_dir / bench_name
     repo = repo_root()
     preferred = repo / "out" / f"bench_stats_{bench_tag(bench_name)}"
     if preferred.exists():

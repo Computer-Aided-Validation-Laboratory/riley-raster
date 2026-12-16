@@ -13,14 +13,14 @@ from pathlib import Path
 import subprocess
 import sys
 
-from paper_figs_common import parse_args, sync_to_paper
+from paper_common import parse_args, sync_to_paper
 
 
 GENERATORS = (
-    "paper_figs_overview.py", "paper_figs_a1.py", "paper_figs_a2.py",
-    "paper_figs_b_inputs.py", "paper_figs_b1.py",
-    "paper_figs_c1.py", "paper_figs_c2.py",
-    "paper_figs_d.py", "paper_figs_e.py", "paper_figs_f.py",
+    "paper_overview_assets.py", "paper_a1_assets.py", "paper_a2_assets.py",
+    "paper_b_inputs_assets.py", "paper_b1_assets.py",
+    "paper_c1_assets.py", "paper_c2_assets.py",
+    "paper_d_assets.py", "paper_e_assets.py", "paper_f_assets.py",
 )
 
 

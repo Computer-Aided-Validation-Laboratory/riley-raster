@@ -17,10 +17,10 @@
 
 | Case | What it tests | Analysis script |
 | --- | --- | --- |
-| 1. Raster loop throughput | Fills the sensor with a minimal mesh and measures single-thread raster throughput across element types. Compares nodal interpolation with direct and lookup-table Catmull–Rom texture sampling. | [paper_bench1_raster.py](paper_bench1_raster.py) |
-| 2. Geometry throughput | Renders dense plate meshes and measures geometry preprocessing time, nodes per second, and elements per second across element types. | [paper_bench2_geom.py](paper_bench2_geom.py) |
-| 3. Optimisation ablation | Renders sphere meshes with all four combinations of scalar or SIMD execution and padded bounding boxes or adaptive hulls. Measures the separate and combined effects on geometry time, raster time, and end-to-end time. | [paper_bench3_ablation.py](paper_bench3_ablation.py) |
-| 4. Stereo DIC UQ thread scaling | Renders a deforming plate with a hole from two cameras. Varies thread count and render-group layout, and compares in-memory output with disk output using raster and end-to-end throughput. | [paper_bench4_threading.py](paper_bench4_threading.py) |
+| 1. Raster loop throughput | Fills the sensor with a minimal mesh and measures single-thread raster throughput across element types. Compares nodal interpolation with direct and lookup-table Catmull–Rom texture sampling. | [paper_bench1_raster_assets.py](paper_bench1_raster_assets.py) |
+| 2. Geometry throughput | Renders dense plate meshes and measures geometry preprocessing time, nodes per second, and elements per second across element types. | [paper_bench2_geom_assets.py](paper_bench2_geom_assets.py) |
+| 3. Optimisation ablation | Renders sphere meshes with all four combinations of scalar or SIMD execution and padded bounding boxes or adaptive hulls. Measures the separate and combined effects on geometry time, raster time, and end-to-end time. | [paper_bench3_ablation_assets.py](paper_bench3_ablation_assets.py) |
+| 4. Stereo DIC UQ thread scaling | Renders a deforming plate with a hole from two cameras. Varies thread count and render-group layout, and compares in-memory output with disk output using raster and end-to-end throughput. | [paper_bench4_threading_assets.py](paper_bench4_threading_assets.py) |
 
 [run_all_paper_bench.py](run_all_paper_bench.py) generates the benchmark data and exports the paper tables and figures.
 

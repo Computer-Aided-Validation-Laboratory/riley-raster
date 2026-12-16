@@ -29,6 +29,14 @@ PAPER_BENCH_BINARIES = {
     3: (("sphere2000", "on"), ("sphere2000", "off")),
     4: (("dicuq", "on"),),
 }
+PAPER_BENCH_DIRS = {
+    "bench_fullraster": "bench1_fullraster",
+    "bench_geom": "bench2_geom",
+    "bench_sphere2000": "bench3_sphere2000",
+    "bench_dicuq": "bench4_dicuq",
+}
+PAPER_SIMD_RUN_DIR = "bench6_simd"
+PAPER_CYLINDER_RUN_DIR = "bench5_cylinder_tess"
 VERIF_ROOT = pathlib.Path(os.environ.get("RILEY_PAPER_VERIF_ROOT", ROOT / "verif"))
 
 
@@ -84,7 +92,7 @@ def require_verif_binaries(cases: range | tuple[int, ...], bin_dir: pathlib.Path
                            smoke: bool = False) -> list[pathlib.Path]:
     directory = bin_dir or paper_bin_dir()
     binaries = [native_exe(directory / f"paper-verif-{case}") for case in cases]
-    command = "python scripts/compile_verif.py" + (" --smoke" if smoke else "")
+    command = "python scripts/legacy/compile_verif.py" + (" --smoke" if smoke else "")
     require_binaries(binaries, command)
     return binaries
 

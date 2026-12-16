@@ -1,19 +1,23 @@
 const std = @import("std");
-const riley = @import("../riley/zig/riley.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
-const model_kernels = @import("../riley/zig/cameramodels_common.zig");
-const models = @import("../riley/zig/cameramodels.zig");
-const gk = @import("../riley/zig/geometrykernels.zig");
-const mesh = @import("../riley/zig/meshtypes.zig");
-const shader = @import("../riley/zig/shadertypes.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const rotation = @import("../riley/zig/rotation.zig");
-const buildconfig = @import("../riley/zig/buildconfig.zig");
-const rasterconfig = @import("../riley/zig/rasterconfig.zig");
+const riley = @import("riley/zig/riley.zig");
+const cameratypes = @import("riley/zig/cameratypes.zig");
+const camera_ops = @import("riley/zig/cameraprojops.zig");
+const model_kernels = @import("riley/zig/cameramodels_common.zig");
+const models = @import("riley/zig/cameramodels.zig");
+const gk = @import("riley/zig/geometrykernels.zig");
+const hull_common = @import("riley/zig/hullmultiroot_common.zig");
+const simd_hull = @import("riley/zig/hullmultiroot_simd.zig");
+const certificate = @import("riley/zig/patchcertificate.zig");
+const mesh = @import("riley/zig/meshtypes.zig");
+const shader = @import("riley/zig/shadertypes.zig");
+const shaderops = @import("riley/zig/shaderops.zig");
+const rotation = @import("riley/zig/rotation.zig");
+const buildconfig = @import("riley/zig/buildconfig.zig");
+const rasterconfig = @import("riley/zig/rasterconfig.zig");
 const F = buildconfig.F;
-const frontend = @import("../riley/zig/rasterfrontend.zig");
-const fieldtypes = @import("../riley/zig/fieldtypes.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
+const frontend = @import("riley/zig/rasterfrontend.zig");
+const fieldtypes = @import("riley/zig/fieldtypes.zig");
+const ndarray = @import("riley/zig/ndarray.zig");
 
 const Lens = struct {
     kind: enum { none, brown, extended, polynomial, brown_polynomial, extended_polynomial } = .none,
@@ -257,9 +261,6 @@ fn auditHullMasks(
     request: Request,
     writer: *std.Io.Writer,
 ) !void {
-    const hull = @import("../riley/zig/hullmultiroot_common.zig");
-    const simd_hull = @import("../riley/zig/hullmultiroot_simd.zig");
-    const camera_ops = @import("../riley/zig/cameraprojops.zig");
     const N = element.getNodesNum();
     const source = request.meshes[0];
     if (source.xyz.len != N or source.connect.len != N) return error.InvalidSolverNodes;
@@ -278,15 +279,14 @@ fn auditHullMasks(
     }
 
     const camera = try camera_ops.CameraPrepared.init(alloc, try input.input(1));
-    var original: [4]hull.BezierLeafPreCalc = undefined;
+    var original: [4]hull_common.BezierLeafPreCalc = undefined;
     simd_hull.prepareFourBezierLeavesPreCalcSIMD(N, &camera, coords, .bernstein_solzhu, &original);
-    var fixed: [16]hull.BezierLeafPreCalc = undefined;
-    var adaptive: [16]hull.BezierLeafPreCalc = undefined;
-    var fixed_coarse: [4]hull.BezierLeafPreCalc = undefined;
-    var adaptive_coarse: [4]hull.BezierLeafPreCalc = undefined;
-    const fixed_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .fixed, &fixed, &fixed_coarse);
-    const adaptive_partition = hull.prepareRefinedPartition(N, hull.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .adaptive, &adaptive, &adaptive_coarse);
-    const certificate = @import("../riley/zig/patchcertificate.zig");
+    var fixed: [16]hull_common.BezierLeafPreCalc = undefined;
+    var adaptive: [16]hull_common.BezierLeafPreCalc = undefined;
+    var fixed_coarse: [4]hull_common.BezierLeafPreCalc = undefined;
+    var adaptive_coarse: [4]hull_common.BezierLeafPreCalc = undefined;
+    const fixed_partition = hull_common.prepareRefinedPartition(N, hull_common.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .fixed, &fixed, &fixed_coarse);
+    const adaptive_partition = hull_common.prepareRefinedPartition(N, hull_common.BezierLeafPreCalc, simd_hull.prepareEdgesSIMD, &camera, coords, .adaptive, &adaptive, &adaptive_coarse);
     try writeRow(5, writer, .{
         1,
         @floatFromInt(@popCount(certificate.injectiveChildMask(&original))),
@@ -308,10 +308,10 @@ fn auditHullMasks(
             valid[lane] = true;
         }
         const h0 = simd_hull.childMaskPreCalcSIMD(&original, x, y, valid);
-        const h1 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &fixed, &.{}, fixed_partition, x, y, valid);
-        const h2 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &fixed, &fixed_coarse, fixed_partition, x, y, valid);
-        const h3 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &adaptive, &.{}, adaptive_partition, x, y, valid);
-        const h4 = simd_hull.refinedMaskSIMD(hull.BezierLeafPreCalc, &adaptive, &adaptive_coarse, adaptive_partition, x, y, valid);
+        const h1 = simd_hull.refinedMaskSIMD(hull_common.BezierLeafPreCalc, &fixed, &.{}, fixed_partition, x, y, valid);
+        const h2 = simd_hull.refinedMaskSIMD(hull_common.BezierLeafPreCalc, &fixed, &fixed_coarse, fixed_partition, x, y, valid);
+        const h3 = simd_hull.refinedMaskSIMD(hull_common.BezierLeafPreCalc, &adaptive, &.{}, adaptive_partition, x, y, valid);
+        const h4 = simd_hull.refinedMaskSIMD(hull_common.BezierLeafPreCalc, &adaptive, &adaptive_coarse, adaptive_partition, x, y, valid);
         for (0..count) |lane| {
             try writeRow(5, writer, .{
                 @floatFromInt(h0[lane]), @floatFromInt(h1[lane]), @floatFromInt(h2[lane]),

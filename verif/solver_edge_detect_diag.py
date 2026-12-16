@@ -71,7 +71,7 @@ def diagnose(config, probe, camera, fields, geometry):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case_dir", type=Path)
-    parser.add_argument("--binary", type=Path, default=binary("B2"))
+    parser.add_argument("--binary", type=Path, default=binary())
     parser.add_argument("--output", type=Path, help="Default: CASE_DIR/solver_edge_detect_diag.csv")
     parser.add_argument("--threads", type=int, choices=range(1, 13), default=12,
                         metavar="1-12")

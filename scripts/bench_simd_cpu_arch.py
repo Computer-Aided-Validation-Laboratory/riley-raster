@@ -22,8 +22,8 @@ import subprocess
 from benchmark_catalog import PAPER_SIMD_BENCHMARK, PAPER_SIMD_CPU_TARGETS, PAPER_SIMD_VARIANTS
 from benchmark_runner import run_command
 from paper_bench_common import fmt_triplet_any, load_case_map_from_dir, row_float
-from paper_bench3_ablation import ELEMENT_CASES, REPRESENTATIVE_CASE_SUFFIX
-from paper_run_common import new_run, paper_bin_dir, require_paper_simd_binaries, write_version
+from paper_bench3_ablation_assets import ELEMENT_CASES, REPRESENTATIVE_CASE_SUFFIX
+from paper_run_common import ROOT, new_run, paper_bin_dir, require_paper_simd_binaries, write_version
 
 
 BENCH6_ELEMENT_CASES = [("tri3", "tri3"), *ELEMENT_CASES]
@@ -125,7 +125,9 @@ def main() -> int:
     build = json.loads(metadata.read_text()) if metadata.is_file() else {}
     version = build.get("riley_version", "unknown")
 
-    run = new_run(args.out_dir, "benchmark6_simd", args.smoke)
+    profile = "smoke" if args.smoke else "paper"
+    run = new_run(args.out_dir, "benchmark6_simd", args.smoke,
+                  prefix=ROOT / "out" / f"benchmark6_simd_{profile}")
     pixels = ["--pixels-x", "64", "--pixels-y", "40"] if args.smoke else []
     if core is not None:
         os.sched_setaffinity(0, {core})

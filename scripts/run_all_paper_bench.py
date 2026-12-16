@@ -19,15 +19,19 @@ import sys
 from bench_common import command_path
 from benchmark_runner import run_command
 from paper_bench_common import combined_case_dir_name
-from paper_run_common import ROOT, dicuq_dataset, new_run, paper_bin_dir, require_bench_binaries, require_paper_simd_binaries, write_version
+from paper_run_common import (
+    PAPER_BENCH_DIRS, PAPER_CYLINDER_RUN_DIR, PAPER_SIMD_RUN_DIR, ROOT, dicuq_dataset, new_run, paper_bin_dir,
+    require_bench_binaries, require_paper_simd_binaries, write_version,
+)
 from study_dicuq import experiment_8_paper_cases
 
 
 SCRIPT_ORDER = (
-    "paper_bench1_raster.py",
-    "paper_bench2_geom.py",
-    "paper_bench3_ablation.py",
-    "paper_bench4_threading.py",
+    "paper_bench1_raster_assets.py",
+    "paper_bench2_geom_assets.py",
+    "paper_bench3_ablation_assets.py",
+    "paper_bench4_threading_assets.py",
+    "paper_bench5_cyl_subtess_assets.py",
 )
 
 
@@ -65,7 +69,8 @@ def main() -> int:
     except FileNotFoundError as error:
         parser.error(str(error))
 
-    run = new_run(args.out_dir, "benchmark", args.smoke)
+    profile = "smoke" if args.smoke else "paper"
+    run = new_run(args.out_dir, "benchmark", args.smoke, prefix=ROOT / "out" / f"benchmark_{profile}")
     paper_dir = (args.paper_dir or run / "paper").resolve()
     geom_suffix = "geom_1e2" if args.smoke else "geom_1e5"
     env = dict(
@@ -81,7 +86,7 @@ def main() -> int:
             variants += [("on", "off"), ("off", "off"), ("off", "on_no_fallback")]
         for simd, hull in variants:
             label = "simd" if simd == "on" else "scalar"
-            case = run / tag / "experiment_1" / combined_case_dir_name(tag, label, hull, "memory")
+            case = run / PAPER_BENCH_DIRS[tag] / "experiment_1" / combined_case_dir_name(tag, label, hull, "memory")
             options = ["--total-threads", "1", "--save-strategy", "memory",
                        "--hull-mode", hull, "--sub-sample", "1", "--shader-subset", "paper", *pixels]
             if name == "geom":
@@ -89,7 +94,8 @@ def main() -> int:
             execute_case(run, case, binaries[name, simd], runs, options, version)
 
     seen = set()
-    image_dir = run / "bench_dicuq" / "images"
+    dicuq_dir = run / PAPER_BENCH_DIRS["bench_dicuq"]
+    image_dir = dicuq_dir / "images"
     dicuq_runs = args.dicuq_runs if args.dicuq_runs is not None else (5 if args.max_threads is not None and not args.smoke else runs)
     dicuq_cases = experiment_8_paper_cases(max_threads=args.max_threads)
     for case in dicuq_cases:
@@ -102,19 +108,33 @@ def main() -> int:
             if int(threads) > 2 or key in seen:
                 continue
             seen.add(key)
-        case_dir = run / "bench_dicuq" / case["experiment"] / case["case_name"]
+        case_dir = dicuq_dir / case["experiment"] / case["case_name"]
         execute_case(run, case_dir, binaries["dicuq", "on"], dicuq_runs, [
             *options, "--data-dir", command_path(dicuq_data), *pixels,
             "--image-out-dir", command_path(image_dir),
         ], version)
 
     write_version(image_dir, version)
+    cylinder_run = run / PAPER_CYLINDER_RUN_DIR
+    cylinder_command = [
+        sys.executable, str(ROOT / "scripts" / "bench_cylinder_tess.py"),
+        "--view", "faceon", "--out-dir", str(cylinder_run),
+        "--bin-dir", str(bin_dir), "--reps", str(runs),
+    ]
+    if args.smoke:
+        cylinder_command.append("--smoke")
+    print(f"Running {PAPER_CYLINDER_RUN_DIR}", flush=True)
+    with (run / f"{PAPER_CYLINDER_RUN_DIR}.log").open("w") as cylinder_log:
+        subprocess.run(cylinder_command, cwd=ROOT, env=env, stdout=cylinder_log,
+                       stderr=subprocess.STDOUT, check=True)
+    write_version(cylinder_run, version)
+
     for script_name in SCRIPT_ORDER:
         subprocess.run([sys.executable, str(ROOT / "scripts" / script_name)],
                        cwd=ROOT, env=env, check=True)
-    simd_run = run / "bench6_simd"
+    simd_run = run / PAPER_SIMD_RUN_DIR
     simd_command = [
-        sys.executable, str(ROOT / "scripts" / "paper_bench6_simd.py"),
+        sys.executable, str(ROOT / "scripts" / "bench_simd_cpu_arch.py"),
         "--bin-dir", str(bin_dir), "--out-dir", str(simd_run), "--runs", str(runs),
     ]
     if args.smoke:

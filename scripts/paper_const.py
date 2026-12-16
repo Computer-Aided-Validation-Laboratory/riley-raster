@@ -12,6 +12,8 @@ from __future__ import annotations
 import os
 import pathlib
 
+DEFAULT_DIR = "~/riley-raster/out/paper_new_bench_assets/"
+PAPER_DIR = pathlib.Path(os.environ.get("RILEY_PAPER_DIR", DEFAULT_DIR)).expanduser()
 
 SHEAR_REGULAR = 10
 SHEAR_SHEAR = 0
@@ -58,7 +60,6 @@ def apply_paper_plot_style(plt_mod) -> None:
     plt_mod.rcParams["font.serif"] = PLOT_SERIF_FONTS
     plt_mod.rcParams["mathtext.fontset"] = "stix"
 
-PAPER_DIR = pathlib.Path(os.environ.get("RILEY_PAPER_DIR", "~/paper-riley-raster")).expanduser()
 
 
 def is_quad89(mesh_name: str) -> bool:

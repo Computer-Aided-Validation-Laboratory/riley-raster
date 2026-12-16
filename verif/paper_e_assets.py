@@ -17,7 +17,7 @@ from PIL import Image
 
 from common import Case, camera, mesh, preflight
 import paper_captions as cap
-from paper_figs_common import finalize_bundle, parse_args
+from paper_common import finalize_bundle, parse_args
 from rabbits import compose_visibility, load, place
 import verif_params as p
 

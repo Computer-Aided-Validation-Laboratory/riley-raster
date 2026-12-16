@@ -10,14 +10,16 @@
 """Generate a compact appendix LaTeX table from the latest Benchmark 6 SIMD CPU target run."""
 from __future__ import annotations
 
+import os
+
 import argparse
 import pathlib
 
 from benchmark_catalog import PAPER_SIMD_CPU_TARGETS
-from paper_bench3_ablation import ELEMENT_CASES, REPRESENTATIVE_CASE_SUFFIX
+from paper_bench3_ablation_assets import ELEMENT_CASES, REPRESENTATIVE_CASE_SUFFIX
 from paper_bench_common import fmt_triplet_any, load_case_map_from_dir
 from paper_const import PAPER_DIR
-from paper_run_common import ROOT
+from paper_run_common import PAPER_SIMD_RUN_DIR, ROOT
 
 
 OUT_TEX_NAME = "app_tab_bench6_simd.tex"
@@ -38,22 +40,29 @@ METRICS = ("E2E Time", "E2E TP")
 
 def is_matrix_run(run_dir: pathlib.Path) -> bool:
     return all(
-        (run_dir / variant / tag / "bench_stats_median.csv").is_file()
+        (run_dir / variant / tag / filename).is_file()
         for variant in SELECTED_VARIANTS
         for tag in PAPER_SIMD_CPU_TARGETS
+        for filename in ("bench_stats_median.csv", "bench_stats_mad.csv")
     )
 
 
 def find_latest_run(paper_out_root: pathlib.Path) -> pathlib.Path:
-    candidates = sorted(
-        path for path in paper_out_root.glob(DEFAULT_RUN_GLOB)
-        if path.is_dir() and is_matrix_run(path)
+    candidates = [
+        (path.name.removeprefix("benchmark6_simd_paper_"), path)
+        for path in paper_out_root.glob(DEFAULT_RUN_GLOB)
+        if is_matrix_run(path)
+    ]
+    candidates.extend(
+        (path.name.removeprefix("benchmark_paper_"), path / PAPER_SIMD_RUN_DIR)
+        for path in paper_out_root.glob("benchmark_paper_*")
+        if is_matrix_run(path / PAPER_SIMD_RUN_DIR)
     )
     if not candidates:
         raise FileNotFoundError(
-            f"No completed Benchmark 6 runs matching {DEFAULT_RUN_GLOB} found in {paper_out_root}"
+            f"No completed standalone or batch Benchmark 6 runs found in {paper_out_root}"
         )
-    return candidates[-1]
+    return max(candidates)[1]
 
 
 def build_table_tex(run_dir: pathlib.Path) -> str:
@@ -106,7 +115,7 @@ def main() -> int:
     parser.add_argument(
         "--run-dir",
         type=pathlib.Path,
-        help="Explicit Benchmark 6 run directory (default: latest under out/paper/)",
+        help="Explicit Benchmark 6 run directory (default: latest under out/)",
     )
     parser.add_argument(
         "--paper-dir",
@@ -116,7 +125,14 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    run_dir = args.run_dir.expanduser().resolve() if args.run_dir else find_latest_run(ROOT / "out" / "paper")
+    batch_root = os.environ.get("RILEY_PAPER_BENCH_ROOT")
+    batch_run = pathlib.Path(batch_root).expanduser() / PAPER_SIMD_RUN_DIR if batch_root else None
+    if args.run_dir:
+        run_dir = args.run_dir.expanduser().resolve()
+    elif batch_run and is_matrix_run(batch_run):
+        run_dir = batch_run
+    else:
+        run_dir = find_latest_run(ROOT / "out")
     paper_dir = args.paper_dir.expanduser().resolve()
     paper_dir.mkdir(parents=True, exist_ok=True)
 

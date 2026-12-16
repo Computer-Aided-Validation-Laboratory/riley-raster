@@ -108,15 +108,17 @@ def tess_label(parent_elem: str, divs: int | None) -> str:
     return f"div{divs}_{tris_per_parent(parent_elem, divs)}x"
 
 
-def ensure_binaries(compile_flag: bool) -> tuple[pathlib.Path, pathlib.Path]:
-    acc_bin = native_exe(BIN_DIR / binary_name("cylinder_tess_acc", PRECISION, SIMD))
-    rend_bin = native_exe(BIN_DIR / binary_name("cylinder_tess_rend", PRECISION, SIMD))
+def ensure_binaries(compile_flag: bool, bin_dir: pathlib.Path = BIN_DIR) -> tuple[pathlib.Path, pathlib.Path]:
+    acc_bin = native_exe(bin_dir / binary_name("cylinder_tess_acc", PRECISION, SIMD))
+    rend_bin = native_exe(bin_dir / binary_name("cylinder_tess_rend", PRECISION, SIMD))
     if compile_flag or not acc_bin.is_file() or not rend_bin.is_file():
         cmd = [
             sys.executable,
             str(ROOT / "scripts" / "compile_benchmarks.py"),
             "cylinder_tess_acc",
             "cylinder_tess_rend",
+            "--bin-dir",
+            str(bin_dir),
             "--jobs",
             "1",
             "--precision",
@@ -688,18 +690,27 @@ def main() -> None:
         help="Override edge subdivision counts for all selected elements.",
     )
     parser.add_argument("--threads", type=int, default=THREADS)
+    parser.add_argument("--smoke", action="store_true", help="Run the native and div2 Tri6 cases once")
+    parser.add_argument("--out-dir", type=pathlib.Path)
+    parser.add_argument("--bin-dir", type=pathlib.Path, default=BIN_DIR)
     parser.add_argument("--warmup", type=int, default=REND_WARMUP)
     parser.add_argument("--reps", type=int, default=REND_REPS)
     parser.add_argument("--compile", action="store_true", help="Force recompile benchmark binaries.")
     parser.add_argument("--save-images", action="store_true", help="Save BMP renders for all sub-samples.")
     args = parser.parse_args()
+    if args.smoke:
+        args.elements = ["tri6"]
+        args.subtess_divs = [2]
+        args.sub_samples = [1, 4]
+        args.warmup = 0
+        args.reps = 1
 
     cam_pitch_deg, fov_scale, out_dir_name = VIEW_PRESETS[args.view]
-    out_root = ROOT / "out" / out_dir_name
+    out_root = args.out_dir.expanduser().resolve() if args.out_dir else ROOT / "out" / out_dir_name
     element_types = tuple(args.elements)
     subsample_levels = tuple(args.sub_samples)
 
-    acc_bin, rend_bin = ensure_binaries(args.compile)
+    acc_bin, rend_bin = ensure_binaries(args.compile, args.bin_dir.expanduser().resolve())
 
     all_acc_full: list[dict[str, Any]] = []
     all_acc_crop: list[dict[str, Any]] = []
@@ -769,6 +780,7 @@ def main() -> None:
             field_key="pos_3d_mag",
             ylabel="Deformed 3D Position RMSE [px eq.] (6px crop)",
         )
+        (out_root / "profile.txt").write_text("smoke\n" if args.smoke else "paper\n")
 
 
 if __name__ == "__main__":

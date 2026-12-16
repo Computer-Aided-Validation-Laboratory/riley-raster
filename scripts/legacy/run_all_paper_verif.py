@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
 from paper_run_common import ROOT, VERIF_SMOKE_PREFIX, new_run, paper_bin_dir, require_verif_binaries, write_version
 
 
@@ -61,11 +63,11 @@ def main() -> int:
         if case in (2, 6):
             helper_args = ["--edge-segments", "128"] if args.smoke else []
             subprocess.run(
-                [sys.executable, str(ROOT / "scripts" / f"paper_verif_{case}_helper.py"), *helper_args],
+                [sys.executable, str(ROOT / "scripts" / "legacy" / f"paper_verif_{case}_helper.py"), *helper_args],
                 cwd=ROOT, env=env, check=True,
             )
         subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / f"paper_verif_{case}.py")],
+            [sys.executable, str(ROOT / "scripts" / "legacy" / f"paper_verif_{case}.py")],
             cwd=ROOT, env=env, check=True,
         )
         if case in (5, 6) and paper_dir != case_dir:

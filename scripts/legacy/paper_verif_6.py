@@ -19,6 +19,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
 from bench_common import repo_root
 from paper_run_common import VERIF_ROOT, require_verif_binaries
 from paper_const import SHEAR_SHEAR, bulge_in_frame
@@ -55,12 +57,12 @@ def ensure_summary_rows() -> list[dict[str, str]]:
     if not summary_path.exists():
         print(
             "Missing verif_6 summary, generating it with "
-            "scripts/paper_verif_6_helper.py..."
+            "scripts/legacy/paper_verif_6_helper.py..."
         )
         subprocess.run(
             [
                 sys.executable,
-                "scripts/paper_verif_6_helper.py",
+                "scripts/legacy/paper_verif_6_helper.py",
             ],
             cwd=repo_root(),
             check=True,

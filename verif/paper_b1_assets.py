@@ -18,8 +18,8 @@ from PIL import Image
 from boundary import converged_mask, configurations, nodes_for
 from common import Case, camera, preflight
 import paper_captions as cap
-from paper_figs_b_inputs import CASE_NAMES
-from paper_figs_common import finalize_bundle, parse_args
+from paper_b_inputs_assets import CASE_NAMES
+from paper_common import finalize_bundle, parse_args
 from reference import lens_condition, scene_mesh
 import verif_params as p
 

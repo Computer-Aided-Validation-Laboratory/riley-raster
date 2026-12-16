@@ -45,7 +45,7 @@ To regenerate the Benchmark 1 table from existing data, set `run` to the directo
 ```bash
 run="out/paper/benchmark_paper_<timestamp>"
 RILEY_PAPER_BENCH_ROOT="$run" RILEY_PAPER_VERIF_ROOT="$run/analysis" \
-  RILEY_PAPER_DIR="$run/paper" python scripts/paper_bench1_raster.py
+  RILEY_PAPER_DIR="$run/paper" python scripts/paper_bench1_raster_assets.py
 ```
 
 ## Change the benchmark setup

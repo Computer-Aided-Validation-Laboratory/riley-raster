@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Run the existing Case D shards and compare their ray records as opaque bytes.
 set -euo pipefail
-cd -- "$(dirname -- "$0")/.."
+cd -- "$(dirname -- "$0")/../.."
 baseline=out/multiroot_v5_baseline/verification
 mode=${2-}
 if (( $# < 1 || $# > 2 )) || [[ -n $mode && $mode != --compare-only && $mode != --spheres-only && $mode != --synthetic-only ]]; then
-    echo "Usage: bash scripts/agent_verif_d.sh OUTPUT [--compare-only|--spheres-only|--synthetic-only]" >&2
+    echo "Usage: bash scripts/legacy/agent_verif_d.sh OUTPUT [--compare-only|--spheres-only|--synthetic-only]" >&2
     echo "Set RILEY_VERIF_BIN_DIR to use a saved verification build." >&2
     echo "Set RILEY_AGENT_D_SYNTHETIC_CPUS to choose synthetic worker affinity." >&2
     exit 2
@@ -76,7 +76,7 @@ for part in "${parts[@]}"; do
         code=$?
         if (( code == 1 )); then
             code=0
-            .venv/bin/python scripts/agent_verif_d_diff.py "$part" "$baseline/$path" "$output/$path" || code=$?
+            .venv/bin/python scripts/legacy/agent_verif_d_diff.py "$part" "$baseline/$path" "$output/$path" || code=$?
             if (( code > status )); then status=$code; fi
         else
             echo "Case D $part: comparison failed"
