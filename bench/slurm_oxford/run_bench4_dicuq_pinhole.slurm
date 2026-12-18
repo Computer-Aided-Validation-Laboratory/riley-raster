@@ -1,0 +1,24 @@
+#!/bin/bash
+#SBATCH --job-name=riley_bench4_pinhole
+#SBATCH --partition=short
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=64
+#SBATCH --exclusive
+#SBATCH --time=10:00:00
+#SBATCH --output=logs/%x_%j.out
+#SBATCH --error=logs/%x_%j.err
+# Dedicated node (--exclusive) avoids cache/memory-bandwidth interference.
+# Optional: target EPYC nodes (check feature tags with: sinfo -o "%N %c %f").
+##SBATCH --constraint=epyc
+
+set -euo pipefail
+
+mkdir -p logs out
+echo "Host: $(hostname)"
+lscpu > "out/${SLURM_JOB_NAME}_${SLURM_JOB_ID}_lscpu.txt"
+
+source .venv/bin/activate
+
+# Automatically sweeps 1, 2, 4, 8, 16, 32, 64 threads (pinhole only).
+python bench/run_bench4_dicuq_pinhole.py
