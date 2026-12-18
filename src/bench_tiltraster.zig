@@ -70,6 +70,15 @@ pub fn main(init: std.process.Init) !void {
     const io = threaded_io.io();
     const distort_model: cameramodels.DistortParams = switch (bench_args.distort) {
         .none => .none,
+        .mild_barrel => .{
+            .brown_con = .{
+                .k1 = -0.75,
+                .k2 = 0.0,
+                .k3 = 0.0,
+                .p1 = 0.0,
+                .p2 = 0.0,
+            },
+        },
         .brown => .{
             .brown_con = .{
                 .k1 = -0.08,

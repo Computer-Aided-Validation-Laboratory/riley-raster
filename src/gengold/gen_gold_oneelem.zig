@@ -90,6 +90,7 @@ pub fn generateOneElemCase(
     };
 
     const camera_input = CameraInput{
+        .output_files = tcfg.GOLD_OUTPUT_FILES,
         .pixels_num = prepared.camera.pixels_num,
         .pixels_size = prepared.camera.pixels_size,
         .pos_world = prepared.camera.pos_world,

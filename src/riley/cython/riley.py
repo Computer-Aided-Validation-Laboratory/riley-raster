@@ -23,6 +23,8 @@ from riley.types import (
     Camera,
     FuncShaderParams,
     RenderMode,
+    GeometrySchedulingMode,
+    AdvancedThreading,
     RasterConfig,
     MeshType,
     ShaderType,
@@ -38,10 +40,8 @@ from riley.types import (
     FuncShaderBuiltin,
     FuncCoordMode,
     NormalType,
-    HullMode,
     NewtonSeedMode,
     NewtonSeedReuse,
-    MultirootSolverMode,
     EdgeFunMode,
     ValidateInput,
     CameraCoordSys,
@@ -156,6 +156,14 @@ def _make_camera_input(
     camera_out.roi_cent_world = _make_cvec3(camera.roi_cent_world)
     camera_out.focal_length = float(camera.focal_length)
     camera_out.sub_sample = int(camera.sub_sample)
+    pp_px = getattr(camera, "principal_point_px", None)
+    if pp_px is None:
+        camera_out.has_principal_point_px = 0
+        camera_out.principal_point_px.x = 0.0
+        camera_out.principal_point_px.y = 0.0
+    else:
+        camera_out.has_principal_point_px = 1
+        camera_out.principal_point_px = _make_cvec2_f64(pp_px)
     camera_out.background_value = float(camera.background_value)
     camera_out.distort.distort_model = int(camera.distort_model)
     camera_out.distort.distort_k1 = float(camera.distort_k1)
@@ -240,6 +248,11 @@ def _camera_input_from_c(camera_in: cr.CCameraInput) -> Camera:
         ),
         focal_length=camera_in.focal_length,
         sub_sample=camera_in.sub_sample,
+        principal_point_px=(
+            (camera_in.principal_point_px.x, camera_in.principal_point_px.y)
+            if camera_in.has_principal_point_px
+            else None
+        ),
         background_value=camera_in.background_value,
         distort_model=camera_in.distort.distort_model,
         distort_k1=camera_in.distort.distort_k1,
@@ -285,13 +298,12 @@ def _make_raster_config(config: Any, keepalive: list[Any]) -> cr.CRasterConfig:
         config_out.parallel_mode = 2
         config_out.thread_count = int(config.parallel)
     config_out.save_strategy = int(config.save_strategy)
-    config_out.oneroot_hull_mode = int(config.oneroot_hull_mode)
     config_out.oneroot_newton_seed_mode = int(config.oneroot_newton_seed_mode)
     config_out.oneroot_newton_seed_reuse = int(
         config.oneroot_newton_seed_reuse,
     )
     config_out.oneroot_edge_fun_mode = int(config.oneroot_edge_fun_mode)
-    config_out.multiroot_mode = int(config.multiroot_mode)
+    config_out.solver_mode = int(config.solver_mode)
     config_out.multiroot_edge_fun_mode = int(config.multiroot_edge_fun_mode)
     config_out.validate_input = int(config.validate_input)
     config_out.report_perf = int(config.report_perf)
@@ -318,13 +330,50 @@ def _make_raster_config(config: Any, keepalive: list[Any]) -> cr.CRasterConfig:
     config_out.global_subpx_stripe_size_override = int(
         config.global_subpx_stripe_size_override,
     )
-    config_out.raster_halo_px_override = int(config.raster_halo_px_override)
+    halo_override = config.raster_halo_px_override
+    config_out.raster_halo_px_override = 0 if halo_override is None else int(halo_override)
     config_out.save_frame_buff_count = int(config.save_frame_buffer_count)
     config_out.buffer_mode = int(config.buffer_mode)
     config_out.edge_spacing_px = float(config.edge_spacing_px)
     output_name_format = config.output_name_format.encode("utf-8")
     config_out.output_name_format = output_name_format
     keepalive.append(output_name_format)
+    config_out.oneroot_hull_stages = int(config.oneroot_hull_stages)
+    config_out.oneroot_hull_fallback = int(config.oneroot_hull_fallback)
+    config_out.oneroot_nodal_bbox_padding_fraction = float(
+        config.oneroot_nodal_bbox_padding_fraction
+    )
+    config_out.multiroot_patch_certificate = int(config.multiroot_patch_certificate)
+    config_out.has_raster_halo_px_override = halo_override is not None
+    threading = getattr(config, "threading", None)
+    if threading is None:
+        config_out.has_advanced_threading = 0
+        config_out.threading_render_group_count = 0
+        config_out.threading_frame_batch_size_per_group = 1
+        config_out.threading_max_geom_jobs_in_flight_per_group = 1
+        config_out.threading_max_geom_workers_per_job = 1
+        config_out.threading_geom_scheduling_mode = int(GeometrySchedulingMode.auto)
+        config_out.threading_max_raster_workers_per_job = 1
+    else:
+        if not isinstance(threading, AdvancedThreading):
+            raise TypeError("threading must be an AdvancedThreading instance or None.")
+        config_out.has_advanced_threading = 1
+        config_out.threading_render_group_count = (
+            0 if threading.render_group_count is None else int(threading.render_group_count)
+        )
+        config_out.threading_frame_batch_size_per_group = int(
+            threading.frame_batch_size_per_group
+        )
+        config_out.threading_max_geom_jobs_in_flight_per_group = int(
+            threading.max_geom_jobs_in_flight_per_group
+        )
+        config_out.threading_max_geom_workers_per_job = int(
+            threading.max_geom_workers_per_job
+        )
+        config_out.threading_geom_scheduling_mode = int(threading.geom_scheduling_mode)
+        config_out.threading_max_raster_workers_per_job = int(
+            threading.max_raster_workers_per_job
+        )
     return config_out
 
 
@@ -1004,6 +1053,15 @@ def _fill_mesh_array(
         connect_view: cython.size_t[:, ::1] = connect_np
         mesh_array[nn].mesh_type = int(mesh.mesh_type)
         mesh_array[nn].normal_type = int(mesh.normal_type)
+        subtess_divs = getattr(mesh, "subtess_divs", None)
+        if subtess_divs is None:
+            mesh_array[nn].subtess_divs = 0
+        else:
+            if isinstance(subtess_divs, bool) or not isinstance(subtess_divs, Integral):
+                raise TypeError("subtess_divs must be an integer or None.")
+            if subtess_divs < 1 or subtess_divs > 255:
+                raise ValueError("subtess_divs must be between 1 and 255.")
+            mesh_array[nn].subtess_divs = int(subtess_divs)
         mesh_array[nn].coords = _make_array_2d_f64(
             coords_view,
             coords_np.shape[0],

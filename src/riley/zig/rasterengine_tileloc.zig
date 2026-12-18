@@ -145,11 +145,14 @@ fn rasterSceneTileLocImpl(
         worker_state.deinit();
     };
 
+    const use_multiroot = ctx_rast.config.advanced.solver.mode != .singleroot;
     for (worker_states) |*worker_state| {
         worker_state.* = try WorkerState.init(
             arena_alloc,
             image_out_arr.dims[0],
             rasterengine_common.tileScratchSubpxSize(ctx_rast),
+            use_multiroot,
+            use_multiroot and ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
         );
         worker_states_initialized += 1;
     }
@@ -330,6 +333,8 @@ fn ThreadState(
             outer_alloc: std.mem.Allocator,
             fields_num: usize,
             subpx_tile_size: usize,
+            use_multiroot: bool,
+            child_scratch: bool,
         ) !Self {
             var arena = std.heap.ArenaAllocator.init(outer_alloc);
             errdefer arena.deinit();
@@ -341,6 +346,8 @@ fn ThreadState(
                     arena_alloc,
                     @intCast(fields_num),
                     subpx_tile_size,
+                    use_multiroot,
+                    child_scratch,
                 ),
                 .log = initThreadReportLog(report_mode),
             };

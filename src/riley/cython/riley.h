@@ -22,6 +22,19 @@ extern "C" {
 #define RILEY_SPECKLE_BITS_NONE (-1)
 #define RILEY_SPECKLE_DEFAULT_SEED (0xa511e9b3u)
 #define RILEY_PERLIN_DEFAULT_TRANSITION_WIDTH (0.12)
+#define RILEY_SOLVER_MULTIROOT_FAST (1u)
+#define RILEY_SOLVER_MULTIROOT_ROBUST (2u)
+#define RILEY_SOLVER_SINGLEROOT (0u)
+#define RILEY_HULL_STAGES_OFF (0u)
+#define RILEY_HULL_STAGES_BINNING_ONLY (1u)
+#define RILEY_HULL_STAGES_BINNING_AND_PRE_NEWTON (2u)
+#define RILEY_HULL_FALLBACK_NONE (0u)
+#define RILEY_HULL_FALLBACK_CONVEX (1u)
+#define RILEY_PATCH_CERTIFICATE_BERNSTEIN (0u)
+#define RILEY_PATCH_CERTIFICATE_BERNSTEIN_SOLZHU (1u)
+#define RILEY_GEOM_SCHEDULING_SPREAD (0u)
+#define RILEY_GEOM_SCHEDULING_PACK (1u)
+#define RILEY_GEOM_SCHEDULING_AUTO (2u)
 
 /// Two-component unsigned 32-bit vector, used for pixel counts in x and y.
 typedef struct CVec2U32 {
@@ -153,6 +166,8 @@ typedef struct CCameraInput {
     CVec3F64 roi_cent_world;
     double focal_length;
     uint32_t sub_sample;
+    uint8_t has_principal_point_px;
+    CVec2F64 principal_point_px;
     double background_value;
     CDistort distort;
     CPSF psf;
@@ -369,6 +384,7 @@ typedef struct CShaderEntry {
 typedef struct CMeshInput {
     uint32_t mesh_type;
     uint32_t normal_type;
+    uint8_t subtess_divs;
     CArray2DF64 coords;
     CArray2DUsize connect;
     CArray3DF64 disp;
@@ -382,11 +398,14 @@ typedef struct CRasterConfig {
     uint32_t parallel_mode;
     uint16_t thread_count;
     uint32_t save_strategy;
-    uint32_t oneroot_hull_mode;
+    uint32_t oneroot_hull_stages;
+    uint32_t oneroot_hull_fallback;
+    double oneroot_nodal_bbox_padding_fraction;
     uint32_t oneroot_newton_seed_mode;
     uint32_t oneroot_newton_seed_reuse;
     uint32_t oneroot_edge_fun_mode;
-    uint32_t multiroot_mode;
+    uint32_t solver_mode;
+    uint32_t multiroot_patch_certificate;
     uint32_t multiroot_edge_fun_mode;
     uint32_t validate_input;
     uint32_t report_perf;
@@ -402,13 +421,22 @@ typedef struct CRasterConfig {
     uint16_t global_subpx_stripe_size_max;
     uint16_t global_subpx_stripe_size_override;
     uint16_t raster_halo_px_override;
+    uint8_t has_raster_halo_px_override;
     size_t save_frame_buff_count;
     uint32_t buffer_mode;
     const char* output_name_format;
     double edge_spacing_px;
+    uint8_t has_advanced_threading;
+    uint16_t threading_render_group_count;
+    uint16_t threading_frame_batch_size_per_group;
+    uint16_t threading_max_geom_jobs_in_flight_per_group;
+    uint16_t threading_max_geom_workers_per_job;
+    uint32_t threading_geom_scheduling_mode;
+    uint16_t threading_max_raster_workers_per_job;
 } CRasterConfig;
 
 size_t rileyGetLastError(uint8_t * out_buf, size_t out_buf_len);
+void rileyDefaultRasterConfig(CRasterConfig * out_config);
 int rileyRoiCentFromCoords(const CArray2DF64 * in_coords, CVec3F64 * out_cent);
 int rileyRoiCentOverMeshes(const CArray2DF64 * in_coords, size_t coords_len, CVec3F64 * out_cent);
 int rileyPosFrameCoords(const CArray2DF64 * in_coords, CVec2U32 pixels_num, CVec2F64 pixels_size, double focal_length, CVec3F64 rot_world, double fov_scale, uint32_t fit_mode, const CVec3F64 * target, CVec3F64 * out_pos);

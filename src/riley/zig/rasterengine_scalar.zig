@@ -8,6 +8,7 @@
 // --------------------------------------------------------------------------------------
 const matslice = @import("matslice.zig");
 const ndarray = @import("ndarray.zig");
+const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const rasterconfig = @import("rasterconfig.zig");
@@ -63,6 +64,8 @@ pub fn initSubpxScratch(
     arena_alloc: std.mem.Allocator,
     fields_num: u8,
     subpx_tile_size: usize,
+    _: bool,
+    _: bool,
 ) !SubpxScratchBuffs {
     const subpx_tile_total: usize = subpx_tile_size * subpx_tile_size;
     const subpx_inv_z_scratch = try arena_alloc.alloc(F, subpx_tile_total);
@@ -142,12 +145,13 @@ pub fn RasterEngine(
             const sub_samp_u: usize = @intCast(ctx_rast.camera.sub_sample);
             const sub_samp_f: F = @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
 
+            const offsets = ctx_rast.camera.calcRasterOffsets();
             const subpx_dom = rasterengine_common.SubpxDom{
                 .step = 1.0 / sub_samp_f,
                 .offset = 1.0 / (2.0 * sub_samp_f),
                 .tile_size = subpx_scratch.stride_subpx,
-                .x_off = 0.5 * @as(F, @floatFromInt(ctx_rast.camera.pixels_num[0])),
-                .y_off = 0.5 * @as(F, @floatFromInt(ctx_rast.camera.pixels_num[1])),
+                .x_off = offsets.x_off,
+                .y_off = offsets.y_off,
             };
 
             const overlap_start_x_px = overlap.x_min - tile.scratch_px.x_min;
@@ -541,7 +545,7 @@ fn rasterNewtonImpl(
             );
 
             var hull_seed: ?newton.NewtonSeed = null;
-            if (comptime GeomKern.hull_nodes_num > 0) {
+            if (GeomKern.hull_nodes_num > 0 and hull_adaptive != null) {
                 ctx_report.recordTessChecks(1);
                 const seed_mode = ctx_rast.config.advanced.solver.oneroot.newton_seed_mode;
                 const edge_mode = ctx_rast.config.advanced.solver.oneroot.edge_fun_mode;
@@ -557,7 +561,7 @@ fn rasterNewtonImpl(
                 }
 
                 if (!is_in) continue;
-            } else {}
+            }
 
             ctx_report.recordSolverCalls(1);
             const result = blk: {
@@ -588,6 +592,7 @@ fn rasterNewtonImpl(
                     seed_state,
                 );
                 break :blk GeomKern.solveWeightsNewton(
+                    buildconfig.config.raster_newton_iter_max,
                     nodes_coords,
                     ideal_x_pix,
                     ideal_y_pix,
@@ -676,10 +681,12 @@ fn solveMultiRootSeedScal(
     xi: F,
     eta: F,
     inv_z: F,
+    norm_resid: F,
 } {
     ctx_report.recordSolverCalls(1);
 
     const result = GeomKern.solveWeightsNewton(
+        buildconfig.config.multiroot_newton_iter_max,
         nodes_coords,
         ideal_x,
         ideal_y,
@@ -720,19 +727,6 @@ fn solveMultiRootSeedScal(
         return null;
     }
 
-    const facing = rasterfrontend.projectedJacDetPhysical(
-        GeomKern.nodes_num,
-        nodes_coords,
-        result.xi_out,
-        result.eta_out,
-    );
-
-    if (!std.math.isFinite(facing) or
-        facing >= -tol.culling.projected_jacobian_abs)
-    {
-        return null;
-    }
-
     const inv_z = GeomKern.calcInvZ(nodes_coords, weights);
 
     if (!std.math.isFinite(inv_z) or inv_z <= 0) return null;
@@ -742,6 +736,7 @@ fn solveMultiRootSeedScal(
         .xi = result.xi_out,
         .eta = result.eta_out,
         .inv_z = inv_z,
+        .norm_resid = state.norm_resid_mag,
     };
 }
 
@@ -768,14 +763,6 @@ fn rasterNewtonMultiImpl(
     if (slot == std.math.maxInt(u32)) return error.MissingMultiRootData;
     const edge_fun_mode = ctx_rast.config.advanced.solver.multiroot.edge_fun_mode;
 
-    const fallback_seed_count = hull_multiroot.valid_depth.get(slot);
-    const fallback_seeds =
-        hull_multiroot.indices.getSlice(slot)[0..fallback_seed_count];
-    var fallback_seed_uvs: [3][2]F = undefined;
-    for (fallback_seeds, 0..) |seed_idx, ii| {
-        fallback_seed_uvs[ii] = geometrykernels.multiRootSeedCoords(N, seed_idx);
-    }
-
     const sub_samp: usize = @intCast(ctx_rast.camera.sub_sample);
     const fields_num: u8 = @intCast(subpx_scratch.image.rows_num);
     const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(subpx_scratch.ideal_pix_cent);
@@ -783,24 +770,20 @@ fn rasterNewtonMultiImpl(
     var nodes_inv_z: [N]F = undefined;
     inline for (0..N) |nn| nodes_inv_z[nn] = 1.0 / nodes_coords.z[nn];
     var shaded_px: u64 = 0;
-    const is_robust = ctx_rast.config.advanced.solver.multiroot.mode == .robust;
-    const leaf_offset = @as(usize, slot) * 4;
+    const leaf_offset: usize = @as(usize, slot) * 4;
     const leaves_pre_calc = if (edge_fun_mode == .pre_calc)
-        hull_multiroot.leaves_pre_calc[leaf_offset .. leaf_offset + 4]
+        hull_multiroot.leaves_pre_calc[leaf_offset..][0..4]
     else
         &.{};
     const leaves_on_the_fly = if (edge_fun_mode == .on_the_fly)
-        hull_multiroot.leaves_on_the_fly[leaf_offset .. leaf_offset + 4]
+        hull_multiroot.leaves_on_the_fly[leaf_offset..][0..4]
     else
         &.{};
-
-    var seeds: [4][2]F = undefined;
-    inline for (0..4) |ii| {
-        seeds[ii] = if (edge_fun_mode == .pre_calc)
-            leaves_pre_calc[ii].parameter_seed
-        else
-            leaves_on_the_fly[ii].parameter_seed;
-    }
+    const injective_children = if (edge_fun_mode == .pre_calc)
+        patchcertificate.injectiveChildMask(leaves_pre_calc)
+    else
+        patchcertificate.injectiveChildMask(leaves_on_the_fly);
+    const seeds = @import("hullmultiroot_common.zig").selectSeeds(N, ctx_rast.config.advanced.solver.mode);
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row_offset = scratch_y * subpx_dom.tile_size;
@@ -819,28 +802,20 @@ fn rasterNewtonMultiImpl(
                 scratch_y,
             );
 
-            const child_mask = if (edge_fun_mode == .pre_calc)
+            var child_mask = if (edge_fun_mode == .pre_calc)
                 hullmultiroot.HullMultiRoot.childMaskPreCalcScalar(leaves_pre_calc, ideal_x, ideal_y)
             else
                 hullmultiroot.HullMultiRoot.childMaskOnTheFlyScalar(leaves_on_the_fly, ideal_x, ideal_y);
 
             ctx_report.recordTessChecks(1);
-            if (child_mask == 0) {
-                continue;
-            }
+            if (child_mask == 0) continue;
             ctx_report.recordTessPasses(1);
 
             var best_inv_z: F = -std.math.inf(F);
             var best_weights: ?[N]F = null;
             var best_xi: F = 0;
             var best_eta: F = 0;
-            var had_candidate_child = false;
-
-            for (0..4) |leaf_idx| {
-                const bit = @as(u8, 1) << @as(u3, @intCast(leaf_idx));
-                if ((child_mask & bit) == 0) continue;
-                had_candidate_child = true;
-                const seed = seeds[leaf_idx];
+            for (seeds) |seed| {
                 if (solveMultiRootSeedScal(
                     GeomKern,
                     report_mode,
@@ -858,28 +833,9 @@ fn rasterNewtonMultiImpl(
                         best_xi = hit.xi;
                         best_eta = hit.eta;
                     }
-                }
-            }
-
-            if (best_weights == null and had_candidate_child and is_robust) {
-                for (fallback_seed_uvs[0..fallback_seed_count]) |seed_uv| {
-                    if (solveMultiRootSeedScal(
-                        GeomKern,
-                        report_mode,
-                        ctx_report,
-                        nodes_coords,
-                        ideal_x,
-                        ideal_y,
-                        subpx_dom.x_off,
-                        subpx_dom.y_off,
-                        seed_uv,
-                    )) |hit| {
-                        if (hit.inv_z > best_inv_z) {
-                            best_inv_z = hit.inv_z;
-                            best_weights = hit.weights;
-                            best_xi = hit.xi;
-                            best_eta = hit.eta;
-                        }
+                    if (injective_children != 0) {
+                        child_mask = patchcertificate.resolve(N, child_mask, injective_children, hit.xi, hit.eta, hit.norm_resid);
+                        if (child_mask == 0) break;
                     }
                 }
             }

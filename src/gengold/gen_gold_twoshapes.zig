@@ -27,6 +27,7 @@ const sceneops = @import("../riley/zig/sceneops.zig");
 const shaderops = @import("../riley/zig/shaderops.zig");
 const shaderpipe = @import("../riley/zig/shaderpipe.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
+const tests = @import("../dev_support/tests.zig");
 const textypes = @import("../riley/zig/texturetypes.zig");
 const uvio = @import("../riley/zig/uvio.zig");
 
@@ -403,6 +404,7 @@ pub fn generateTwoShapesCase(
     );
 
     const camera_input = CameraInput{
+        .output_files = if (shader_kind.isRgb()) &.{tcfg.GOLD_BMP} else tcfg.GOLD_OUTPUT_FILES,
         .render_format = if (shader_kind.isRgb()) .rgb else .mono,
         .pixels_num = pixel_num_twoshapes,
         .pixels_size = pixel_size_twoshapes,
@@ -416,7 +418,7 @@ pub fn generateTwoShapesCase(
     };
 
     var run_config = config;
-    run_config.save_strategy = .disk;
+    run_config.save_strategy = if (shader_kind.isRgb()) .both else .disk;
 
     const result = try riley.raster(
         aa,
@@ -427,10 +429,11 @@ pub fn generateTwoShapesCase(
         gold_dir,
     );
 
-    if (result) |images| {
-        aa.free(images.slice);
-        var images_mut = images;
-        images_mut.deinit(aa);
+    if (shader_kind.isRgb()) {
+        var images = result orelse return error.NoResult;
+        defer aa.free(images.slice);
+        defer images.deinit(aa);
+        try tests.savePlanarRgbGold(aa, io, gold_dir, &images);
     }
 }
 

@@ -31,6 +31,7 @@ const shaderops = @import("../riley/zig/shaderops.zig");
 const shaderpipe = @import("../riley/zig/shaderpipe.zig");
 const normals = @import("../riley/zig/normals.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
+const tests = @import("../dev_support/tests.zig");
 const textypes = @import("../riley/zig/texturetypes.zig");
 const uvio = @import("../riley/zig/uvio.zig");
 
@@ -461,7 +462,10 @@ pub fn generateZooMonoGold(
 
     const meshes = try buildZooScene(u8, 1, 8, aa, io, texture_grey);
     var cameras = buildAllZooCameras(meshes);
-    for (&cameras) |*cam| cam.background_value = 127.5;
+    for (&cameras) |*cam| {
+        cam.background_value = 127.5;
+        cam.output_files = tcfg.GOLD_OUTPUT_FILES;
+    }
 
     const gold_dir = try std.fmt.allocPrint(
         aa,
@@ -520,7 +524,7 @@ pub fn generateZooRgbGold(
     out_dir.close(io);
 
     var run_config = config;
-    run_config.save_strategy = .disk;
+    run_config.save_strategy = .both;
 
     const result = try riley.raster(
         aa,
@@ -531,11 +535,10 @@ pub fn generateZooRgbGold(
         gold_dir,
     );
 
-    if (result) |images| {
-        aa.free(images.slice);
-        var images_mut = images;
-        images_mut.deinit(aa);
-    }
+    var images = result orelse return error.NoResult;
+    defer aa.free(images.slice);
+    defer images.deinit(aa);
+    try tests.savePlanarRgbGold(aa, io, gold_dir, &images);
 }
 
 pub fn generateAllFeatureZooCases(

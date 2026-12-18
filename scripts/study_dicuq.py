@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# --------------------------------------------------------------------------------------
+# Riley: A High Performance Rasteriser for DIC UQ
+#
+# Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+# Licensed under the MIT License (see LICENSE file for details)
+#
+# Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+# --------------------------------------------------------------------------------------
 from __future__ import annotations
 
 from benchmark_runner import run_command
@@ -22,8 +30,9 @@ from bench_common import write_timing_csv
 
 
 # Laptop target: 8 cores / 8 active work-capable threads.
-TOTAL_ACTIVE_THREADS = [1, 2, 4, 8, 16, 32, 64]
-RENDER_GROUP_COUNT_CHOICES = [1, 2, 4, 8, 16, 32, 64]
+#TOTAL_ACTIVE_THREADS = [1, 2, 4, 8, 16, 32, 64]
+TOTAL_ACTIVE_THREADS = [1, 2, 4, 8]
+RENDER_GROUP_COUNT_CHOICES = TOTAL_ACTIVE_THREADS
 RENDER_MODES = ["offline", "in_order"]
 GEOM_SCHEDULING_MODES = ["spread", "pack"]
 SAVE_STRATEGIES = [
@@ -49,13 +58,16 @@ RUN_EXPERIMENT_4 = False
 # Experiment 5: offline sweet-spot sweep. Geometry stays single-threaded per
 # job while we sweep render-group partitioning and geometry lookahead over the
 # cases that should plausibly scale well.
-RUN_EXPERIMENT_5 = True
+RUN_EXPERIMENT_5 = False
 # Experiment 6: max-thread partition check. Compare only one large render group
 # against one-thread-per-group at the maximum thread count.
 RUN_EXPERIMENT_6 = False
 # Experiment 7: same sweep as experiment 5, but only `.disk` with overlapping
 # frame saves enabled.
 RUN_EXPERIMENT_7 = False
+# Experiment 8: minimal paper thread-scaling curve (T render groups x 1 worker
+# per group across memory and disk save strategies).
+RUN_EXPERIMENT_8 = True
 
 # Experiment 1: idealized offline design.
 # Single render group, geometry spread, one worker per geometry job, one raster
@@ -109,6 +121,13 @@ EXPERIMENT_7_TOTAL_ACTIVE_THREADS = EXPERIMENT_5_TOTAL_ACTIVE_THREADS
 EXPERIMENT_7_RENDER_GROUP_COUNTS = EXPERIMENT_5_RENDER_GROUP_COUNTS
 EXPERIMENT_7_FRAME_BATCH_SIZE_VALUES = EXPERIMENT_5_FRAME_BATCH_SIZE_VALUES
 EXPERIMENT_7_GEOM_JOBS_IN_FLIGHT_VALUES = EXPERIMENT_5_GEOM_JOBS_IN_FLIGHT_VALUES
+
+# Experiment 8: minimal paper thread-scaling curves (1xT for raster scaling and
+# Tx1 for E2E scaling across memory + disk, for both pinhole and mild_barrel distortion).
+EXPERIMENT_8_TOTAL_ACTIVE_THREADS = TOTAL_ACTIVE_THREADS
+EXPERIMENT_8_SAVE_STRATEGIES = SAVE_STRATEGIES
+EXPERIMENT_8_DISTORT_MODES = ["none", "mild_barrel"]
+EXPERIMENT_8_DISTORT_SUBPX_MAPS = ["per_tile"]
 
 
 
@@ -199,8 +218,12 @@ def make_case(
     max_raster_workers_per_job: int,
     save_strategy: str,
     disk_save_overlap: bool = False,
+    distort: str = "none",
+    subpixel_center_map: str = "per_tile",
 ) -> dict[str, object]:
     workers_group = workers_per_group(total_threads, render_group_count)
+    distort_suffix = "" if distort == "none" else f"_distort-{distort}"
+    subpx_suffix = "" if subpixel_center_map == "per_tile" else f"_subpxmap-{subpixel_center_map}"
     case_name = (
         "bench_dicuq"
         f"_threads-{total_threads}"
@@ -214,6 +237,8 @@ def make_case(
         f"_render-{render_mode}"
         f"_save-{save_strategy}"
         f"_overlap-{str(disk_save_overlap).lower()}"
+        f"{distort_suffix}"
+        f"{subpx_suffix}"
     )
     args = [
         "--render-group-count",
@@ -241,6 +266,10 @@ def make_case(
         "--sample-mode",
         SAMPLE_MODE,
     ]
+    if distort != "none":
+        args.extend(["--distort", distort])
+    if subpixel_center_map != "per_tile":
+        args.extend(["--subpixel-center-map", subpixel_center_map])
     return {
         "experiment": experiment,
         "case_name": case_name,
@@ -508,6 +537,42 @@ def experiment_7_cases() -> list[dict[str, object]]:
     return unique_cases(cases)
 
 
+def experiment_8_paper_cases(max_threads: int | None = None) -> list[dict[str, object]]:
+    if max_threads is None:
+        thread_list = list(EXPERIMENT_8_TOTAL_ACTIVE_THREADS)
+    else:
+        thread_list = [t for t in EXPERIMENT_8_TOTAL_ACTIVE_THREADS if t <= max_threads]
+        if max_threads > 0 and max_threads not in thread_list:
+            thread_list.append(max_threads)
+    cases: list[dict[str, object]] = []
+    for distort in EXPERIMENT_8_DISTORT_MODES:
+        subpx_maps = ["per_tile"] if distort == "none" else list(EXPERIMENT_8_DISTORT_SUBPX_MAPS)
+        for subpx_map in subpx_maps:
+            for total_threads in thread_list:
+                # Run both 1xT (single group, all T threads on raster) and Tx1 (T groups x 1 worker, best E2E).
+                group_counts = [1] if total_threads == 1 else [1, total_threads]
+                for render_group_count in group_counts:
+                    group_workers = workers_per_group(total_threads, render_group_count)
+                    for save_strategy in EXPERIMENT_8_SAVE_STRATEGIES:
+                        cases.append(
+                            make_case(
+                                experiment="experiment_8_paper",
+                                total_threads=total_threads,
+                                render_group_count=render_group_count,
+                                render_mode="offline",
+                                frame_batch_size_per_group=group_workers,
+                                max_geom_jobs_in_flight_per_group=group_workers,
+                                max_geom_workers_per_job=1,
+                                geom_scheduling_mode="spread",
+                                max_raster_workers_per_job=group_workers,
+                                save_strategy=save_strategy,
+                                distort=distort,
+                                subpixel_center_map=subpx_map,
+                            )
+                        )
+    return unique_cases(cases)
+
+
 def run_case(
     case: dict[str, object],
     run_root: pathlib.Path,
@@ -549,6 +614,7 @@ def experiment_enabled(experiment_id: str) -> bool:
         "5": RUN_EXPERIMENT_5,
         "6": RUN_EXPERIMENT_6,
         "7": RUN_EXPERIMENT_7,
+        "8": RUN_EXPERIMENT_8,
     }[experiment_id]
 
 
@@ -570,7 +636,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--experiment",
-        choices=("all", "1", "2", "3", "4", "5", "6", "7"),
+        choices=("all", "1", "2", "3", "4", "5", "6", "7", "8"),
         default="all",
     )
     parser.add_argument(
@@ -605,6 +671,8 @@ def main() -> int:
         selected_experiments.append(("6", experiment_6_cases))
     if args.experiment in ("all", "7") and experiment_enabled("7"):
         selected_experiments.append(("7", experiment_7_cases))
+    if args.experiment in ("all", "8") and experiment_enabled("8"):
+        selected_experiments.append(("8", experiment_8_paper_cases))
 
     all_cases: list[dict[str, object]] = []
     for _, case_builder in selected_experiments:

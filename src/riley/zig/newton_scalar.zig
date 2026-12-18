@@ -13,7 +13,6 @@ const cfg = buildconfig.config;
 const shapefun = @import("shapefun.zig");
 const newton_common = @import("newton_common.zig");
 
-const iter_max = cfg.raster_newton_iter_max;
 const tol = cfg.tol;
 
 pub const FrozenJacConfig = struct {
@@ -184,6 +183,7 @@ test "frozen Jacobian refinement keeps the original seed for singular maps" {
 
 pub fn solveFastScal(
     comptime N: usize,
+    comptime iter_max: comptime_int,
     targ_x: F,
     targ_y: F,
     elem_node_x: []const F,
@@ -342,6 +342,7 @@ pub fn solveFastScal(
 
 pub fn solveRobustScal(
     comptime N: usize,
+    comptime iter_max: comptime_int,
     targ_x: F,
     targ_y: F,
     elem_node_x: []const F,
@@ -569,6 +570,7 @@ pub fn reportSolve(
         .{ px_x, px_y, xi_seed, eta_seed },
     );
 
+    const iter_max = cfg.raster_newton_iter_max;
     for (0..iter_max) |ii| {
         shapefun.shapeFunc(N, xi, eta, &node_vals, &deriv_n_xi, &deriv_n_eta);
 

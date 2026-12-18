@@ -64,11 +64,7 @@ def make_shader(
             if mesh_index == 0
             else riley.TextureSample.linear
         )
-        sample_mode = (
-            riley.TextureSampleMode.lut_lerp
-            if mesh_index == 0
-            else riley.TextureSampleMode.direct
-        )
+        sample_mode = riley.TextureSampleMode.direct
         return riley.TextureShader(
             uvs=uvs,
             texture=texture,

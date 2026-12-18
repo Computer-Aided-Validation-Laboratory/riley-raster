@@ -21,6 +21,7 @@ const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
+const tests = @import("../dev_support/tests.zig");
 
 const F = buildconfig.F;
 const CameraInput = cameratypes.CameraInput;
@@ -65,18 +66,24 @@ pub fn generateFullTexCase(
     };
     var selected_camera = prep.camera_input;
     selected_camera.render_format = if (case.is_rgb) .rgb else .mono;
+    selected_camera.output_files = if (case.is_rgb) &.{tcfg.GOLD_BMP} else tcfg.GOLD_OUTPUT_FILES;
+    var run_config = config;
+    run_config.save_strategy = if (case.is_rgb) .both else .disk;
 
     const images = try riley.raster(
         allocator,
         io,
         &[_]CameraInput{selected_camera},
         &meshes,
-        config,
+        run_config,
         out_dir_path,
     );
 
-    if (images) |img| {
-        allocator.free(img.slice);
+    if (case.is_rgb) {
+        var img = images orelse return error.NoResult;
+        defer allocator.free(img.slice);
+        defer img.deinit(allocator);
+        try tests.savePlanarRgbGold(allocator, io, out_dir_path, &img);
     }
 }
 

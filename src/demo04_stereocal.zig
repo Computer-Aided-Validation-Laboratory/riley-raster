@@ -16,6 +16,7 @@ const ops = riley.ops;
 
 const DistortCase = enum {
     none,
+    paper_mild_barrel,
     brown_con,
     brown_con_ext,
 };
@@ -23,6 +24,13 @@ const DistortCase = enum {
 fn buildDistort(distort_case: DistortCase) riley.DistortParams {
     return switch (distort_case) {
         .none => .none,
+        .paper_mild_barrel => .{ .brown_con = riley.BrownConParams{
+            .k1 = -0.03,
+            .k2 = 0.0,
+            .k3 = 0.0,
+            .p1 = 0.0,
+            .p2 = 0.0,
+        } },
         .brown_con => .{ .brown_con = riley.BrownConParams{
             .k1 = -0.2,
             .k2 = 0.1,
@@ -44,6 +52,9 @@ fn buildDistort(distort_case: DistortCase) riley.DistortParams {
 }
 
 pub fn main(init: std.process.Init) !void {
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const paper = args.len > 1 and std.mem.eql(u8, args[1], "--paper");
+    const smoke = paper and args.len > 2 and std.mem.eql(u8, args[2], "--smoke");
     const outer_alloc = init.gpa;
     const io = init.io;
 
@@ -87,7 +98,7 @@ pub fn main(init: std.process.Init) !void {
 
     const disp_source = sim_data.disp orelse return error.MissingDisplacement;
 
-    const frames_max: usize = 8;
+    const frames_max: usize = if (smoke) 1 else 8;
     const frame_indices = try ops.selectEvenlySpacedFrameIndices(
         local_alloc,
         disp_source.getTimeN(),
@@ -114,7 +125,7 @@ pub fn main(init: std.process.Init) !void {
     );
     defer texture.deinit(local_alloc);
 
-    const distort_case: DistortCase = .brown_con;
+    const distort_case: DistortCase = if (paper) .paper_mild_barrel else .brown_con;
     const distort = buildDistort(distort_case);
 
     const matched_roi = [3]maths.F{ 0.0125, 0.0175, 0.0005 };
@@ -132,11 +143,11 @@ pub fn main(init: std.process.Init) !void {
     else
         "stereo_data_opengl.csv";
 
-    const pixels_num = [2]u32{ 2464, 2056 };
+    const pixels_num: [2]u32 = if (smoke) .{ 616, 514 } else .{ 2464, 2056 };
     const pixels_size = [2]maths.F{ 3.45e-6, 3.45e-6 };
     const focal_length: maths.F = 50.0e-3;
     const stereo_angle_deg: maths.F = 20.0;
-    const sub_sample: u32 = 4;
+    const sub_sample: u32 = if (smoke) 1 else 4;
     const matched_cam0_pos = [3]maths.F{ 0.0125, 0.0175, 0.160864856482 };
     const matched_cam1_pos = [3]maths.F{ 0.067348011198, 0.0175, 0.151193672270 };
 

@@ -1,0 +1,249 @@
+{
+  "cameras": [
+    {
+      "kind": "bulge",
+      "element": "tri6",
+      "directory": "tri6_distort_bulge",
+      "camera_position": [
+        5.0,
+        2.8301270189221928,
+        242.00527248356275
+      ],
+      "camera_roi": [
+        5.0,
+        2.8301270189221928,
+        0.0
+      ]
+    },
+    {
+      "kind": "bulge",
+      "element": "quad8",
+      "directory": "quad8_distort_bulge",
+      "camera_position": [
+        5.0,
+        5.0,
+        332.07547169811323
+      ],
+      "camera_roi": [
+        5.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "bulge",
+      "element": "quad9",
+      "directory": "quad9_distort_bulge",
+      "camera_position": [
+        5.0,
+        5.0,
+        332.07547169811323
+      ],
+      "camera_roi": [
+        5.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "tan",
+      "element": "tri6",
+      "directory": "tri6_distort_tan",
+      "camera_position": [
+        5.0,
+        4.330127018922193,
+        179.74112154016652
+      ],
+      "camera_roi": [
+        5.0,
+        4.330127018922193,
+        0.0
+      ]
+    },
+    {
+      "kind": "tan",
+      "element": "quad8",
+      "directory": "quad8_distort_tan",
+      "camera_position": [
+        5.0,
+        5.0,
+        207.54716981132077
+      ],
+      "camera_roi": [
+        5.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "tan",
+      "element": "quad9",
+      "directory": "quad9_distort_tan",
+      "camera_position": [
+        5.0,
+        5.0,
+        207.54716981132077
+      ],
+      "camera_roi": [
+        5.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "stretch",
+      "element": "tri6",
+      "directory": "tri6_distort_stretch",
+      "camera_position": [
+        59.33012701892219,
+        0.0,
+        1539.2249934154347
+      ],
+      "camera_roi": [
+        59.33012701892219,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "stretch",
+      "element": "quad8",
+      "directory": "quad8_distort_stretch",
+      "camera_position": [
+        60.0,
+        5.0,
+        1556.6037735849059
+      ],
+      "camera_roi": [
+        60.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "stretch",
+      "element": "quad9",
+      "directory": "quad9_distort_stretch",
+      "camera_position": [
+        60.0,
+        5.0,
+        1556.6037735849059
+      ],
+      "camera_roi": [
+        60.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "shear",
+      "element": "tri6",
+      "directory": "tri6_distort_shear",
+      "camera_position": [
+        57.5,
+        4.330127018922193,
+        1491.7452830188683
+      ],
+      "camera_roi": [
+        57.5,
+        4.330127018922193,
+        0.0
+      ]
+    },
+    {
+      "kind": "shear",
+      "element": "quad4",
+      "directory": "quad4_distort_shear",
+      "camera_position": [
+        60.0,
+        5.0,
+        1556.6037735849059
+      ],
+      "camera_roi": [
+        60.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "shear",
+      "element": "quad8",
+      "directory": "quad8_distort_shear",
+      "camera_position": [
+        60.0,
+        5.0,
+        1556.6037735849059
+      ],
+      "camera_roi": [
+        60.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "shear",
+      "element": "quad9",
+      "directory": "quad9_distort_shear",
+      "camera_position": [
+        60.0,
+        5.0,
+        1556.6037735849059
+      ],
+      "camera_roi": [
+        60.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "rot",
+      "element": "tri6",
+      "directory": "tri6_distort_rot",
+      "camera_position": [
+        5.0,
+        2.886751345948129,
+        144.92861657761586
+      ],
+      "camera_roi": [
+        5.0,
+        2.886751345948129,
+        0.0
+      ]
+    },
+    {
+      "kind": "rot",
+      "element": "quad8",
+      "directory": "quad8_distort_rot",
+      "camera_position": [
+        5.0,
+        5.0,
+        167.27358490566039
+      ],
+      "camera_roi": [
+        5.0,
+        5.0,
+        0.0
+      ]
+    },
+    {
+      "kind": "rot",
+      "element": "quad9",
+      "directory": "quad9_distort_rot",
+      "camera_position": [
+        5.0,
+        5.0,
+        167.27358490566039
+      ],
+      "camera_roi": [
+        5.0,
+        5.0,
+        0.0
+      ]
+    }
+  ],
+  "size": [
+    800,
+    500
+  ],
+  "legacy_grid": 250
+}

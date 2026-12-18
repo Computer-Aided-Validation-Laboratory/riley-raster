@@ -100,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
     };
     const samp_cfgs = [_]textypes.TexSampConfig{
         .{ .sample = .linear, .mode = .direct },
-        .{ .sample = .cubic_catmull_rom, .mode = .lut_lerp },
+        .{ .sample = .cubic_catmull_rom, .mode = .direct },
         .{ .sample = .cubic_mitchell_netravali, .mode = .lut_lerp },
         .{ .sample = .lanczos3, .mode = .lut_lerp },
         .{ .sample = .cubic_bspline, .mode = .lut_lerp },
@@ -157,11 +157,14 @@ pub fn main(init: std.process.Init) !void {
         actual_tile_size,
     );
 
+    const paper = bench_args.shader_subset == .paper;
     for (mesh_types) |mt| {
+        if (paper and mt == .tri3opt) continue;
         if (bench_args.smoke and mt != .tri3) continue;
         for (shader_types) |st| {
             if (bench_args.smoke and st != .nodal_grey) continue;
             for (samp_cfgs) |sc| {
+                if (paper and (st != .tex8_grey or sc.sample != .cubic_catmull_rom or sc.mode != .direct)) continue;
                 if (bench_args.smoke and sc.sample != .linear) continue;
                 const samp_cfg = if (st == .tex8_grey or st == .tex8_rgb) sc else null;
                 const case_name = try common.calcCaseName(
@@ -249,7 +252,7 @@ pub fn main(init: std.process.Init) !void {
         }
 
         for (tex_func_shader_types) |st| {
-            if (bench_args.smoke) continue;
+            if (bench_args.smoke or paper) continue;
             for (tex_func_cases) |tex_func_case| {
                 const case_name = try common.calcCaseName(
                     outer_alloc,

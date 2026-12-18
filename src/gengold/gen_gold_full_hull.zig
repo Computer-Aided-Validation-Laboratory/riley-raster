@@ -76,6 +76,7 @@ fn runOneElemHullCase(
     );
 
     var cam_inp = CameraInput{
+        .output_files = tcfg.GOLD_OUTPUT_FILES,
         .pixels_num = prepared.camera.pixels_num,
         .pixels_size = prepared.camera.pixels_size,
         .pos_world = prepared.camera.pos_world,
@@ -83,6 +84,7 @@ fn runOneElemHullCase(
         .roi_cent_world = prepared.camera.roi_cent_world,
         .focal_length = prepared.camera.focal_length,
         .sub_sample = 2,
+        .background_value = 127.5,
         .distort = .none,
         .psf = psf_case.psf,
     };
@@ -137,7 +139,7 @@ fn runOneElemHullCase(
 
     var run_config = config;
     run_config.save_strategy = .disk;
-    run_config.advanced.solver.oneroot.hull_mode = hull_case.mode;
+    run_config.advanced.solver.oneroot.hull.mode = hull_case.mode;
     run_config.advanced.solver.oneroot.newton_seed_mode = seed_case.seed_mode;
     run_config.advanced.solver.oneroot.newton_seed_reuse = seed_case.seed_reuse;
 
@@ -168,6 +170,7 @@ fn runScene2HullCase(
     const aa = arena.allocator();
 
     var cam_inp = fullfixtures.createScene2Camera(pixel_num_hull, 2);
+    cam_inp.output_files = tcfg.GOLD_OUTPUT_FILES;
     cam_inp.background_value = 127.5;
     cam_inp.psf = psf_case.psf;
 
@@ -192,7 +195,7 @@ fn runScene2HullCase(
 
     var run_config = config;
     run_config.save_strategy = .disk;
-    run_config.advanced.solver.oneroot.hull_mode = hull_case.mode;
+    run_config.advanced.solver.oneroot.hull.mode = hull_case.mode;
     run_config.advanced.solver.oneroot.newton_seed_mode = seed_case.seed_mode;
     run_config.advanced.solver.oneroot.newton_seed_reuse = seed_case.seed_reuse;
 

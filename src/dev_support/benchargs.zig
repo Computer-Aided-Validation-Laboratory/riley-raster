@@ -12,6 +12,19 @@ const cam = @import("../riley/zig/cameraprojops.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const textypes = @import("../riley/zig/texturetypes.zig");
 
+pub fn parseHullMode(hull: *rastcfg.SingleRootHullConfig, value: []const u8) !void {
+    // Existing paper benchmark commands use the two combined presets.
+    if (std.mem.eql(u8, value, "on_no_fallback")) {
+        hull.mode = .on_binning_and_pre_newton;
+        hull.fallback = .none;
+    } else if (std.mem.eql(u8, value, "on_convex_fallback")) {
+        hull.mode = .on_binning_and_pre_newton;
+        hull.fallback = .convex;
+    } else {
+        hull.mode = try parseEnum(rastcfg.SingleRootHullMode, value);
+    }
+}
+
 pub const BenchArgs = struct {
     smoke: bool = false,
     data_dir: []const u8 = "data/tilt",
@@ -26,7 +39,7 @@ pub const BenchArgs = struct {
     max_geom_workers_per_job: u16,
     geom_scheduling_mode: rastcfg.GeometrySchedulingMode,
     max_raster_workers_per_job: u16,
-    hull_mode: rastcfg.HullMode,
+    hull: rastcfg.SingleRootHullConfig,
     subpixel_center_map: cameratypes.SubPixelCenterMap,
     save_strategy: rastcfg.SaveStrategy,
     disk_save_overlap: bool,
@@ -43,6 +56,7 @@ pub const BenchArgs = struct {
 
 pub const DistortMode = enum {
     none,
+    mild_barrel,
     brown,
     brownext,
 };
@@ -53,6 +67,7 @@ pub const TextureStorage = enum {
 };
 
 pub const ShaderSubset = enum {
+    paper,
     static_preparation,
     all,
     texture,
@@ -72,22 +87,23 @@ pub fn defaultBenchArgs(
     default_out_dir: []const u8,
     raster_config: rastcfg.RasterConfig,
 ) BenchArgs {
+    const threading = raster_config.advanced.threading orelse rastcfg.AdvancedThreading{};
     return .{
         .out_dir = default_out_dir,
         .image_out_dir = "",
         .render_mode = raster_config.render_mode,
-        .render_group_count = 1,
+        .render_group_count = threading.render_group_count orelse 1,
         .total_threads = switch (raster_config.parallel) {
             .auto => 1,
             .serial => 1,
             .threads => |th| th,
         },
-        .frame_batch_size_per_group = 1,
-        .max_geom_jobs_in_flight_per_group = 1,
-        .max_geom_workers_per_job = 1,
-        .geom_scheduling_mode = .auto,
-        .max_raster_workers_per_job = 1,
-        .hull_mode = raster_config.advanced.solver.oneroot.hull_mode,
+        .frame_batch_size_per_group = threading.frame_batch_size_per_group,
+        .max_geom_jobs_in_flight_per_group = threading.max_geom_jobs_in_flight_per_group,
+        .max_geom_workers_per_job = threading.max_geom_workers_per_job,
+        .geom_scheduling_mode = threading.geom_scheduling_mode,
+        .max_raster_workers_per_job = threading.max_raster_workers_per_job,
+        .hull = raster_config.advanced.solver.oneroot.hull,
         .subpixel_center_map = .per_tile,
         .save_strategy = .memory,
         .disk_save_overlap = raster_config.output.disk_save_overlap,
@@ -173,8 +189,11 @@ pub fn parseArgsWithDefaults(
                 bench_args.max_raster_workers_per_job = try parseInt(u16, value);
                 max_raster_workers_per_job_overridden = true;
             } else if (std.mem.eql(u8, arg, "--hull-mode")) {
-                bench_args.hull_mode =
-                    try parseEnum(rastcfg.HullMode, value);
+                try parseHullMode(&bench_args.hull, value);
+            } else if (std.mem.eql(u8, arg, "--hull-fallback")) {
+                bench_args.hull.fallback = try parseEnum(rastcfg.AdaptiveHullFallback, value);
+            } else if (std.mem.eql(u8, arg, "--nodal-bbox-padding-fraction")) {
+                bench_args.hull.nodal_bbox_padding_fraction = try std.fmt.parseFloat(@TypeOf(bench_args.hull.nodal_bbox_padding_fraction), value);
             } else if (std.mem.eql(u8, arg, "--subpixel-center-map")) {
                 bench_args.subpixel_center_map =
                     try parseEnum(cameratypes.SubPixelCenterMap, value);
@@ -258,7 +277,15 @@ pub fn applyRasterConfig(
     var raster_config = base_config;
     raster_config.render_mode = bench_args.render_mode;
     raster_config.parallel = .{ .threads = bench_args.total_threads };
-    raster_config.advanced.solver.oneroot.hull_mode = bench_args.hull_mode;
+    raster_config.advanced.threading = .{
+        .render_group_count = bench_args.render_group_count,
+        .frame_batch_size_per_group = bench_args.frame_batch_size_per_group,
+        .max_geom_jobs_in_flight_per_group = bench_args.max_geom_jobs_in_flight_per_group,
+        .max_geom_workers_per_job = bench_args.max_geom_workers_per_job,
+        .geom_scheduling_mode = bench_args.geom_scheduling_mode,
+        .max_raster_workers_per_job = bench_args.max_raster_workers_per_job,
+    };
+    raster_config.advanced.solver.oneroot.hull = bench_args.hull;
     raster_config.save_strategy = bench_args.save_strategy;
     raster_config.output.disk_save_overlap = bench_args.disk_save_overlap;
     return raster_config;
@@ -295,7 +322,7 @@ test "parse bench args defaults" {
         .render_mode = .offline,
         .parallel = .{ .threads = 3 },
     };
-    raster_config.advanced.solver.oneroot.hull_mode = .on_convex_fallback;
+    raster_config.advanced.solver.oneroot.hull.fallback = .convex;
     const bench_args = try parseArgs(
         args[0..],
         "out/geom",
@@ -384,8 +411,8 @@ test "parse bench args named options" {
         bench_args.max_raster_workers_per_job,
     );
     try std.testing.expectEqual(
-        rastcfg.HullMode.on_no_fallback,
-        bench_args.hull_mode,
+        rastcfg.SingleRootHullMode.on_binning_and_pre_newton,
+        bench_args.hull.mode,
     );
     try std.testing.expectEqual(
         cameratypes.SubPixelCenterMap.per_tile,
@@ -454,4 +481,17 @@ test "parse bench args legacy thread positional" {
         @as(u16, 6),
         bench_args.max_raster_workers_per_job,
     );
+}
+
+test "parse split single-root hull options" {
+    const args = [_][]const u8{
+        "bench_geom",                    "--hull-mode", "on_binning_only", "--hull-fallback", "convex",
+        "--nodal-bbox-padding-fraction", "0.25",
+    };
+    const parsed = try parseArgs(&args, "out/geom", .{});
+    try std.testing.expectEqualDeep(rastcfg.SingleRootHullConfig{
+        .mode = .on_binning_only,
+        .fallback = .convex,
+        .nodal_bbox_padding_fraction = 0.25,
+    }, parsed.hull);
 }

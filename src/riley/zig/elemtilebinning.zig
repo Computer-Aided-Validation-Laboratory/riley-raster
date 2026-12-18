@@ -46,19 +46,19 @@ pub fn binForElem(
     return switch (mesh_type) {
         .tri3 => .tri3,
         .tri3opt => .tri3opt,
-        .tri6 => if (classes[elem_idx] == .one_root)
+        .tri6 => if (classes.len == 0 or classes[elem_idx] == .one_root)
             .tri6_one_root
         else
             .tri6_multi_root,
-        .quad4 => if (classes[elem_idx] == .one_root)
+        .quad4 => if (classes.len == 0 or classes[elem_idx] == .one_root)
             .quad4_one_root
         else
             .quad4_multi_root,
-        .quad8 => if (classes[elem_idx] == .one_root)
+        .quad8 => if (classes.len == 0 or classes[elem_idx] == .one_root)
             .quad8_one_root
         else
             .quad8_multi_root,
-        .quad9 => if (classes[elem_idx] == .one_root)
+        .quad9 => if (classes.len == 0 or classes[elem_idx] == .one_root)
             .quad9_one_root
         else
             .quad9_multi_root,

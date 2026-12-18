@@ -186,6 +186,7 @@ class Camera:
     render_format: Any = RenderFormat.mono
     render_channels: int = 1
     output_files: tuple[ImageSaveOpts, ...] | list[ImageSaveOpts] | None = None
+    principal_point_px: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         self.render_format = RenderFormat(self.render_format)
@@ -297,6 +298,47 @@ class RenderMode(IntEnum):
     offline = 1
 
 
+class GeometrySchedulingMode(IntEnum):
+    """Policy for distributing render-group workers across geometry jobs."""
+
+    spread = 0
+    pack = 1
+    auto = 2
+
+
+@dataclass(slots=True)
+class AdvancedThreading:
+    """Explicit low-level render-group, batching, and per-stage worker controls."""
+
+    render_group_count: int | None = None
+    frame_batch_size_per_group: int = 1
+    max_geom_jobs_in_flight_per_group: int = 1
+    max_geom_workers_per_job: int = 1
+    geom_scheduling_mode: int = GeometrySchedulingMode.auto
+    max_raster_workers_per_job: int = 1
+
+    def __post_init__(self) -> None:
+        if self.render_group_count is not None:
+            if isinstance(self.render_group_count, bool) or not isinstance(
+                self.render_group_count, Integral
+            ):
+                raise TypeError("render_group_count must be a positive integer or None.")
+            if self.render_group_count < 1 or self.render_group_count > 65535:
+                raise ValueError("render_group_count must be between 1 and 65535.")
+        for field_name in (
+            "frame_batch_size_per_group",
+            "max_geom_jobs_in_flight_per_group",
+            "max_geom_workers_per_job",
+            "max_raster_workers_per_job",
+        ):
+            val = getattr(self, field_name)
+            if isinstance(val, bool) or not isinstance(val, Integral):
+                raise TypeError(f"{field_name} must be an integer.")
+            if val < 1 or val > 65535:
+                raise ValueError(f"{field_name} must be between 1 and 65535.")
+        self.geom_scheduling_mode = GeometrySchedulingMode(self.geom_scheduling_mode)
+
+
 @dataclass(slots=True)
 class RasterConfig:
     """Control render scheduling, output, validation and raster tuning.
@@ -316,18 +358,18 @@ class RasterConfig:
 
     Notes
     -----
-    Tile, stripe, and halo overrides are in pixels; 0 lets the renderer choose.
+    Tile and stripe overrides are in pixels; 0 lets the renderer choose.
+    Use None for automatic halo sizing or 0 for an explicit zero-pixel halo.
     """
 
     render_mode: int = RenderMode.offline
     # Keep this untyped at the Cython boundary until strict validation runs.
     parallel: Any = None
     save_strategy: int = 1
-    oneroot_hull_mode: int = 1
     oneroot_newton_seed_mode: int = 0
     oneroot_newton_seed_reuse: int = 0
     oneroot_edge_fun_mode: int = 0
-    multiroot_mode: int = 0
+    solver_mode: int = 1
     multiroot_edge_fun_mode: int = 1
     validate_input: int = 1
     report_perf: int = 0
@@ -342,14 +384,21 @@ class RasterConfig:
     global_subpx_stripe_size_min: int = 256
     global_subpx_stripe_size_max: int = 4096
     global_subpx_stripe_size_override: int = 0
-    raster_halo_px_override: int = 0
+    raster_halo_px_override: int | None = None
     save_frame_buffer_count: int = 3
     buffer_mode: int = 0
     output_name_format: str = "cam{camera}_frame{frame}_field{field}"
     edge_spacing_px: float = 1.0
+    oneroot_hull_stages: int = 2
+    oneroot_hull_fallback: int = 0
+    oneroot_nodal_bbox_padding_fraction: float = 0.15
+    multiroot_patch_certificate: int = 1
+    threading: AdvancedThreading | None = None
 
     def __post_init__(self) -> None:
         _check_parallel(self.parallel)
+        if self.threading is not None and not isinstance(self.threading, AdvancedThreading):
+            raise TypeError("threading must be an AdvancedThreading instance or None.")
 
 
 def _check_parallel(parallel: Any) -> None:
@@ -497,11 +546,19 @@ class NormalType(IntEnum):
     averaged = 2
 
 
-class HullMode(IntEnum):
-    """Choose whether adaptive hull construction may fall back to a convex hull."""
+class SingleRootHullMode(IntEnum):
+    """Select the stages that use the adaptive single-root hull."""
 
-    on_no_fallback = 1
-    on_convex_fallback = 2
+    off = 0
+    on_binning_only = 1
+    on_binning_and_pre_newton = 2
+
+
+class AdaptiveHullFallback(IntEnum):
+    """Select the fallback used by adaptive hull construction."""
+
+    none = 0
+    convex = 1
 
 
 class NewtonSeedMode(IntEnum):
@@ -518,11 +575,19 @@ class NewtonSeedReuse(IntEnum):
     last_converged = 1
 
 
-class MultirootSolverMode(IntEnum):
-    """Use child-patch centres alone or also try bounded fallback seeds."""
+class SolverMode(IntEnum):
+    """Select the single-root or multi-root Newton solver policy."""
 
-    fast = 0
-    robust = 1
+    singleroot = 0
+    multiroot_fast = 1
+    multiroot_robust = 2
+
+
+class MultirootPatchCertificate(IntEnum):
+    """Select the certificate used to prune the multi-root search."""
+
+    bernstein = 0
+    bernstein_solzhu = 1
 
 
 class EdgeFunMode(IntEnum):
@@ -1111,6 +1176,7 @@ class Mesh:
     disp: np.ndarray | None
     shaders: MeshShaderSet
     normal_type: NormalType = NormalType.exact
+    subtess_divs: int | None = None
 
 
 class ImageFormat(IntEnum):

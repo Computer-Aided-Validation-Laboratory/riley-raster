@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from paper_bench_common import latest_run_dir_with_paths, row_float
-from bench_common import repo_root
+from paper_run_common import VERIF_ROOT
 from paper_const import (
     PLOT_LINE_AXIS_FONT_SIZE,
     PLOT_LINE_FIG_SIZE_IN,
@@ -24,12 +24,15 @@ from paper_const import (
     PLOT_LINE_TICK_FONT_SIZE,
     PLOT_LINE_TITLE_FONT_SIZE,
     PLOT_RESOLUTION_DPI,
+    apply_paper_plot_style,
 )
+
+apply_paper_plot_style(plt)
 
 
 BENCH_NAME = "bench_dicuq"
 EXPERIMENT_DIR = "experiment_5_offline_sweet_spot"
-OUT_DIR = repo_root() / "verif"
+OUT_DIR = VERIF_ROOT
 
 BENCH4_AMDAHL_CSV = OUT_DIR / "bench4_amdahl.csv"
 
@@ -44,7 +47,9 @@ CASE_DIR_RE = re.compile(
     r"_rasterw-(?P<rasterw>\d+)"
     r"_render-(?P<render>[a-z_]+)"
     r"_save-(?P<save>[a-z_]+?)"
-    r"(?:_overlap-(?P<overlap>[a-z]+))?$"
+    r"(?:_overlap-(?P<overlap>[a-z]+))?"
+    r"(?:_distort-(?P<distort>[a-z0-9_]+))?"
+    r"(?:_subpxmap-(?P<subpxmap>[a-z0-9_]+))?$"
 )
 
 BATCH_MODE_ORDER = ["1", "W", "2W"]
@@ -100,6 +105,7 @@ class CaseStats:
     raster_throughput_median_mpx_s: float
     raster_throughput_min_mpx_s: float
     raster_throughput_max_mpx_s: float
+    distort: str = "none"
 
 
 @dataclass(slots=True)
@@ -162,8 +168,6 @@ def parse_case_stats(case_dir: pathlib.Path) -> CaseStats | None:
     total_mpx = (pixels_x * pixels_y * frame_count) / 1.0e6
 
     run_paths = sorted(case_dir.glob("bench_run*_e2e.csv"))
-    # Discard run0
-    run_paths = [p for p in run_paths if p.name != "bench_run0_e2e.csv"]
 
     if not run_paths:
         # Fallback to loading precomputed summary files if run files are missing
@@ -256,6 +260,7 @@ def parse_case_stats(case_dir: pathlib.Path) -> CaseStats | None:
     overlap = match.groupdict().get("overlap")
     if save_mode == "disk" and overlap == "true":
         save_mode = "disk_overlap"
+    distort = match.groupdict().get("distort") or "none"
 
     return CaseStats(
         case_dir=case_dir,
@@ -282,27 +287,39 @@ def parse_case_stats(case_dir: pathlib.Path) -> CaseStats | None:
         raster_throughput_median_mpx_s=raster_throughput_median,
         raster_throughput_min_mpx_s=raster_throughput_min,
         raster_throughput_max_mpx_s=raster_throughput_max,
+        distort=distort,
     )
 
 
 def collect_case_stats(include_disk_overlap: bool = True) -> list[CaseStats]:
-    required_paths = ["experiment_5_offline_sweet_spot"]
-    if include_disk_overlap:
-        required_paths.append(
-            "experiment_7_offline_sweet_spot_disk_overlap"
-        )
-
-    latest_run = latest_run_dir_with_paths(
-        BENCH_NAME,
-        required_paths,
+    extra_paths = (
+        ["experiment_7_offline_sweet_spot_disk_overlap"]
+        if include_disk_overlap
+        else []
     )
+    latest_run = None
+    primary_exp = None
+    for candidate in ("experiment_8_paper", "experiment_5_offline_sweet_spot"):
+        try:
+            latest_run = latest_run_dir_with_paths(
+                BENCH_NAME,
+                [candidate, *extra_paths],
+            )
+            primary_exp = candidate
+            break
+        except FileNotFoundError:
+            continue
+    if latest_run is None or primary_exp is None:
+        raise FileNotFoundError(
+            "No bench_dicuq run containing experiment_8_paper or experiment_5_offline_sweet_spot"
+        )
 
     stats: list[CaseStats] = []
 
-    exp5_dir = latest_run / "experiment_5_offline_sweet_spot"
-    print(f"Using benchmark run: {exp5_dir}")
+    exp_dir = latest_run / primary_exp
+    print(f"Using benchmark run: {exp_dir}")
     for case_dir in sorted(
-        path for path in exp5_dir.iterdir() if path.is_dir()
+        path for path in exp_dir.iterdir() if path.is_dir()
     ):
         case_stats = parse_case_stats(case_dir)
         if case_stats is not None:
@@ -1326,7 +1343,9 @@ def main(include_disk_overlap: bool = True) -> int:
     if not include_disk_overlap:
         SAVE_MODE_ORDER = [m for m in SAVE_MODE_ORDER if m != "disk_overlap"]
 
-    stats = collect_case_stats(include_disk_overlap=include_disk_overlap)
+    all_stats = collect_case_stats(include_disk_overlap=include_disk_overlap)
+    stats = [c for c in all_stats if c.distort == "none"]
+    distort_stats = [c for c in all_stats if c.distort != "none"]
     print_best_config_summary(stats)
 
     plot_raster_scaling(stats, "fig_bench4_raster_scaling")
@@ -1348,7 +1367,63 @@ def main(include_disk_overlap: bool = True) -> int:
         )
     plot_memory_disk_crossover_heatmaps(stats)
     write_amdahl_csv(stats)
+
+    if distort_stats:
+        print("\n=== Mild-barrel distortion thread-scaling summary ===")
+        print_best_config_summary(distort_stats)
+        plot_best_raster_throughput(
+            distort_stats,
+            "fig_bench4_distort_best_raster_throughput",
+        )
+        plot_best_e2e_throughput(
+            distort_stats,
+            "fig_bench4_distort_best_e2e_throughput",
+        )
+        write_distort_comparison_csv(stats, distort_stats)
     return 0
+
+
+def write_distort_comparison_csv(
+    pinhole_stats: list[CaseStats],
+    distort_stats: list[CaseStats],
+) -> None:
+    best_pinhole = best_case_by_threads_and_save(pinhole_stats)
+    best_distort = best_case_by_threads_and_save(distort_stats)
+    out_path = OUT_DIR / "bench4_pinhole_vs_dist.csv"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([
+            "save_mode",
+            "threads",
+            "pinhole_e2e_ms",
+            "distort_e2e_ms",
+            "pinhole_e2e_mpx_s",
+            "distort_e2e_mpx_s",
+            "time_penalty_pct",
+            "throughput_penalty_pct",
+        ])
+        for save_mode in SAVE_MODE_ORDER:
+            threads_list = sorted(
+                {t for (t, s) in best_pinhole if s == save_mode}
+                & {t for (t, s) in best_distort if s == save_mode}
+            )
+            for threads in threads_list:
+                p_case = best_pinhole[(threads, save_mode)]
+                d_case = best_distort[(threads, save_mode)]
+                time_pen_pct = 100.0 * (d_case.e2e_median_ms - p_case.e2e_median_ms) / p_case.e2e_median_ms
+                tp_pen_pct = 100.0 * (p_case.e2e_throughput_median_mpx_s - d_case.e2e_throughput_median_mpx_s) / p_case.e2e_throughput_median_mpx_s
+                writer.writerow([
+                    save_mode,
+                    threads,
+                    f"{p_case.e2e_median_ms:.6f}",
+                    f"{d_case.e2e_median_ms:.6f}",
+                    f"{p_case.e2e_throughput_median_mpx_s:.6f}",
+                    f"{d_case.e2e_throughput_median_mpx_s:.6f}",
+                    f"{time_pen_pct:.3f}",
+                    f"{tp_pen_pct:.3f}",
+                ])
+    print(f"Wrote {out_path}")
 
 
 if __name__ == "__main__":

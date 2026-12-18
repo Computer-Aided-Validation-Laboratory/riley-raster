@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------------------
+# Riley: A High Performance Rasteriser for DIC UQ
+#
+# Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+# Licensed under the MIT License (see LICENSE file for details)
+#
+# Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+# --------------------------------------------------------------------------------------
 """Contract checks for benchmark discovery, routing and failure reporting."""
 import contextlib
 import io
@@ -13,56 +21,72 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from bench_common import repo_root
-from benchmark_catalog import BENCHMARKS, EXPERIMENTS, SPECKLE_BENCHMARK, binary_name, build_command
+from benchmark_catalog import (
+    BENCHMARKS, CYLINDER_TESS_BENCHMARKS, EXPERIMENTS, PAPER_SIMD_CPU_TARGETS, PAPER_SIMD_VARIANTS,
+    SPECKLE_BENCHMARK, binary_name, build_command,
+)
 from benchmark_harness import main
 from compile_benchmarks import main as compile_main
 
 
 ROOT = repo_root()
+NATIVE_BENCHMARKS = (*BENCHMARKS, SPECKLE_BENCHMARK, *CYLINDER_TESS_BENCHMARKS)
 
 
 class BenchmarkHarnessTests(unittest.TestCase):
     def test_catalogue_matches_native_targets(self):
         targets = set(re.findall(r'\.step_name = "bench-([^"]+)"', (ROOT / "build.zig").read_text()))
-        self.assertEqual({name.replace("_", "-") for name in (*BENCHMARKS, SPECKLE_BENCHMARK)}, targets)
+        self.assertEqual({name.replace("_", "-") for name in NATIVE_BENCHMARKS}, targets)
         self.assertTrue((ROOT / "scripts" / "bench_speckle.py").is_file())
         for name in BENCHMARKS:
             self.assertTrue((ROOT / "scripts" / f"bench_{name}.py").is_file())
             self.assertIn(f"install-bench-{name.replace('_', '-')}", build_command(name))
 
-    def test_default_compiler_installs_speckle_for_the_tuning_runner(self):
+    def test_default_compiler_covers_all_runners(self):
         with (
-            patch.object(sys, "argv", ["compile_benchmarks.py"]),
+            patch.object(sys, "argv", ["compile_benchmarks.py", "--dry-run"]),
             patch("compile_benchmarks.subprocess.run") as run,
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()) as output,
         ):
             self.assertEqual(compile_main(), 0)
-        commands = {call.args[0][2]: call.args[0] for call in run.call_args_list}
-        self.assertEqual(len(run.call_args_list), len(BENCHMARKS) + 1)
-        self.assertEqual(commands.pop("install-bench-speckle-evaluators"), [
-            "zig", "build", "install-bench-speckle-evaluators", "--prefix", ".",
-            "-Doptimize=ReleaseFast", "-Dprecision=f64", "-Dsimd=on",
-            "-Dstrip=true", "-Denable-all-evaluators=true",
+        run.assert_not_called()
+        commands = [shlex.split(line) for line in output.getvalue().splitlines()]
+        standard = [command for command in commands if command[0] == "zig"]
+        simd_targets = [
+            target for command in standard if "-Dsimd=on" in command
+            for target in command if target.startswith("install-bench-")
+        ]
+        self.assertCountEqual(simd_targets, [
+            f"install-bench-{name.replace('_', '-')}" for name in NATIVE_BENCHMARKS
         ])
-        for name in BENCHMARKS:
-            target = f"install-bench-{name.replace('_', '-')}"
-            with self.subTest(name=name):
-                self.assertEqual(commands[target], [
-                    "zig", "build", target, "--prefix", ".",
-                    "-Doptimize=ReleaseFast", "-Dprecision=f64", "-Dsimd=on",
-                ])
+        scalar = [command for command in standard if "-Dsimd=off" in command]
+        self.assertEqual([command[2] for command in scalar], ["install-bench-sphere2000"])
+        speckle = next(command for command in standard if "install-bench-speckle-evaluators" in command)
+        self.assertIn("-Denable-all-evaluators=true", speckle)
+        self.assertIn("-Dstrip=true", speckle)
+        cpu_builds = [command for command in commands if command[0] != "zig"]
+        by_name = {command[0]: command for command in cpu_builds}
+        self.assertEqual(len(cpu_builds), len(PAPER_SIMD_VARIANTS) * len(PAPER_SIMD_CPU_TARGETS))
+        for variant, (simd, lanes) in PAPER_SIMD_VARIANTS.items():
+            for tag, cpu in PAPER_SIMD_CPU_TARGETS.items():
+                command = by_name[f"paper_bench6_simd_{variant}_{tag}:"]
+                self.assertIn(f"-Dcpu={cpu}", command)
+                self.assertIn(f"-Dsimd={simd}", command)
+                self.assertIn("install-bench-sphere2000", command)
+                if lanes is not None:
+                    self.assertIn(f"-Dsimd-vector-width={lanes}", command)
 
-    def test_experiment_values_match_native_enums(self):
-        raster_config = (ROOT / "src/riley/zig/rasterconfig.zig").read_text()
-        hull_modes = raster_config.split("pub const HullMode = enum", 1)[1].split("};", 1)[0]
+    def test_experiment_values_match_native_options(self):
+        hull_options = (ROOT / "src/dev_support/benchargs.zig").read_text()
         distort_modes = (ROOT / "src/bench_dist_psf.zig").read_text().split("pub const DistortCase = enum", 1)[1].split("};", 1)[0]
-        for name, experiments in EXPERIMENTS.items():
+        for experiments in EXPERIMENTS.values():
             for cases in experiments.values():
-                for flag, value in cases:
-                    if flag == "--hull-mode":
-                        self.assertRegex(hull_modes, rf"\b{value}\b")
-                    if flag == "--distort":
-                        self.assertRegex(distort_modes, rf"\b{value}\b")
+                for case in cases:
+                    for flag, value in zip(case[::2], case[1::2], strict=True):
+                        if flag == "--hull-mode":
+                            self.assertIn(f'"{value}"', hull_options)
+                        if flag == "--distort":
+                            self.assertRegex(distort_modes, rf"\b{value}\b")
 
     def test_binary_names(self):
         self.assertEqual(binary_name("geom"), "bench_geom_f64_simd")
@@ -83,9 +107,9 @@ class BenchmarkHarnessTests(unittest.TestCase):
             ):
                 self.assertEqual(compile_main(), 0)
             with contextlib.redirect_stdout(io.StringIO()) as harness:
-                self.assertEqual(main("geom", [*options, "--build"]), 0)
-            build, run = harness.getvalue().splitlines()
-            self.assertEqual(build, compiler.getvalue().strip())
+                self.assertEqual(main("geom", options), 0)
+            run, = harness.getvalue().splitlines()
+            build = compiler.getvalue().strip()
             if lanes is None:
                 self.assertNotIn("-Dsimd-vector-width", build)
             else:
@@ -136,8 +160,8 @@ class BenchmarkHarnessTests(unittest.TestCase):
 
     def test_study_receives_runs_and_native_options(self):
         with patch("benchmark_harness.subprocess.run") as run, contextlib.redirect_stdout(io.StringIO()):
-            main("multiroot", ["--study", "--runs", "1", "--", "--quick", "--skip-build"])
-        self.assertEqual(run.call_args.args[0][-4:], ["--runs", "1", "--quick", "--skip-build"])
+            main("multiroot_raster", ["--study", "--runs", "1", "--", "--quick"])
+        self.assertEqual(run.call_args.args[0][-3:], ["--runs", "1", "--quick"])
 
 
 if __name__ == "__main__":

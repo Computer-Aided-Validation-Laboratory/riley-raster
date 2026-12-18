@@ -19,9 +19,7 @@ const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 
 const ndarray = @import("ndarray.zig");
-const matslice = @import("matslice.zig");
 const vecslice = @import("vecslice.zig");
-const shapefun = @import("shapefun.zig");
 
 const meshio = @import("meshio.zig");
 const meshtypes = @import("meshtypes.zig");
@@ -714,9 +712,8 @@ pub fn prepMeshFrame(
                 camera,
                 mesh_static,
                 frame_idx,
-                config.advanced.solver.oneroot.hull_mode,
-                config.advanced.solver.multiroot.mode,
-                config.advanced.solver.multiroot.edge_fun_mode,
+                config.advanced.solver.oneroot.hull,
+                config.advanced.solver,
                 config.advanced.distortion.edge_spacing_px,
                 chunk_exec,
                 workers_num,
@@ -882,9 +879,8 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
         camera: *const cameraprojops.CameraPrepared,
         mesh_static: *const meshtypes.MeshStatic,
         frame_idx: usize,
-        hull_mode: rasterconfig.HullMode,
-        multiroot_mode: rasterconfig.MultirootSolverMode,
-        multiroot_edge_fun_mode: rasterconfig.EdgeFunMode,
+        hull: rasterconfig.SingleRootHullConfig,
+        solver: rasterconfig.SolverTuning,
         edge_spacing_px: F,
         chunk_exec: *parachunkexec.ParaChunkExecutor,
         workers_num: usize,
@@ -902,9 +898,8 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             camera: *const cameraprojops.CameraPrepared,
             mesh_static: *const meshtypes.MeshStatic,
             frame_idx: usize,
-            hull_mode: rasterconfig.HullMode,
-            multiroot_mode: rasterconfig.MultirootSolverMode,
-            multiroot_edge_fun_mode: rasterconfig.EdgeFunMode,
+            hull: rasterconfig.SingleRootHullConfig,
+            solver: rasterconfig.SolverTuning,
             edge_spacing_px: F,
             chunk_exec: *parachunkexec.ParaChunkExecutor,
             workers_num: usize,
@@ -924,9 +919,8 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .camera = camera,
                 .mesh_static = mesh_static,
                 .frame_idx = frame_idx,
-                .hull_mode = hull_mode,
-                .multiroot_mode = multiroot_mode,
-                .multiroot_edge_fun_mode = multiroot_edge_fun_mode,
+                .hull = hull,
+                .solver = solver,
                 .edge_spacing_px = edge_spacing_px,
 
                 .chunk_exec = chunk_exec,
@@ -1112,7 +1106,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             cached_distort_bboxes: ?[]?rasterfrontend.DistortElemBBox,
             cached_bboxes: ?[]?rasterfrontend.ElemBBox,
             cached_root_classes: []?rasterfrontend.ElemRootClass,
-            hull_mode: rasterconfig.HullMode,
+            hull: rasterconfig.SingleRootHullConfig,
         };
 
         fn runCullVisibleCount(
@@ -1133,14 +1127,12 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                             stage.coords_nodes,
                             stage.connect,
                             ee,
-                            stage.hull_mode,
+                            stage.hull,
                             stage.camera.prep_psf.halo_px,
                             ideal_sensor,
                             stage.edge_spacing_px,
-                            if (comptime MT == .tri3 or MT == .tri3opt)
-                                null
-                            else
-                                &stage.cached_root_classes[ee],
+                            stage.cached_root_classes.len != 0,
+                            if (stage.cached_root_classes.len == 0) null else &stage.cached_root_classes[ee],
                         );
                         if (stage.cached_distort_bboxes) |cached| cached[ee] = distorted;
                         break :blk if (distorted) |value| value.box_ints else null;
@@ -1160,9 +1152,10 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                             stage.coords_nodes,
                             stage.connect,
                             ee,
-                            stage.hull_mode,
+                            stage.hull,
                             stage.camera.prep_psf.halo_px,
-                            &stage.cached_root_classes[ee],
+                            stage.cached_root_classes.len != 0,
+                            if (stage.cached_root_classes.len == 0) null else &stage.cached_root_classes[ee],
                         );
 
                 if (bbox != null) {
@@ -1193,7 +1186,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             else
                 try outer_alloc.alloc(?rasterfrontend.ElemBBox, self.elems_num);
             defer if (cached_bboxes) |bboxes| outer_alloc.free(bboxes);
-            const cached_root_classes = if (MT == .tri3 or MT == .tri3opt)
+            const cached_root_classes: []?rasterfrontend.ElemRootClass = if (MT == .tri3 or MT == .tri3opt or self.solver.mode == .singleroot)
                 &.{}
             else
                 try outer_alloc.alloc(?rasterfrontend.ElemRootClass, self.elems_num);
@@ -1220,7 +1213,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .cached_distort_bboxes = cached_distort_bboxes,
                 .cached_bboxes = cached_bboxes,
                 .cached_root_classes = cached_root_classes,
-                .hull_mode = self.hull_mode,
+                .hull = self.hull,
             };
 
             parachunkexec.runStaticRange(
@@ -1239,7 +1232,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 rasterfrontend.ElemBBox,
                 self.mesh_workspace.elems_in_image,
             );
-            self.mesh_workspace.root_classes = if (MT == .tri3 or MT == .tri3opt)
+            self.mesh_workspace.root_classes = if (MT == .tri3 or MT == .tri3opt or self.solver.mode == .singleroot)
                 &.{}
             else
                 try outer_alloc.alloc(
@@ -1258,7 +1251,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .camera = self.camera,
                 .connect = &self.mesh_static.connect,
                 .coords_nodes = &self.mesh_workspace.coords_nodes,
-                .hull_mode = self.hull_mode,
+                .hull = self.hull,
                 .cached_distort_bboxes = cached_distort_bboxes,
                 .cached_bboxes = cached_bboxes,
                 .cached_root_classes = cached_root_classes,
@@ -1286,7 +1279,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             camera: *const cameraprojops.CameraPrepared,
             connect: *const meshtypes.Connect,
             coords_nodes: *const meshtypes.Coords,
-            hull_mode: rasterconfig.HullMode,
+            hull: rasterconfig.SingleRootHullConfig,
             cached_distort_bboxes: ?[]const ?rasterfrontend.DistortElemBBox,
             cached_bboxes: ?[]const ?rasterfrontend.ElemBBox,
             cached_root_classes: []const ?rasterfrontend.ElemRootClass,
@@ -1311,7 +1304,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                     if (cached[ee]) |value| {
                         stage.vis_orig_elem_inds[write_idx] = ee;
                         stage.elem_bboxes[write_idx] = value.box_ints;
-                        if (comptime MT != .tri3 and MT != .tri3opt) {
+                        if (stage.root_classes.len != 0) {
                             stage.root_classes[write_idx] =
                                 stage.cached_root_classes[ee].?;
                         }
@@ -1327,7 +1320,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 if (bbox) |b| {
                     stage.vis_orig_elem_inds[write_idx] = ee;
                     stage.elem_bboxes[write_idx] = b;
-                    if (comptime MT != .tri3 and MT != .tri3opt) {
+                    if (stage.root_classes.len != 0) {
                         stage.root_classes[write_idx] =
                             stage.cached_root_classes[ee].?;
                     }
@@ -1425,7 +1418,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             elem_coords: *const ndarray.NDArray(F),
             hull_adaptive: *ndarray.NDArray(F),
             root_classes: []const rasterfrontend.ElemRootClass,
-            hull_mode: rasterconfig.HullMode,
+            hull: rasterconfig.SingleRootHullConfig,
         };
 
         fn runPrepareAdaptiveHulls(
@@ -1442,7 +1435,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 stage.elem_coords,
                 stage.hull_adaptive,
                 stage.root_classes,
-                stage.hull_mode,
+                stage.hull,
                 range_start,
                 range_end,
             );
@@ -1453,7 +1446,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             outer_alloc: std.mem.Allocator,
             elem_coords: *const ndarray.NDArray(F),
         ) !void {
-            if (MT == .tri3 or MT == .tri3opt) {
+            if (MT == .tri3 or MT == .tri3opt or self.hull.mode != .on_binning_and_pre_newton) {
                 self.mesh_workspace.hull_adaptive = null;
                 return;
             }
@@ -1469,7 +1462,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .elem_coords = elem_coords,
                 .hull_adaptive = &self.mesh_workspace.hull_adaptive.?,
                 .root_classes = self.mesh_workspace.root_classes,
-                .hull_mode = self.hull_mode,
+                .hull = self.hull,
             };
             parachunkexec.runStaticRange(
                 self.chunk_exec,
@@ -1484,8 +1477,8 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             camera: *const cameraprojops.CameraPrepared,
             elem_coords: *const ndarray.NDArray(F),
             hulls: *meshtypes.MultiRootHulls,
-            multiroot_mode: rasterconfig.MultirootSolverMode,
             edge_fun_mode: rasterconfig.EdgeFunMode,
+            patch_certificate: rasterconfig.MultirootPatchCertificate,
         };
 
         fn runPrepareMultiRootElems(
@@ -1497,30 +1490,16 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             _ = chunk_idx;
             const stage: *PrepareMultiRootElemsStage = @ptrCast(@alignCast(ctx_ptr));
             const N = comptime MT.getNodesNum();
-            const Seed = struct { z: F, index: u8, front: bool = false };
 
             for (range_start..range_end) |pp| {
                 const register_ref = stage.hulls.slot_by_visible_elem.get(pp);
                 if (register_ref == std.math.maxInt(u32)) continue;
 
-                var coords: rasterfrontend.ElemCoords(N) = undefined;
-                const xs = stage.elem_coords.getSlice(&.{ pp, 0, 0 }, 1);
-                const ys = stage.elem_coords.getSlice(&.{ pp, 1, 0 }, 1);
-                const zs = stage.elem_coords.getSlice(&.{ pp, 2, 0 }, 1);
-                var seeds: [geometrykernels.multiRootSeedCount(N)]Seed = undefined;
-                var available: usize = 0;
-                for (0..N) |nn| {
-                    coords.x[nn] = xs[nn];
-                    coords.y[nn] = ys[nn];
-                    coords.z[nn] = zs[nn];
-                    if (zs[nn] > 0) {
-                        seeds[available] = .{
-                            .z = zs[nn],
-                            .index = @intCast(nn),
-                        };
-                        available += 1;
-                    }
-                }
+                const coords: rasterfrontend.ElemCoords(N) = .{
+                    .x = stage.elem_coords.getSlice(&.{ pp, 0, 0 }, 1)[0..N].*,
+                    .y = stage.elem_coords.getSlice(&.{ pp, 1, 0 }, 1)[0..N].*,
+                    .z = stage.elem_coords.getSlice(&.{ pp, 2, 0 }, 1)[0..N].*,
+                };
 
                 const leaf_offset = @as(usize, register_ref) * 4;
                 if (stage.edge_fun_mode == .pre_calc) {
@@ -1530,6 +1509,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                         N,
                         stage.camera,
                         coords,
+                        stage.patch_certificate,
                         leaf_slice[0..4],
                     );
                 } else {
@@ -1539,105 +1519,10 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                         N,
                         stage.camera,
                         coords,
+                        stage.patch_certificate,
                         leaf_slice[0..4],
                     );
                 }
-
-                for (N..geometrykernels.multiRootSeedCount(N)) |seed_idx| {
-                    const seed_uv = geometrykernels.multiRootSeedCoords(
-                        N,
-                        @intCast(seed_idx),
-                    );
-                    var weights: [N]F = undefined;
-                    var du: [N]F = undefined;
-                    var dv: [N]F = undefined;
-                    shapefun.shapeFunc(
-                        N,
-                        seed_uv[0],
-                        seed_uv[1],
-                        &weights,
-                        &du,
-                        &dv,
-                    );
-                    var seed_z: F = 0;
-                    for (0..N) |nn| seed_z += weights[nn] * zs[nn];
-                    if (seed_z > 0) {
-                        seeds[available] = .{
-                            .z = seed_z,
-                            .index = @intCast(seed_idx),
-                        };
-                        available += 1;
-                    }
-                }
-                for (1..available) |ii| {
-                    const seed = seeds[ii];
-                    var jj = ii;
-                    while (jj > 0 and (seeds[jj - 1].z > seed.z or
-                        (seeds[jj - 1].z == seed.z and
-                            seeds[jj - 1].index > seed.index)))
-                    {
-                        seeds[jj] = seeds[jj - 1];
-                        jj -= 1;
-                    }
-                    seeds[jj] = seed;
-                }
-                var ordered: [geometrykernels.multiRootSeedCount(N)]Seed = undefined;
-                var length: usize = 0;
-                const nodes = rasterfrontend.Vec3Slices(F){
-                    .x = &coords.x,
-                    .y = &coords.y,
-                    .z = &coords.z,
-                };
-                for (seeds[0..available]) |*seed| {
-                    const uv = geometrykernels.multiRootSeedCoords(
-                        N,
-                        seed.index,
-                    );
-                    const facing = rasterfrontend.projectedJacDetPhysical(
-                        N,
-                        nodes,
-                        uv[0],
-                        uv[1],
-                    );
-                    seed.front = std.math.isFinite(facing) and
-                        facing < -buildconfig.config.tol.culling.projected_jacobian_abs;
-                }
-                for (0..2) |tier_idx| {
-                    var tier: [geometrykernels.multiRootSeedCount(N)]Seed = undefined;
-                    var tier_len: usize = 0;
-                    for (seeds[0..available]) |seed| {
-                        if (seed.front != (tier_idx == 0)) continue;
-                        tier[tier_len] = seed;
-                        tier_len += 1;
-                    }
-                    var used: [geometrykernels.multiRootSeedCount(N)]bool = @splat(false);
-                    for (0..tier_len) |ii| {
-                        const remaining = tier_len - ii;
-                        const rank = switch (ii % 3) {
-                            0 => @as(usize, 0),
-                            1 => remaining / 2,
-                            else => remaining - 1,
-                        };
-                        var seen: usize = 0;
-                        for (0..tier_len) |jj| {
-                            if (used[jj]) continue;
-                            if (seen == rank) {
-                                ordered[length] = tier[jj];
-                                length += 1;
-                                used[jj] = true;
-                                break;
-                            }
-                            seen += 1;
-                        }
-                    }
-                }
-                std.debug.assert(length == available);
-                @memcpy(seeds[0..available], ordered[0..available]);
-
-                const count = @min(available, stage.hulls.indices.cols_num);
-                const row = stage.hulls.indices.getSlice(register_ref);
-                for (0..count) |ii| row[ii] = seeds[ii].index;
-                stage.hulls.valid_depth.set(register_ref, @intCast(count));
             }
         }
 
@@ -1650,6 +1535,8 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 self.mesh_workspace.hull_multiroot = null;
                 return;
             }
+
+            if (self.solver.mode == .singleroot) return;
 
             const visible_count = self.mesh_workspace.elems_in_image;
             var multi_count: usize = 0;
@@ -1674,23 +1561,15 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             }
 
             self.mesh_workspace.hull_multiroot = .{
-                .indices = try matslice.MatSlice(u8).initAlloc(
-                    outer_alloc,
-                    multi_count,
-                    3,
-                ),
-                .valid_depth = vecslice.VecSlice(u8).init(
-                    try outer_alloc.alloc(u8, multi_count),
-                ),
                 .slot_by_visible_elem = vecslice.VecSlice(u32).init(slot_mem),
-                .leaves_pre_calc = if (self.multiroot_edge_fun_mode == .pre_calc)
+                .leaves_pre_calc = if (self.solver.multiroot.edge_fun_mode == .pre_calc)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafPreCalc,
                         multi_count * 4,
                     )
                 else
                     &.{},
-                .leaves_on_the_fly = if (self.multiroot_edge_fun_mode == .on_the_fly)
+                .leaves_on_the_fly = if (self.solver.multiroot.edge_fun_mode == .on_the_fly)
                     try outer_alloc.alloc(
                         hullmultiroot.HullMultiRoot.BezierLeafOnTheFly,
                         multi_count * 4,
@@ -1703,8 +1582,8 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 .camera = self.camera,
                 .elem_coords = elem_coords,
                 .hulls = &self.mesh_workspace.hull_multiroot.?,
-                .multiroot_mode = self.multiroot_mode,
-                .edge_fun_mode = self.multiroot_edge_fun_mode,
+                .edge_fun_mode = self.solver.multiroot.edge_fun_mode,
+                .patch_certificate = self.solver.multiroot.patch_certificate,
             };
             parachunkexec.runStaticRange(
                 self.chunk_exec,
