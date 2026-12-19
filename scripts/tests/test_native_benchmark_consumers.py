@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------------------
+# Riley: A High Performance Rasteriser for DIC UQ
+#
+# Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+# Licensed under the MIT License (see LICENSE file for details)
+#
+# Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+# --------------------------------------------------------------------------------------
 """Check the executable paths passed by benchmark consumers to their runners."""
 import argparse
 import contextlib
@@ -19,7 +27,7 @@ import perf_common
 import study_buffer_psf
 import study_dicuq
 import study_dist_psf
-import study_multiroot
+import study_multiroot_raster
 import study_tiltraster
 
 
@@ -117,10 +125,10 @@ class NativeBenchmarkConsumerTests(unittest.TestCase):
     def test_multiroot_study_metadata_and_summaries_use_one_timestamp(self):
         def run_native(command, **_kwargs):
             options = dict(zip(command[1::2], command[2::2]))
-            row = dict.fromkeys(study_multiroot.FIELDS, "1")
+            row = dict.fromkeys(study_multiroot_raster.FIELDS, "1")
             for field in ("scene", "mode", "one_root_edge_mode", "multi_root_edge_mode", "buffer_mode"):
                 row[field] = options["--" + field.replace("_", "-")]
-            raw_csv = Path(options["--out-dir"]) / "raw_stats_multiroot.csv"
+            raw_csv = Path(options["--out-dir"]) / "raw_stats_multiroot_raster.csv"
             with raw_csv.open("w", newline="") as file:
                 writer = csv.DictWriter(file, fieldnames=row.keys())
                 writer.writeheader()
@@ -129,18 +137,18 @@ class NativeBenchmarkConsumerTests(unittest.TestCase):
 
         out_root = self.root / "runs"
         with (
-            patch.object(study_multiroot, "ROOT", self.root),
-            patch.object(study_multiroot, "dt") as clock,
+            patch.object(study_multiroot_raster, "ROOT", self.root),
+            patch.object(study_multiroot_raster, "dt") as clock,
             patch.object(benchmark_runner.subprocess, "run", side_effect=run_native) as run,
-            patch.object(sys, "argv", ["study_multiroot.py", "--skip-build", "--out-root", str(out_root)]),
+            patch.object(sys, "argv", ["study_multiroot_raster.py", "--policy-comparison", "--no-scene-sizes", "--out-root", str(out_root)]),
         ):
             clock.datetime.now.return_value = dt.datetime(2026, 11, 24, 12, 0, 0)
-            study_multiroot.main()
+            study_multiroot_raster.main()
         clock.datetime.now.assert_called_once_with()
-        timestamp = "20261124_120000"
+        timestamp = "20261124_120000_000000"
         run_root = out_root / timestamp
-        aggregate = self.root / "out" / f"summary_bench_multiroot_median_{timestamp}.csv"
-        self.assertEqual((run_root / "summary_stats_multiroot.csv").read_bytes(), aggregate.read_bytes())
+        aggregate = self.root / "out" / f"summary_bench_multiroot_raster_median_{timestamp}.csv"
+        self.assertEqual((run_root / "summary_stats_multiroot_raster.csv").read_bytes(), aggregate.read_bytes())
         metadata_paths = list(out_root.glob("*/*/metadata.json"))
         self.assertEqual(len(metadata_paths), run.call_count)
         self.assertTrue(metadata_paths)
@@ -158,8 +166,8 @@ class NativeBenchmarkConsumerTests(unittest.TestCase):
         custom = self.root / "archive/custom multi-root"
         for study, override, expected in (
             (study_buffer_psf, None, self.bin_dir / "bench_buffer_psf_f64_simd.exe"),
-            (study_multiroot, None, self.bin_dir / "bench_multiroot_f64_simd.exe"),
-            (study_multiroot, custom, custom),
+            (study_multiroot_raster, None, self.bin_dir / "bench_multiroot_raster_f64_simd.exe"),
+            (study_multiroot_raster, custom, custom),
         ):
             name = study.__name__.removeprefix("study_")
 
@@ -177,7 +185,7 @@ class NativeBenchmarkConsumerTests(unittest.TestCase):
                 if study is study_buffer_psf:
                     study.run_case(args, "smoke", "sparse", "tile_local", "none", 1)
                 else:
-                    study.run_case(args, "simd", "smoke", "fast")
+                    study.run_case(args, "smoke", "multiroot_fast")
                 self.assertEqual(Path(run.call_args.args[0][0]), expected)
 
 

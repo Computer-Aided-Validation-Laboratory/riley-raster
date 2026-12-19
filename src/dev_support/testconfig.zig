@@ -10,7 +10,15 @@ const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const RenderMode = rastcfg.RenderMode;
-const HullMode = rastcfg.HullMode;
+const HullMode = rastcfg.SingleRootHullMode;
+
+const ImageSaveOpts = @import("../riley/zig/imageio.zig").ImageSaveOpts;
+
+pub const GOLD_BMP: ImageSaveOpts = .{ .format = .bmp, .file_bits = 8, .scaling = .none };
+pub const GOLD_OUTPUT_FILES: []const ImageSaveOpts = &.{
+    .{ .format = .fimg, .file_bits = null },
+    GOLD_BMP,
+};
 
 pub const REL_TOL: F = if (F == f32) 1.0e-3 else 1e-6;
 pub const ABS_TOL: F = if (F == f32) 1.0e-3 else 1e-6;
@@ -28,7 +36,7 @@ pub const EQUIV_REL_TOL: F = if (F == f32) 1.0e-4 else 1.0e-6;
 pub const EQUIV_ABS_TOL: F = if (F == f32) 1.0e-4 else 1.0e-6;
 
 pub const RENDER_MODE: RenderMode = .in_order;
-pub const HULL_MODE: HullMode = .on_no_fallback;
+pub const HULL_MODE: HullMode = .on_binning_and_pre_newton;
 // Includes the caller thread. TOTAL_THREADS = 3 means caller + 2 helpers.
 pub const TOTAL_THREADS: u16 = 3;
 pub const TEST_CASE_VERBOSE: bool = false;
@@ -85,8 +93,8 @@ pub fn getRasterConfig(mode: RasterConfigMode) rastcfg.RasterConfig {
     var config = rastcfg.RasterConfig{
         .advanced = .{
             .solver = .{
-                .oneroot = .{ .hull_mode = HULL_MODE },
-                .multiroot = .{ .mode = .fast },
+                .oneroot = .{ .hull = .{ .mode = HULL_MODE } },
+                .mode = .multiroot_fast,
             },
         },
     };

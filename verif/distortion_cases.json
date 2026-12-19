@@ -1,0 +1,73 @@
+{
+  "sensor": {
+    "width_px": 1024,
+    "height_px": 1024,
+    "focal_length_mm": 50.0,
+    "pixel_pitch_um": 5.3,
+    "f_px": 9433.96
+  },
+  "presets": {
+    "brown_conrady_zero": {
+      "label": "Control",
+      "k1": 0.0,
+      "k2": 0.0,
+      "k3": 0.0,
+      "p1": 0.0,
+      "p2": 0.0,
+      "expected_mid_edge_px": 0.0,
+      "expected_corner_px": 0.0
+    },
+    "mild_barrel": {
+      "label": "Mild barrel",
+      "k1": -0.75,
+      "k2": 0.0,
+      "k3": 0.0,
+      "p1": 0.0,
+      "p2": 0.0,
+      "expected_mid_edge_px": -1.1,
+      "expected_corner_px": -3.2
+    },
+    "mild_pincushion": {
+      "label": "Mild pincushion",
+      "k1": 0.75,
+      "k2": 0.0,
+      "k3": 0.0,
+      "p1": 0.0,
+      "p2": 0.0,
+      "expected_mid_edge_px": 1.1,
+      "expected_corner_px": 3.2
+    },
+    "strong_barrel": {
+      "label": "Strong barrel",
+      "k1": -10.0,
+      "k2": 0.0,
+      "k3": 0.0,
+      "p1": 0.0,
+      "p2": 0.0,
+      "expected_mid_edge_px": -15.1,
+      "expected_corner_px": -42.7
+    },
+    "k3_corner_hook_stress": {
+      "label": "Corner $k_3$ stress",
+      "k1": -5.0,
+      "k2": -100.0,
+      "k3": -30000.0,
+      "p1": 0.0,
+      "p2": 0.0,
+      "expected_mid_edge_px": -8.4,
+      "expected_corner_px": -28.3,
+      "note": "k3 alone adds -0.4 px at mid-edge but -4.4 px at corners"
+    },
+    "full_asymmetric_stress": {
+      "label": "Mixed asymmetric",
+      "k1": -5.0,
+      "k2": 80.0,
+      "k3": 0.0,
+      "p1": 0.001,
+      "p2": -0.001,
+      "expected_mid_edge_px": -7.3,
+      "expected_corner_px": -19.3,
+      "note": "Mustache inflection plus ~0.1 px tangential decentering shear"
+    }
+  }
+}

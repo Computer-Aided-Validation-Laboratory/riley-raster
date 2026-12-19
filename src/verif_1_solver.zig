@@ -9,6 +9,7 @@
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
+const paper_smoke = @import("root").build_options.paper_smoke;
 const cam = @import("riley/zig/cameraprojops.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
 const meshio = @import("riley/zig/meshio.zig");
@@ -16,8 +17,8 @@ const orch = @import("dev_support/orchestration.zig");
 const verif = @import("dev_support/verif.zig");
 const vconst = @import("dev_support/verifconstants.zig");
 
-const structured_grid_quad_num: usize = 250;
-const structured_grid_tri_num: usize = 250;
+const structured_grid_quad_num: usize = if (paper_smoke) 24 else 250;
+const structured_grid_tri_num: usize = if (paper_smoke) 24 else 250;
 const verif_subdir_name = "verif_1";
 
 const SampleGrid = struct {
@@ -252,6 +253,7 @@ fn saveIdealMaps(
             @tagName(mesh_type),
         },
     );
+    defer allocator.free(ideal_dir_path);
     var ideal_dir = try orch.openDirEnsured(io, ideal_dir_path);
     defer ideal_dir.close(io);
 
@@ -290,6 +292,7 @@ fn saveIdealMapsDynamic(
     cols_num: usize,
 ) !void {
     return switch (mesh_type) {
+        .tri3opt => unreachable,
         .tri3 => try saveIdealMaps(
             .tri3,
             allocator,
@@ -505,6 +508,7 @@ pub fn main(init: std.process.Init) !void {
         "{s}/{s}",
         .{ vconst.output_dir_name, verif_subdir_name },
     );
+    defer allocator.free(root_dir_path);
     var root_dir = try orch.openDirEnsured(io, root_dir_path);
     defer root_dir.close(io);
 
@@ -513,6 +517,7 @@ pub fn main(init: std.process.Init) !void {
 
     for (vconst.distort_cases) |case_spec| {
         switch (case_spec.mesh_type) {
+            .tri3opt => unreachable,
             .tri3 => try runDistortCase(
                 .tri3,
                 case_spec,
@@ -556,7 +561,7 @@ pub fn main(init: std.process.Init) !void {
             allocator,
             global_reproj_errs.items,
         );
-        const newton_tol = buildconfig.config.tolerance.newton.resid;
+        const newton_tol = buildconfig.config.tol.newton.norm_resid;
 
         std.debug.print(
             "\nGlobal reprojection error summary (px):\n" ++

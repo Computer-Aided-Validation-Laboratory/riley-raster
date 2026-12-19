@@ -125,6 +125,10 @@ pub const Connect = struct {
 pub const MeshInput = struct {
     mesh_type: geometrykernels.MeshType,
     normal_type: normals.NormalType = .exact,
+    /// Optional uniform edge subdivision count into linear `.tri3` elements
+    /// performed once during static mesh preprocessing (`null` = render native
+    /// element, `n >= 1` = divide each edge into `n` segments; `0` is invalid).
+    subtess_divs: ?u8 = null,
     coords: Coords,
     connect: Connect,
     /// A `Field` with three displacement components in `x`, `y`, `z` order.
@@ -149,10 +153,6 @@ pub const MeshStatic = struct {
 };
 
 pub const MultiRootHulls = struct {
-    /// Shape `[slot][3]`; candidate leaf indices in search order for each slot.
-    indices: matslice.MatSlice(u8),
-    /// Number of valid candidate indices per slot.
-    valid_depth: vecslice.VecSlice(u8),
     /// Maps a visible-element index to its multi-root slot, or `maxInt(u32)`.
     slot_by_visible_elem: vecslice.VecSlice(u32),
     leaves_pre_calc: []hullmultiroot.HullMultiRoot.BezierLeafPreCalc = &.{},

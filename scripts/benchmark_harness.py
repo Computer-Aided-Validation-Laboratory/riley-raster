@@ -1,4 +1,12 @@
-"""Shared build, execution, metadata and smoke profiles for native benchmarks."""
+# --------------------------------------------------------------------------------------
+# Riley: A High Performance Rasteriser for DIC UQ
+#
+# Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+# Licensed under the MIT License (see LICENSE file for details)
+#
+# Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+# --------------------------------------------------------------------------------------
+"""Shared execution, metadata and smoke profiles for native benchmarks."""
 import argparse
 import datetime
 import os
@@ -7,7 +15,7 @@ import subprocess
 import sys
 from bench_common import native_exe, repo_root
 from benchmark_catalog import (
-    BENCHMARKS, STUDIES, EXPERIMENTS, binary_name, build_command,
+    BENCHMARKS, STUDIES, EXPERIMENTS, binary_name,
 )
 from benchmark_runner import run_command
 
@@ -31,7 +39,6 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
     parser.add_argument("--lanes", type=int)
     parser.add_argument("--out-root", type=str, default="out/benchmarks")
     parser.add_argument("--binary", type=str)
-    parser.add_argument("--build", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
         "--experiment", help="Named matrix: hulls, solver, buffers or distortion (benchmark dependent)",
@@ -43,19 +50,15 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
     args = parser.parse_args(options)
     if args.runs is not None and args.runs < 1:
         parser.error("--runs must be positive")
-    if args.build and args.binary:
-        parser.error(
-            "--build and --binary cannot be combined; compile separately before selecting a binary"
-        )
     if args.lanes is not None and args.lanes < 1:
         parser.error("--lanes must be positive")
     name = name or args.benchmark
     if args.study:
         if (
             args.precision != "f64" or args.simd != "on" or args.lanes or args.binary
-            or args.build or args.experiment or args.profile != "default"
+            or args.experiment or args.profile != "default"
         ):
-            parser.error("Study configuration belongs after --; use the study CLI for build and experiment options")
+            parser.error("Study configuration belongs after --; use the study CLI for experiment options")
         if name not in STUDIES:
             parser.error("No specialised study for this benchmark; use binary arguments after --")
         study_args = (["--runs", str(args.runs)] if args.runs is not None else [])
@@ -89,9 +92,10 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
         ROOT / args.binary if args.binary
         else native_exe(ROOT / "bin" / binary_name(name, args.precision, args.simd, args.lanes))
     )
-    runs = args.runs or (1 if args.profile == "smoke" else 5)
+    default_runs = 30 if name in ("multiroot_raster", "multiroot_meshes") else 5
+    runs = args.runs or (1 if args.profile == "smoke" else default_runs)
     command = [str(binary), "--out-dir", os.path.relpath(output, ROOT), "--runs", str(runs)]
-    custom = name in ("multiroot", "buffer_psf")
+    custom = name in ("multiroot_raster", "multiroot_meshes", "buffer_psf")
     if custom:
         command += ["--threads", "1"]
         if args.profile == "smoke":
@@ -111,7 +115,7 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
                     "--frames", "1", "--distort", "none", "--psf", "pixel_box",
                 ]
             if name == "dicuq":
-                command += ["--data-dir", "data/FE/platehole3d_2mr_7f/"]
+                command += ["--data-dir", "data/FE/platewithhole/platehole3d_2mr_7f/"]
             if name == "thread_geom":
                 command += ["--element", "tri3", "--size", "1e3"]
     if args.profile == "static_preparation":
@@ -121,19 +125,13 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
             "--pixels-y", "1000", "--sub-sample", "1",
         ]
     command += extra
-    build = build_command(name, args.precision, args.simd, args.lanes)
-    if args.build:
-        print(shlex.join(build), flush=True)
     print(shlex.join(command), flush=True)
     if args.dry_run:
         return 0
-    if args.build:
-        subprocess.run(build, cwd=ROOT, check=True)
     try:
         run_command(command, output, {
             "benchmark": name, "profile": args.profile, "runs": runs,
             "precision": args.precision, "simd": args.simd, "lanes": args.lanes,
-            "build_command": build,
         })
     except subprocess.CalledProcessError:
         print(f"Benchmark failed; see {output / 'stderr.txt'}", file=sys.stderr)

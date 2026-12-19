@@ -14,7 +14,7 @@ const rastcfg = @import("../riley/zig/rasterconfig.zig");
 
 pub const HullStatusCase = struct {
     tag: []const u8,
-    mode: rastcfg.HullMode,
+    mode: rastcfg.SingleRootHullMode,
 };
 
 pub const HullPsfCase = struct {
@@ -29,7 +29,7 @@ pub const NewtonSeedCase = struct {
 };
 
 pub const hull_status_cases = [_]HullStatusCase{
-    .{ .tag = "hull_onnofallback", .mode = .on_no_fallback },
+    .{ .tag = "hull_onnofallback", .mode = .on_binning_and_pre_newton },
 };
 
 pub const hull_psf_cases = [_]HullPsfCase{

@@ -65,6 +65,7 @@ pub fn generate(allocator: std.mem.Allocator, io: std.Io) !void {
             bc.is_u16,
         );
         var cam_inp = fullfixtures.createScene2ImageOutputCamera(&meshes);
+        cam_inp.output_files = tcfg.GOLD_OUTPUT_FILES;
         cam_inp.background_value = 127.5;
 
         const run_config = config;

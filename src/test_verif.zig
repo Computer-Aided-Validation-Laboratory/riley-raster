@@ -11,13 +11,16 @@ const buildconfig = @import("riley/zig/buildconfig.zig");
 const testsuites = @import("dev_support/testsuites.zig");
 
 const solver = @import("tests/test_verif_solver.zig");
-const silhouette = @import("tests/test_verif_silhouette.zig");
-const depth = @import("tests/test_verif_depth.zig");
+const atoc = @import("tests/test_verif_atoc.zig");
+const visibility = @import("tests/test_verif_visibility.zig");
+const fold_gate = @import("tests/test_verif_fold_gate.zig");
 const distort_roundtrip = @import("tests/test_verif_distortion_roundtrip.zig");
 const distort_oracle = @import("tests/test_verif_distortion_oracle.zig");
 const multiroot = @import("tests/test_verif_multiroot.zig");
 
 comptime {
+    // Keep the framing unit tests previously reached through legacy verification.
+    _ = @import("riley/zig/cameraframeops.zig");
     if (buildconfig.F != f64 or buildconfig.config.simd != .on) {
         @compileError("test_verif.zig requires precision=f64 and simd=on");
     }
@@ -30,10 +33,13 @@ test "focused analytic verification suite" {
     testsuites.beginSuiteRun();
 
     try testsuites.printStatus(io, "\nRunning verification tests.\n\n", .{});
-    try testsuites.runCase("solver", allocator, io, solver.run);
-    try testsuites.runCase("silhouette", allocator, io, silhouette.run);
-    try testsuites.runCase("multi-root curved element", allocator, io, multiroot.run);
-    try testsuites.runCase("depth buffer", allocator, io, depth.run);
+    try testsuites.runCase("A1 legacy element solver", allocator, io, solver.run);
+    try testsuites.runCase("A2 lens reprojection", allocator, io, atoc.runLens);
+    try testsuites.runCase("B silhouette and edge crossings", allocator, io, atoc.runBoundary);
+    try testsuites.runCase("A1 and C material reprojection", allocator, io, atoc.runMaterial);
+    try testsuites.runCase("E visibility", allocator, io, visibility.run);
+    try testsuites.runCase("F solver and hull invariants", allocator, io, multiroot.run);
+    try testsuites.runCase("F production strip folds", allocator, io, fold_gate.run);
     try testsuites.runCase(
         "distortion roundtrip",
         allocator,

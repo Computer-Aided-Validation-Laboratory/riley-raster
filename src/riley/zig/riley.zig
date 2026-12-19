@@ -8,6 +8,7 @@
 // --------------------------------------------------------------------------------------
 const cameratypes = @import("cameratypes.zig");
 const meshtypes = @import("meshtypes.zig");
+const meshsubtess = @import("meshsubtess.zig");
 const std = @import("std");
 const ndarray = @import("ndarray.zig");
 const buildconfig = @import("buildconfig.zig");
@@ -52,6 +53,8 @@ pub const RasterAdvancedOptions = struct {
     } = .from_config,
     /// Optional benchmark destination in frame-major, camera-minor order.
     bench_capture: ?[]report.FrameBenchCapture = null,
+    /// Optional destination for end-to-end stage timings (including sub-tessellation).
+    end_to_end_capture: ?*report.EndToEndTimes = null,
 };
 
 // --------------------------------------------------------------------------------------
@@ -165,6 +168,7 @@ pub fn rasterAdvanced(
         out_dir_path,
         if (images_arr_opt) |*images_arr| images_arr else null,
         options.bench_capture,
+        options.end_to_end_capture,
         valid_summary,
         time_start_render,
     );
@@ -223,6 +227,7 @@ pub fn rasterAdvancedInto(
         out_dir_path,
         images_arr,
         options.bench_capture,
+        options.end_to_end_capture,
         valid_summary,
         time_start_render,
     );
@@ -313,6 +318,7 @@ fn resolveRenderParallelPlan(
     return scalingpolicy.resolveRenderParallelPlan(
         workload,
         config.parallel,
+        config.advanced.threading,
     );
 }
 
@@ -326,6 +332,7 @@ fn rasterIntoValidated(
     out_dir_path: ?[]const u8,
     images_arr: ?*ndarray.NDArray(F),
     bench_capt: ?[]report.FrameBenchCapture,
+    end_to_end_capt: ?*report.EndToEndTimes,
     valid_summary: validateinput.ValidSummary,
     time_start_render: std.Io.Clock.Timestamp,
 ) !void {
@@ -357,15 +364,23 @@ fn rasterIntoValidated(
     const num_time = valid_summary.num_time;
     const num_fields = valid_summary.raw_num_fields;
 
+    // Preprocess meshes once for all frames: sub-tessellate any mesh with `subtess_divs`.
+    const time_start_subtess = report.timestamp(user_io, config.report_perf);
+    const effective_meshes = try meshsubtess.preprocessMeshes(static_alloc, meshes);
+    const time_end_subtess = report.timestamp(user_io, config.report_perf);
+
     // Init. static data across all frames - here we reshape uv's once if we have them so
     // we don't need to do this every frames
-    const mesh_static = try createMeshStaticSliceFromInput(static_alloc, meshes, cams);
+    const mesh_static = try createMeshStaticSliceFromInput(static_alloc, effective_meshes, cams);
     const camera_meshes = try initCameraMeshSelections(static_alloc, cams, mesh_static);
 
     // Timing hooks for frame buffer setup, render time and E2E times
     const time_start_frame_buff = report.timestamp(user_io, config.report_perf);
     const time_end_setup = report.timestamp(user_io, config.report_perf);
     var end_to_end_times = report.EndToEndTimes{
+        .subtess_time = @floatFromInt(
+            time_start_subtess.durationTo(time_end_subtess).raw.nanoseconds,
+        ),
         .setup_time = @floatFromInt(
             time_start_render.durationTo(time_end_setup).raw.nanoseconds,
         ),
@@ -420,6 +435,9 @@ fn rasterIntoValidated(
     end_to_end_times.total_time = @floatFromInt(
         time_start_render.durationTo(time_end_render).raw.nanoseconds,
     );
+    if (end_to_end_capt) |capt| {
+        capt.* = end_to_end_times;
+    }
 
     try report.printRenderSummary(
         user_io,
@@ -537,7 +555,10 @@ fn dispatchFrameJobsOffline(
         .images_arr = images_arr,
         .bench_capture = bench_capture,
         .total_scene_elems = maxCameraMeshElems(camera_meshes),
-        .batch_size = 1,
+        .batch_size = if (config.advanced.threading) |threading|
+            @max(@as(usize, 1), threading.frame_batch_size_per_group)
+        else
+            1,
         .err_state = &err_state,
     };
 
@@ -623,6 +644,7 @@ fn processOfflineRenderGroupLoop(
             render_group.io,
             render_group.workers,
             shared.total_scene_elems,
+            shared.config,
             jobs,
         );
 
@@ -677,7 +699,10 @@ fn dispatchFrameJobsInOrder(
     bench_capture: ?[]report.FrameBenchCapture,
 ) !void {
     const total_scene_elems = maxCameraMeshElems(camera_meshes);
-    const batch_size = 1;
+    const batch_size: usize = if (config.advanced.threading) |threading|
+        @max(@as(usize, 1), threading.frame_batch_size_per_group)
+    else
+        1;
 
     for (0..num_time) |frame_idx| {
         var err_state = FrameJobErrorState{};
@@ -786,6 +811,7 @@ fn processInOrderRenderGroupLoop(
             render_group.io,
             render_group.workers,
             shared.total_scene_elems,
+            shared.config,
             jobs,
         );
 
@@ -946,18 +972,29 @@ fn processGeometryBatch(
     io: std.Io,
     group_workers: u16,
     total_scene_elems: usize,
+    config: rasterconfig.RasterConfig,
     jobs: []PreparedFrameJob,
 ) !void {
     const geom_mode = scalingpolicy.resolveGeometrySchedulingMode(
-        .auto,
+        if (config.advanced.threading) |threading| threading.geom_scheduling_mode else .auto,
         total_scene_elems,
     );
 
-    const max_geom_workers: u16 = if (total_scene_elems >=
+    const max_geom_workers: u16 = if (config.advanced.threading) |threading|
+        @max(@as(u16, 1), threading.max_geom_workers_per_job)
+    else if (total_scene_elems >=
         scalingpolicy.GEOM_THREADING_ELEMENT_THRESHOLD and group_workers > 1)
         group_workers
     else
         1;
+
+    const spread_jobs_cap: usize = if (config.advanced.threading) |threading|
+        @min(
+            @as(usize, @max(@as(u16, 1), threading.max_geom_jobs_in_flight_per_group)),
+            @as(usize, @max(@as(u16, 1), group_workers)),
+        )
+    else
+        @as(usize, @max(@as(u16, 1), group_workers));
 
     var wave_start: usize = 0;
 
@@ -965,10 +1002,7 @@ fn processGeometryBatch(
         const jobs_remaining = jobs.len - wave_start;
 
         const wave_jobs = switch (geom_mode) {
-            .spread => @min(
-                jobs_remaining,
-                @as(usize, @max(@as(u16, 1), group_workers)),
-            ),
+            .spread => @min(jobs_remaining, spread_jobs_cap),
             .pack => @min(@as(usize, 1), jobs_remaining),
             .auto => unreachable,
         };
@@ -1010,8 +1044,11 @@ fn processRasterBatch(
     save_overlap: ?*saveoverlap.SaveOverlap,
     jobs: []PreparedFrameJob,
 ) !void {
-    _ = config;
-    const raster_workers = @max(@as(u16, 1), group_workers);
+    const group_cap = @max(@as(u16, 1), group_workers);
+    const raster_workers = if (config.advanced.threading) |threading|
+        @min(group_cap, @max(@as(u16, 1), threading.max_raster_workers_per_job))
+    else
+        group_cap;
 
     for (jobs) |*job| {
         defer job.deinit(group_alloc);
@@ -2245,5 +2282,74 @@ test "ideal sensor bounds are prepared once per camera with effective halo" {
             const expected = try distortbounds.idealSensorBounds(&distorted, effective_halo);
             try std.testing.expectEqualDeep(expected, distorted.ideal_sensor_bounds.?);
         }
+    }
+}
+
+test "principal point aligns a known material point after lens distortion" {
+    const allocator = std.testing.allocator;
+    const cols = 48;
+    const rows = 40;
+    var coords = [_]F{
+        -0.5, -0.5, 0,
+        0.5,  -0.5, 0,
+        0.5,  0.5,  0,
+        -0.5, 0.5,  0,
+        0,    -0.5, 0,
+        0.5,  0,    0,
+        0,    0.5,  0,
+        -0.5, 0,    0,
+    };
+    var nodes = [_]usize{ 0, 1, 2, 3, 4, 5, 6, 7 };
+    const mesh = meshtypes.MeshInput{
+        .mesh_type = .quad8,
+        .coords = meshtypes.Coords.init(&coords, 8),
+        .connect = meshtypes.Connect.init(&nodes, 1, 8),
+        .disp = null,
+        .shaders = .{ .mono_direct = .{ .func = .{
+            .uvs = null,
+            .coord_mode = .para,
+            .builtin = .linear,
+            .params = .{ .settings = .{ .linear = .{ .coeffs = .{ 0.5, 0.5, -0.25 } } } },
+        } } },
+    };
+    const config: rasterconfig.RasterConfig = .{ .save_strategy = .memory };
+    const tolerance: F = if (F == f64) 1e-8 else 1e-4;
+    for ([_]F{ 0, 4 }) |k1| {
+        // At (u,v) = (0.25,-0.25), the normalized raster coordinates are (1/16,1/16).
+        const offset = 2 * (1 + k1 * (2.0 / 256.0));
+        var cameras = [_]cameratypes.CameraInput{
+            .{
+                .pixels_num = .{ cols, rows },
+                .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
+                .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
+                .rot_world = rotation.Rotation.init(0, 0, 0),
+                .roi_cent_world = vecstack.Vec3F.initZeros(),
+                .focal_length = 1,
+                .sub_sample = 1,
+                .background_value = -1,
+                .distort = if (k1 == 0) .none else .{ .brown_con = .{ .k1 = k1 } },
+                .principal_point_px = .{ 20.5 - offset, 18.5 - offset },
+            },
+            undefined,
+        };
+        cameras[1] = cameras[0];
+        cameras[1].principal_point_px = .{ 27.5 - offset, 14.5 - offset };
+        cameras[1].subpixel_center_map = .full_in_mem;
+        const images = (try raster(allocator, std.testing.io, &cameras, &.{mesh}, config, null)).?;
+        defer images.deinit(allocator);
+        defer allocator.free(images.slice);
+
+        try std.testing.expectApproxEqAbs(@as(F, 0.6875), images.get(&.{ 0, 0, 0, 18, 20 }), tolerance);
+        try std.testing.expectApproxEqAbs(@as(F, 0.6875), images.get(&.{ 1, 0, 0, 14, 27 }), tolerance);
+        var covered: usize = 0;
+        for (4..rows) |row| {
+            for (0..cols - 7) |col| {
+                const base = images.get(&.{ 0, 0, 0, row, col });
+                const shifted = images.get(&.{ 1, 0, 0, row - 4, col + 7 });
+                try std.testing.expectApproxEqAbs(base, shifted, tolerance);
+                if (base != -1) covered += 1;
+            }
+        }
+        try std.testing.expect(covered > 100);
     }
 }

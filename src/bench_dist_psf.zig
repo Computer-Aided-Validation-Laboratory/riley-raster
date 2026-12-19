@@ -17,6 +17,7 @@ const std = @import("std");
 const benchstats = @import("dev_support/benchstats.zig");
 const tcfg = @import("dev_support/testconfig.zig");
 const common = @import("dev_support/benchcommon.zig");
+const common_args = @import("dev_support/benchargs.zig");
 const orch = @import("dev_support/orchestration.zig");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
@@ -185,7 +186,7 @@ pub const BenchDistPsfArgs = struct {
     frames: usize = 2,
     total_threads: u16 = 1,
     max_raster_workers_per_job: u16 = 1,
-    hull_mode: rastcfg.HullMode = .on_convex_fallback,
+    hull: rastcfg.SingleRootHullConfig = .{ .fallback = .convex },
     subpixel_center_map: cameratypes.SubPixelCenterMap = .per_tile,
     save_strategy: rastcfg.SaveStrategy = .memory,
 };
@@ -217,7 +218,9 @@ fn printUsage() void {
         \\  --frames <N>                       Number of frames per run (default: 2)
         \\  --total-threads <N>                Total threads (default: 1)
         \\  --max-raster-workers-per-job <N>   Max raster workers (default: 1)
-        \\  --hull-mode <mode>                 Hull mode (default: on_convex_fallback)
+        \\  --hull-mode <mode>                 Hull mode (off, on_binning_only, on_binning_and_pre_newton)
+        \\  --hull-fallback <mode>             Adaptive fallback (default: convex)
+        \\  --nodal-bbox-padding-fraction <f>   Nodal-box padding (default: 0.15)
         \\  --subpixel-center-map <mode>       Subpixel center map (default: per_tile)
         \\  --save-strategy <mode>             Save strategy (default: memory)
         \\  -h, --help                         Show this help message
@@ -277,8 +280,12 @@ fn parseDistPsfArgs(args: anytype) !BenchDistPsfArgs {
             } else if (std.mem.eql(u8, arg, "--max-raster-workers-per-job")) {
                 result.max_raster_workers_per_job = try std.fmt.parseInt(u16, val, 10);
             } else if (std.mem.eql(u8, arg, "--hull-mode")) {
-                result.hull_mode = std.meta.stringToEnum(rastcfg.HullMode, val) orelse
-                    return error.InvalidHullMode;
+                try common_args.parseHullMode(&result.hull, val);
+            } else if (std.mem.eql(u8, arg, "--hull-fallback")) {
+                result.hull.fallback = std.meta.stringToEnum(rastcfg.AdaptiveHullFallback, val) orelse
+                    return error.InvalidHullFallback;
+            } else if (std.mem.eql(u8, arg, "--nodal-bbox-padding-fraction")) {
+                result.hull.nodal_bbox_padding_fraction = try std.fmt.parseFloat(F, val);
             } else if (std.mem.eql(u8, arg, "--subpixel-center-map")) {
                 if (std.mem.eql(u8, val, "in_mem") or std.mem.eql(u8, val, "full_in_mem")) {
                     result.subpixel_center_map = .full_in_mem;
@@ -416,7 +423,7 @@ pub fn main(init: std.process.Init) !void {
 
     var base_raster_config = tcfg.getRasterConfig(.bench);
     base_raster_config.parallel = .{ .threads = bench_args.total_threads };
-    base_raster_config.advanced.solver.oneroot.hull_mode = bench_args.hull_mode;
+    base_raster_config.advanced.solver.oneroot.hull = bench_args.hull;
     base_raster_config.save_strategy = bench_args.save_strategy;
 
     var groups = try rendergroups.ManagedRenderGroups.init(

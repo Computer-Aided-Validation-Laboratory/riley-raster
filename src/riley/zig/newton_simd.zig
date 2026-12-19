@@ -11,12 +11,12 @@ const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
 const shapefun = @import("shapefun.zig");
+const rasterconfig = @import("rasterconfig.zig");
 const newton_common = @import("newton_common.zig");
 
 const VecSB = buildconfig.VecSB;
 const VecSF = buildconfig.VecSF;
 const VecSU8 = buildconfig.VecSU8;
-const iter_max = cfg.raster_newton_iter_max;
 const tol = cfg.tol;
 
 // --------------------------------------------------------------------------------------
@@ -25,6 +25,7 @@ const tol = cfg.tol;
 
 pub fn solveFastSIMD(
     comptime N: usize,
+    comptime iter_max: comptime_int,
     v_targ_x: VecSF,
     v_targ_y: VecSF,
     elem_node_x: []const F,
@@ -33,6 +34,7 @@ pub fn solveFastSIMD(
     v_xi_seed: VecSF,
     v_eta_seed: VecSF,
     v_node_vals: *[N]VecSF,
+    progress_rule: ?rasterconfig.NewtonProgress,
 ) newton_common.NewtonResFastSIMD {
     const v_strict_resid_norm_tol: VecSF = @splat(tol.newton.norm_resid);
     const v_relaxed_resid_norm_tol: VecSF = @splat(tol.newton.stagnation_norm_resid);
@@ -47,6 +49,22 @@ pub fn solveFastSIMD(
     const use_relaxed_resid = F == f32;
     const use_step_conv = F == f32;
     const lim_para_step = F == f32;
+
+    const progress = if (comptime F == f64 and iter_max == cfg.multiroot_newton_iter_max)
+        progress_rule
+    else
+        null;
+    const first_checkpoint: usize = if (progress) |rule| rule.guaranteed_iters - rule.checkpoint_window else 0;
+    var checkpoint: usize = if (first_checkpoint == 0 and progress != null)
+        @as(usize, progress.?.guaranteed_iters)
+    else
+        first_checkpoint;
+    const v_keep_ratio: VecSF = @splat(if (progress) |rule| 1 - rule.min_improvement else 0);
+    var v_best_num: VecSF = @splat(std.math.inf(F));
+    var v_best_w: VecSF = @splat(1);
+    var v_checkpoint_num: VecSF = @splat(std.math.inf(F));
+    var v_checkpoint_w: VecSF = @splat(1);
+    var v_stopped_for_progress: VecSB = @splat(false);
 
     var v_xi = v_xi_seed;
     var v_eta = v_eta_seed;
@@ -125,6 +143,29 @@ pub fn solveFastSIMD(
         v_active &= !v_near_singular;
         if (!@reduce(.Or, v_active)) break;
 
+        if (progress) |rule| {
+            if (checkpoint < iter_max) {
+                // Compare the normalised residuals as positive numerator/denominator pairs.
+                const v_num = @max(@abs(v_resid_x), @abs(v_resid_y));
+                const v_better = (v_w_abs > v_zero) &
+                    (v_w_abs < @as(VecSF, @splat(std.math.inf(F)))) &
+                    (v_num * v_best_w < v_best_num * v_w_abs);
+                v_best_num = @select(F, v_better, v_num, v_best_num);
+                v_best_w = @select(F, v_better, v_w_abs, v_best_w);
+                if (ii + 1 == checkpoint) {
+                    if (checkpoint >= rule.guaranteed_iters and !(first_checkpoint == 0 and checkpoint == rule.guaranteed_iters)) {
+                        const v_stopped = v_active & (v_best_num * v_checkpoint_w >=
+                            (v_keep_ratio * v_checkpoint_num) * v_best_w);
+                        v_stopped_for_progress |= v_stopped;
+                        v_active &= !v_stopped;
+                    }
+                    v_checkpoint_num = v_best_num;
+                    v_checkpoint_w = v_best_w;
+                    checkpoint += rule.checkpoint_window;
+                }
+            }
+        }
+
         const v_safe_det = @select(F, v_active, v_det, v_one);
         const v_inv_det = v_one / v_safe_det;
         var v_step_xi = v_inv_det * @mulAdd(
@@ -190,12 +231,13 @@ pub fn solveFastSIMD(
 
     const v_final_conv = v_conv & v_is_in;
     const v_pre_dom_conv = v_conv;
-    const v_hit_iter_lim = !v_pre_dom_conv & !v_fail_near_singular;
+    const v_hit_iter_lim = !v_pre_dom_conv & !v_fail_near_singular & !v_stopped_for_progress;
 
     return .{
         .v_conv = v_final_conv,
         .v_pre_dom_conv = v_pre_dom_conv,
         .v_hit_iter_lim = v_hit_iter_lim,
+        .v_stopped_for_progress = v_stopped_for_progress,
         .v_iters = v_iters,
         .v_resid_x = v_resid_x_final,
         .v_resid_y = v_resid_y_final,
@@ -206,6 +248,7 @@ pub fn solveFastSIMD(
 
 pub fn solveRobustSIMD(
     comptime N: usize,
+    comptime iter_max: comptime_int,
     v_targ_x: VecSF,
     v_targ_y: VecSF,
     elem_node_x: []const F,

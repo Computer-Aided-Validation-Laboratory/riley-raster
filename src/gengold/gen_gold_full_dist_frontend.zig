@@ -65,6 +65,7 @@ pub fn generateCase(
     }
 
     camera_input.background_value = fullcase_dist_frontend.default_bg_value;
+    camera_input.output_files = tcfg.GOLD_OUTPUT_FILES;
 
     const images = try riley.raster(
         allocator,

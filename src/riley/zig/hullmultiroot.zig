@@ -19,6 +19,8 @@ pub const HullMultiRoot = struct {
     pub const BezierLeafOnTheFly = hullmultiroot_common.BezierLeafOnTheFly;
     pub const PrepareEdgesFn = hullmultiroot_common.PrepareEdgesFn;
     pub const buildPointsFromClip = hullmultiroot_common.buildPointsFromClip;
+    pub const buildPointsFromControls = hullmultiroot_common.buildPointsFromControls;
+    pub const initialSeeds = hullmultiroot_common.initialSeeds;
     pub const calcEdgeTol = hullmultiroot_common.calcEdgeTol;
 
     pub const prepareEdgesScalar = hullmultiroot_common.prepareEdgesScalar;

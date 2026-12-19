@@ -1,0 +1,5 @@
+{
+  "tri6": {"inward": 0.10, "outward": 0.20},
+  "quad8": {"inward": 0.15, "outward": 0.20},
+  "quad9": {"inward": 0.15, "outward": 0.20}
+}

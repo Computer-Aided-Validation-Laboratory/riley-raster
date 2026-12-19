@@ -8,6 +8,7 @@
 // --------------------------------------------------------------------------------------
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
 const rendergroups = @import("../riley/zig/rendergroups.zig");
+const cameramodels = @import("../riley/zig/cameramodels.zig");
 const cameratypes = @import("../riley/zig/cameratypes.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const std = @import("std");
@@ -49,7 +50,49 @@ pub const DicuqDefaults = struct {
     fov_scale: F,
     stereo_ang: F,
     tex_path: []const u8,
+    distort: benchargs.DistortMode = .none,
+    subpixel_center_map: cameratypes.SubPixelCenterMap = .per_tile,
 };
+
+fn resolveDistortModel(mode: benchargs.DistortMode) cameramodels.DistortParams {
+    return switch (mode) {
+        .none => .none,
+        .mild_barrel => .{
+            .brown_con = .{
+                .k1 = -0.03,
+                .k2 = 0.0,
+                .k3 = 0.0,
+                .p1 = 0.0,
+                .p2 = 0.0,
+            },
+        },
+        .brown => .{
+            .brown_con = .{
+                .k1 = -0.08,
+                .k2 = 0.01,
+                .k3 = -0.002,
+                .p1 = 0.0004,
+                .p2 = -0.0007,
+            },
+        },
+        .brownext => .{
+            .brown_con_ext = .{
+                .k1 = -0.09,
+                .k2 = 0.012,
+                .k3 = -0.0015,
+                .k4 = 0.004,
+                .k5 = -0.0008,
+                .k6 = 0.00015,
+                .p1 = 0.0005,
+                .p2 = -0.0006,
+                .s1 = 0.0,
+                .s2 = 0.0,
+                .s3 = 0.0,
+                .s4 = 0.0,
+            },
+        },
+    };
+}
 
 pub const DicuqFrameRow = struct {
     run_idx: usize,
@@ -187,41 +230,17 @@ pub fn prepareBenchmark(
     samp_cfg: textypes.TexSampConfig,
 ) !PreparedDicuqBenchmark {
     const data_dir = defaults.data_dir;
-    const coord_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}coords.csv",
-        .{data_dir},
-    );
-    const conn_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}connect.csv",
-        .{data_dir},
-    );
-    const field_disp_x_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}field_disp_x.csv",
-        .{data_dir},
-    );
-    const field_disp_y_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}field_disp_y.csv",
-        .{data_dir},
-    );
-    const field_disp_z_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}field_disp_z.csv",
-        .{data_dir},
-    );
+    const coord_path = try std.fs.path.join(allocator, &.{ data_dir, "coords.csv" });
+    const conn_path = try std.fs.path.join(allocator, &.{ data_dir, "connect.csv" });
+    const field_disp_x_path = try std.fs.path.join(allocator, &.{ data_dir, "field_disp_x.csv" });
+    const field_disp_y_path = try std.fs.path.join(allocator, &.{ data_dir, "field_disp_y.csv" });
+    const field_disp_z_path = try std.fs.path.join(allocator, &.{ data_dir, "field_disp_z.csv" });
     const field_files = &[_][]const u8{
         field_disp_x_path,
         field_disp_y_path,
         field_disp_z_path,
     };
-    const uv_path = try std.fmt.allocPrint(
-        allocator,
-        "{s}uvs.csv",
-        .{data_dir},
-    );
+    const uv_path = try std.fs.path.join(allocator, &.{ data_dir, "uvs.csv" });
 
     const sim_data = try meshio.loadSimData(
         allocator,
@@ -289,6 +308,8 @@ pub fn prepareBenchmark(
         fov_scale,
     );
 
+    const distort_model = resolveDistortModel(defaults.distort);
+
     return .{
         .mesh_input = mesh_input,
         .camera_inputs = .{
@@ -300,6 +321,8 @@ pub fn prepareBenchmark(
                 .roi_cent_world = roi_pos,
                 .focal_length = focal_length,
                 .sub_sample = defaults.sub_sample,
+                .distort = distort_model,
+                .subpixel_center_map = defaults.subpixel_center_map,
                 .background_value = 128.0,
             },
             .{
@@ -310,6 +333,8 @@ pub fn prepareBenchmark(
                 .roi_cent_world = roi_pos,
                 .focal_length = focal_length,
                 .sub_sample = defaults.sub_sample,
+                .distort = distort_model,
+                .subpixel_center_map = defaults.subpixel_center_map,
                 .background_value = 128.0,
             },
         },

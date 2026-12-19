@@ -1,8 +1,19 @@
 #!/usr/bin/env python3
+# --------------------------------------------------------------------------------------
+# Riley: A High Performance Rasteriser for DIC UQ
+#
+# Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+# Licensed under the MIT License (see LICENSE file for details)
+#
+# Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+# --------------------------------------------------------------------------------------
 from __future__ import annotations
 
+import os
 import pathlib
 
+DEFAULT_DIR = "~/riley-raster/out/paper_new_bench_assets/"
+PAPER_DIR = pathlib.Path(os.environ.get("RILEY_PAPER_DIR", DEFAULT_DIR)).expanduser()
 
 SHEAR_REGULAR = 10
 SHEAR_SHEAR = 0
@@ -29,13 +40,26 @@ PLOT_AXIS_FONT_SIZE = 24.0
 PLOT_TICK_FONT_SIZE = 23.0
 PLOT_TITLE_FONT_SIZE = 24.0
 PLOT_LEGEND_FONT_SIZE = 23.0
-PLOT_LINE_AXIS_FONT_SIZE = 10.0
-PLOT_LINE_TICK_FONT_SIZE = 10.0
-PLOT_LINE_TITLE_FONT_SIZE = 14.0
-PLOT_LINE_LEGEND_FONT_SIZE = 10.0
-PLOT_LINE_SECONDARY_AXIS_FONT_SIZE = 10.0
+PLOT_LINE_AXIS_FONT_SIZE = 12.5
+PLOT_LINE_TICK_FONT_SIZE = 11.5
+PLOT_LINE_TITLE_FONT_SIZE = 14.5
+PLOT_LINE_LEGEND_FONT_SIZE = 11.5
+PLOT_LINE_SECONDARY_AXIS_FONT_SIZE = 12.5
 
-PAPER_DIR = pathlib.Path("~/paper-riley-raster").expanduser()
+PLOT_SERIF_FONTS = [
+    "Times New Roman",
+    "Nimbus Roman",
+    "Liberation Serif",
+    "STIXGeneral",
+    "DejaVu Serif",
+]
+
+
+def apply_paper_plot_style(plt_mod) -> None:
+    plt_mod.rcParams["font.family"] = "serif"
+    plt_mod.rcParams["font.serif"] = PLOT_SERIF_FONTS
+    plt_mod.rcParams["mathtext.fontset"] = "stix"
+
 
 
 def is_quad89(mesh_name: str) -> bool:

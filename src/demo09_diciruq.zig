@@ -50,7 +50,7 @@ pub fn main(init: std.process.Init) !void {
     // -------------------------------------------------------------------------
     // 1. Setup paths and parameters
     // -------------------------------------------------------------------------
-    const data_dir = "data/FE/platehole3d_2mr_7f/";
+    const data_dir = "data/FE/platewithhole/platehole3d_2mr_7f/";
     const out_path = "./out/demo09_diciruq";
 
     // -------------------------------------------------------------------------

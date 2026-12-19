@@ -11,6 +11,7 @@ const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
+const paper_smoke = @import("root").build_options.paper_smoke;
 
 const orch = @import("dev_support/orchestration.zig");
 const riley = @import("riley/zig/riley.zig");
@@ -58,10 +59,10 @@ const bunny_dir_paths = [_][]const u8{
     "data/rabbits/riley_quad9/",
 };
 
-const ssaa_levels_lowres = [_]u8{ 32, 16, 8, 4, 2, 1 };
-const ssaa_levels_highres = [_]u8{ 32, 16, 8, 4, 2, 1 };
+const ssaa_levels_lowres = if (paper_smoke) [_]u8{ 4, 2, 1 } else [_]u8{ 32, 16, 8, 4, 2, 1 };
+const ssaa_levels_highres = if (paper_smoke) [_]u8{ 4, 2, 1 } else [_]u8{ 32, 16, 8, 4, 2, 1 };
 
-const shader_names = [_][]const u8{ "funcconst", "tex" };
+const shader_names: []const []const u8 = if (paper_smoke) &.{"funcconst"} else &.{ "funcconst", "tex" };
 
 const resolution_cases = [_]struct {
     tag: []const u8,
@@ -70,12 +71,12 @@ const resolution_cases = [_]struct {
 }{
     .{
         .tag = "lowres",
-        .pixel_num = .{ 160, 100 },
+        .pixel_num = if (paper_smoke) .{ 32, 20 } else .{ 160, 100 },
         .ssaa_levels = &ssaa_levels_lowres,
     },
     .{
         .tag = "highres",
-        .pixel_num = .{ 640, 400 },
+        .pixel_num = if (paper_smoke) .{ 64, 40 } else .{ 640, 400 },
         .ssaa_levels = &ssaa_levels_highres,
     },
 };
@@ -224,7 +225,6 @@ pub fn main(init: std.process.Init) !void {
                         .roi_cent_world = camera.roi_cent_world,
                         .focal_length = camera.focal_length,
                         .sub_sample = camera.sub_sample,
-                        .distort = camera.distort,
                         .subpixel_center_map = .per_tile,
                     };
                     const config = rastcfg.RasterConfig{

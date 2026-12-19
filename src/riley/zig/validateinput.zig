@@ -75,7 +75,10 @@ pub const InputValidationError = speckleparams.ValidationError || error{
     MissingNodalField,
     MissingUvs,
     InvalidMeshType,
+    InvalidSubtessDivs,
+    UnsupportedSubtessMeshType,
     InvalidTotalThreads,
+    InvalidRenderGroupCount,
     InvalidFrameBatchSize,
     InvalidGeomJobsInFlight,
     InvalidGeomWorkersPerJob,
@@ -85,6 +88,7 @@ pub const InputValidationError = speckleparams.ValidationError || error{
     InvalidTileSizeRange,
     InvalidTileSizeOverride,
     InvalidDistortEdgeSpacing,
+    InvalidNodalBBoxPadding,
     InvalidGlobalSubpxTileSizeMin,
     InvalidGlobalSubpxTileSizeMax,
     InvalidGlobalSubpxTileSizeRange,
@@ -265,6 +269,8 @@ fn checkTopLevelAndRenderGroups(
 }
 
 fn checkRasterConfig(config: rasterconfig.RasterConfig) InputValidationError!void {
+    const padding = config.advanced.solver.oneroot.hull.nodal_bbox_padding_fraction;
+    if (!std.math.isFinite(padding) or padding < 0) return error.InvalidNodalBBoxPadding;
     if (!std.math.isFinite(config.advanced.distortion.edge_spacing_px) or
         config.advanced.distortion.edge_spacing_px <= 0.0)
     {
@@ -273,6 +279,23 @@ fn checkRasterConfig(config: rasterconfig.RasterConfig) InputValidationError!voi
     switch (config.parallel) {
         .threads => |t| if (t == 0) return error.InvalidTotalThreads,
         else => {},
+    }
+    if (config.advanced.threading) |threading| {
+        if (threading.render_group_count) |group_count| {
+            if (group_count == 0) return error.InvalidRenderGroupCount;
+        }
+        if (threading.frame_batch_size_per_group == 0) {
+            return error.InvalidFrameBatchSize;
+        }
+        if (threading.max_geom_jobs_in_flight_per_group == 0) {
+            return error.InvalidGeomJobsInFlight;
+        }
+        if (threading.max_geom_workers_per_job == 0) {
+            return error.InvalidGeomWorkersPerJob;
+        }
+        if (threading.max_raster_workers_per_job == 0) {
+            return error.InvalidRasterWorkersPerJob;
+        }
     }
     if (config.advanced.raster.tile_size_min == 0) {
         return error.InvalidTileSizeMin;
@@ -375,6 +398,15 @@ fn checkMeshesMetadata(
                         disp_field.array.dims[2])
             {
                 return error.InvalidDisplacementDimensions;
+            }
+        }
+
+        if (mesh.subtess_divs) |divs| {
+            if (divs == 0) {
+                return error.InvalidSubtessDivs;
+            }
+            if (mesh.mesh_type == .tri3 or mesh.mesh_type == .tri3opt) {
+                return error.UnsupportedSubtessMeshType;
             }
         }
 

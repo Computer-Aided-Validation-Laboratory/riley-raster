@@ -1,0 +1,3 @@
+font.family: serif
+text.usetex: True
+text.latex.preamble: \usepackage{lmodern}

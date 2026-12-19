@@ -19,7 +19,7 @@ const F = buildconfig.F;
 
 const DEFAULT_OUT_DIR = "out/bench_stats_dicuq";
 const DEFAULT_IMAGE_OUT_DIR = "out/bench_images_dicuq";
-const DEFAULT_DATA_DIR = "data/FE/platehole3d_6mr_63f/";
+const DEFAULT_DATA_DIR = "data/FE/platewithhole/platehole3d_6mr_63f/";
 const DEFAULT_PIXELS_NUM = [2]u32{ 2464, 2056 };
 const DEFAULT_SUB_SAMPLE: u32 = 2;
 const DEFAULT_FOCAL_LENG: F = @floatCast(50.0e-3);
@@ -159,6 +159,8 @@ pub fn main(init: std.process.Init) !void {
         .fov_scale = DEFAULT_FOV_SCALE,
         .stereo_ang = DEFAULT_STEREO_ANG,
         .tex_path = DEFAULT_TEX_PATH,
+        .distort = bench_args.distort,
+        .subpixel_center_map = bench_args.subpixel_center_map,
     };
 
     const prepared_benchmark = try benchdicuq.prepareBenchmark(

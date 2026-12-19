@@ -378,10 +378,57 @@ pub fn writeBenchmarkConfig(
         "active_threads_total_max={d}\n",
         .{active_threads_total},
     );
-    try writer.print(
-        "hull_mode={s}\n",
-        .{@tagName(config.advanced.solver.oneroot.hull_mode)},
-    );
+    if (config.advanced.threading) |threading| {
+        try writer.print(
+            "frame_batch_size_per_group={d}\n",
+            .{threading.frame_batch_size_per_group},
+        );
+        try writer.print(
+            "max_geom_jobs_in_flight_per_group={d}\n",
+            .{threading.max_geom_jobs_in_flight_per_group},
+        );
+        try writer.print(
+            "max_geom_workers_per_job={d}\n",
+            .{threading.max_geom_workers_per_job},
+        );
+        try writer.print(
+            "geom_scheduling_mode={s}\n",
+            .{@tagName(threading.geom_scheduling_mode)},
+        );
+        try writer.print(
+            "max_raster_workers_per_job={d}\n",
+            .{threading.max_raster_workers_per_job},
+        );
+        try writer.print(
+            "active_threads_raster_max={d}\n",
+            .{calcActiveThreadsRaster(
+                render_group_workers,
+                threading.max_raster_workers_per_job,
+            )},
+        );
+        try writer.print(
+            "active_threads_geom_spread_max={d}\n",
+            .{calcActiveThreadsGeomSpread(
+                render_group_workers,
+                threading.max_geom_jobs_in_flight_per_group,
+                threading.max_geom_workers_per_job,
+            )},
+        );
+        try writer.print(
+            "active_threads_geom_pack_max={d}\n",
+            .{calcActiveThreadsGeomPack(
+                render_group_workers,
+                threading.max_geom_workers_per_job,
+            )},
+        );
+    }
+    const hull = config.advanced.solver.oneroot.hull;
+    const hull_mode = if (hull.mode == .on_binning_and_pre_newton)
+        (if (hull.fallback == .convex) "on_convex_fallback" else "on_no_fallback")
+    else
+        @tagName(hull.mode);
+    try writer.print("hull_mode={s}\nhull_fallback={s}\nnodal_bbox_padding_fraction={d}\n", .{ hull_mode, @tagName(hull.fallback), hull.nodal_bbox_padding_fraction });
+
     try writer.print(
         "subpixel_center_map={s}\n",
         .{@tagName(subpixel_center_map)},

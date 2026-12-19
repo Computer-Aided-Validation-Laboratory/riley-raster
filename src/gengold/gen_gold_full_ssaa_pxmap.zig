@@ -72,6 +72,7 @@ pub fn generateSsaaPxmapCase(
     camera_input.psf = psf_case.psf;
     camera_input.subpixel_center_map = pxmap_case.map_mode;
     camera_input.background_value = fullfixtures.grey_background_scene1;
+    camera_input.output_files = tcfg.GOLD_OUTPUT_FILES;
 
     const images = try riley.raster(
         allocator,

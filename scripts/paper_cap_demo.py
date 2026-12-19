@@ -1,26 +1,42 @@
 #!/usr/bin/env python3
+# --------------------------------------------------------------------------------------
+# Riley: A High Performance Rasteriser for DIC UQ
+#
+# Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+# Licensed under the MIT License (see LICENSE file for details)
+#
+# Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+# --------------------------------------------------------------------------------------
 from __future__ import annotations
 
-import shlex
+import argparse
+import csv
+import importlib.metadata
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
-import mooseherder as mh
 import numpy as np
 import pyvista as pv
 from PIL import Image
+from scipy.ndimage import binary_closing, distance_transform_edt
+from scipy.spatial.transform import Rotation
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import Delaunay
 
-from bench_common import repo_root
-from paper_const import PAPER_DIR, PLOT_RESOLUTION_DPI
+from paper_const import PLOT_RESOLUTION_DPI, apply_paper_plot_style
+from paper_run_common import ROOT, dicuq_dataset, new_run, write_version
 
+apply_paper_plot_style(plt)
 
-VERIF_DIR = Path("verif")
-OUT_FIGS_TEX_PATH = VERIF_DIR / "figs_cap_demo.tex"
+FIGS_TEX_NAME = "figs_cap_demo.tex"
+TAB_GPG_TEX_NAME = "tab_dic_gpg.tex"
 SUBFIGURE_WIDTH = "0.245\\textwidth"
 SUBFIGURE_GAP = "0.01\\textwidth"
 PNG_DPI = int(PLOT_RESOLUTION_DPI)
@@ -29,20 +45,6 @@ PANEL_COLORBAR_TICK_SIZE = 24
 PANEL_IMAGE_FIGSIZE = (7.6, 6.0)
 PANEL_AX_RECT = [0.055, 0.08, 0.69, 0.84]
 PANEL_CBAR_RECT = [0.76, 0.14, 0.03, 0.72]
-
-STEREOCAL_DIR = Path("out/demo-stereocal-nodist")
-DICUQ_DIR = Path("out/demo-dicuq-nodist")
-DIC_RESULTS_DIR = Path("out/pyvale-stereo-dic-res")
-EXODUS_PATH = Path("data/FE/platehole3d_2mr_7f.e")
-
-CAL_CAM0_BMP = STEREOCAL_DIR / "cam0_frame0_field0.bmp"
-CAL_CAM1_BMP = STEREOCAL_DIR / "cam1_frame0_field0.bmp"
-RENDER_CAM0_BMP = DICUQ_DIR / "cam0_frame0_field0.bmp"
-RENDER_CAM1_BMP = DICUQ_DIR / "cam1_frame0_field0.bmp"
-
-DIC_REFERENCE_FRAME = 1
-DIC_FINAL_FRAME = 7
-FE_FINAL_FRAME_INDEX = -1
 
 CMAP = "coolwarm"
 PANEL_FACE_COLOR = "white"
@@ -68,71 +70,113 @@ FIG_CAPTION = (
 )
 
 
-def output_dirs() -> tuple[Path, Path]:
-    return repo_root() / VERIF_DIR, PAPER_DIR
+def save_matplotlib_figure(fig: plt.Figure, path: Path) -> None:
+    fig.savefig(path, dpi=PNG_DPI, facecolor=PANEL_FACE_COLOR)
 
 
-def ensure_output_dirs() -> tuple[Path, Path]:
-    verif_dir, paper_dir = output_dirs()
-    verif_dir.mkdir(parents=True, exist_ok=True)
-    paper_dir.mkdir(parents=True, exist_ok=True)
-    return verif_dir, paper_dir
+def export_bmp_as_png(src_path: Path, dst_path: Path) -> None:
+    with Image.open(src_path) as image:
+        image.save(dst_path)
 
 
-def save_pil_to_outputs(image: Image.Image, file_name: str) -> None:
-    verif_dir, paper_dir = ensure_output_dirs()
-    image.save(verif_dir / file_name)
-    image.save(paper_dir / file_name)
-
-
-def save_matplotlib_figure(fig: plt.Figure, file_name: str) -> None:
-    verif_dir, paper_dir = ensure_output_dirs()
-    save_kwargs = {
-        "dpi": PNG_DPI,
-        "facecolor": PANEL_FACE_COLOR,
-    }
-    fig.savefig(verif_dir / file_name, **save_kwargs)
-    fig.savefig(paper_dir / file_name, **save_kwargs)
-
-
-def write_figs_tex(figs_tex: str) -> None:
-    verif_dir, paper_dir = ensure_output_dirs()
-    (verif_dir / OUT_FIGS_TEX_PATH.name).write_text(figs_tex)
-    (paper_dir / OUT_FIGS_TEX_PATH.name).write_text(figs_tex)
-
-
-def export_bmp_as_png(src_path: Path, dst_name: str) -> None:
-    image = Image.open(src_path)
-    save_pil_to_outputs(image, dst_name)
-
-
-def dic_results_path(frame_idx: int) -> Path:
-    return DIC_RESULTS_DIR / f"dic_results_cam0_frame{frame_idx:02d}_field0.csv"
-
-
-def load_dic_rows(csv_path: Path) -> np.ndarray:
-    lines = csv_path.read_text().splitlines()[1:]
-    return np.array(
-        [list(map(float, shlex.split(line))) for line in lines],
-        dtype=np.float64,
+def read_camera(path: Path) -> dict[str, float]:
+    with path.open(newline="") as stream:
+        rows = dict(csv.reader(stream))
+    required_keys = (
+        "pixels_x", "pixels_y", "pixel_size_x_m", "focal_length_m",
+        "fx_px", "fy_px", "cx_px", "cy_px", "pos_x_m", "pos_y_m", "pos_z_m",
+        "rot_alpha_z_deg", "rot_beta_y_deg", "rot_gamma_x_deg",
     )
+    optional_keys = ("k1", "k2", "k3", "p1", "p2")
+    out = {key: float(rows[key]) for key in required_keys}
+    for key in optional_keys:
+        if key in rows:
+            out[key] = float(rows[key])
+    return out
 
 
-def load_dic_displacements() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    ref_rows = load_dic_rows(dic_results_path(DIC_REFERENCE_FRAME))
-    final_rows = load_dic_rows(dic_results_path(DIC_FINAL_FRAME))
+def run_stereo_dic(render_dir: Path, results_dir: Path, smoke: bool) -> tuple[Path, Path]:
+    from pyvale import calib, dic
 
-    # Convert stereo output coordinates into the FE-style Cartesian frame:
-    # x right, y up. The raw stereo y coordinate is image-style y-down.
-    ref_pos = np.column_stack((ref_rows[:, 16], -ref_rows[:, 17]))
-    final_pos = np.column_stack((final_rows[:, 16], -final_rows[:, 17]))
+    reference = [render_dir / f"cam{camera}_frame0_field0.bmp" for camera in range(2)]
+    deformed = [
+        sorted(
+            render_dir.glob(f"cam{camera}_frame*_field0.bmp"),
+            key=lambda image: int(image.stem.split("_")[1].removeprefix("frame")),
+        )[1:]
+        for camera in range(2)
+    ]
+    if not deformed[0] or len(deformed[0]) != len(deformed[1]):
+        raise ValueError(f"Missing synchronized deformed stereo frames in {render_dir}")
 
-    x_ref = ref_pos[:, 0]
-    y_ref = ref_pos[:, 1]
-    disp = final_pos - ref_pos
-    disp_x = disp[:, 0]
-    disp_y = disp[:, 1]
-    return x_ref, y_ref, disp_x, disp_y
+    cameras = [read_camera(render_dir / f"cam{camera}_data_opencv.csv") for camera in range(2)]
+    rotations = [Rotation.from_euler("ZYX", [camera[f"rot_{name}_deg"] for name in
+                                            ("alpha_z", "beta_y", "gamma_x")], degrees=True)
+                 for camera in cameras]
+    translations = [np.array([camera[f"pos_{axis}_m"] for axis in "xyz"]) * 1000.0
+                    for camera in cameras]
+    relative_rotation = rotations[1] * rotations[0].inv()
+    relative_translation = translations[1] - relative_rotation.apply(translations[0])
+    intrinsics = [
+        calib.CamIntrinsics(
+            fx=camera["fx_px"],
+            fy=camera["fy_px"],
+            fs=0.0,
+            cx=camera["cx_px"],
+            cy=camera["cy_px"],
+            distortion=np.array(
+                [
+                    camera.get("k1", 0.0),
+                    camera.get("k2", 0.0),
+                    camera.get("p1", 0.0),
+                    camera.get("p2", 0.0),
+                    camera.get("k3", 0.0),
+                ],
+                dtype=np.float64,
+            ),
+        )
+        for camera in cameras
+    ]
+    angles = relative_rotation.as_euler("ZYX", degrees=True)[::-1]
+    calibration = calib.Calib(*intrinsics, translation=relative_translation, rotation=angles)
+    results_dir.mkdir()
+    calib.savetxt(calibration, results_dir / "calibration.csv")
+
+    with Image.open(reference[0]) as image:
+        values = np.asarray(image.convert("L"))
+    subset_size = 21 if smoke else 51
+    specimen = binary_closing(values != 128, iterations=3)
+    clearance = distance_transform_edt(specimen)
+    y, x = np.unravel_index(clearance.argmax(), clearance.shape)
+    roi_mask = clearance > subset_size // 2
+    dic.calculate_3d(
+        reference=reference, deformed=deformed, calibration=calibration,
+        roi_mask=roi_mask, seed=[(int(x), int(y))],
+        subset_size=subset_size, subset_step=10, shape_function="QUAD",
+        num_threads=4, output_basepath=results_dir, print_level=1,
+    )
+    return tuple(results_dir / f"dic_results_{image.stem}.csv"
+                 for image in (reference[0], deformed[0][-1]))
+
+
+def load_dic_displacements(
+    reference: Path, final: Path,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    columns = ("subset_x", "subset_y", "stereo_x_mm", "stereo_y_mm")
+    ref_rows, final_rows = (
+        np.genfromtxt(path, delimiter=",", names=True)[list(columns)]
+        for path in (reference, final)
+    )
+    if not (np.array_equal(ref_rows["subset_x"], final_rows["subset_x"])
+            and np.array_equal(ref_rows["subset_y"], final_rows["subset_y"])):
+        raise ValueError("DIC reference and deformed subset coordinates differ")
+
+    x_ref = ref_rows["stereo_x_mm"]
+    y_ref = -ref_rows["stereo_y_mm"]
+    disp_x = final_rows["stereo_x_mm"] - x_ref
+    disp_y = -final_rows["stereo_y_mm"] - y_ref
+    valid = np.isfinite(x_ref) & np.isfinite(y_ref) & np.isfinite(disp_x) & np.isfinite(disp_y)
+    return x_ref[valid], y_ref[valid], disp_x[valid], disp_y[valid]
 
 
 def calc_panel_scale(clim: tuple[float, float]) -> tuple[float, int]:
@@ -190,7 +234,7 @@ def save_panel_image_with_colorbar(
     image: np.ndarray,
     clim: tuple[float, float],
     scalar_title: str,
-    out_name: str,
+    out_path: Path,
     aspect_ratio: float,
 ) -> None:
     scale, exponent = calc_panel_scale(clim)
@@ -208,56 +252,23 @@ def save_panel_image_with_colorbar(
     )
     colorbar.ax.tick_params(labelsize=PANEL_COLORBAR_TICK_SIZE)
 
-    save_matplotlib_figure(fig, out_name)
+    save_matplotlib_figure(fig, out_path)
     plt.close(fig)
 
 
-def load_fe_front_face() -> pv.PolyData:
-    exodus_reader = mh.ExodusReader(EXODUS_PATH)
-    sim_data = exodus_reader.read_all_sim_data()
-
-    coords_mm = sim_data.coords * 1000.0
-    disp_x_mm = sim_data.node_vars["disp_x"][:, FE_FINAL_FRAME_INDEX] * 1000.0
-    disp_y_mm = sim_data.node_vars["disp_y"][:, FE_FINAL_FRAME_INDEX] * 1000.0
-
-    # Rebuild the specimen front face directly from the HEX20 connectivity so
-    # the FE panel is a clean face-on surface without duplicated side strips.
-    connect = sim_data.connect["connect1"] - 1
-    face_map = np.array(
-        (
-            (0, 1, 2, 3),
-            (0, 3, 7, 4),
-            (4, 7, 6, 5),
-            (1, 5, 6, 2),
-            (0, 4, 5, 1),
-            (2, 6, 7, 3),
-        ),
-        dtype=np.int64,
-    )
-    z_max = float(coords_mm[:, 2].max())
-
-    unique_faces: list[tuple[int, int, int, int]] = []
-    seen_faces: set[tuple[int, int, int, int]] = set()
-    for elem_idx in range(connect.shape[1]):
-        for face_nodes_idx in face_map:
-            face_nodes = tuple(connect[face_nodes_idx, elem_idx].tolist())
-            if not np.allclose(coords_mm[list(face_nodes), 2], z_max):
-                continue
-            face_key = tuple(sorted(face_nodes))
-            if face_key in seen_faces:
-                continue
-            seen_faces.add(face_key)
-            unique_faces.append(face_nodes)
-
-    cells = np.array(
-        [entry for face_nodes in unique_faces for entry in (4, *face_nodes)],
-        dtype=np.int64,
-    )
-    cell_types = np.full(len(unique_faces), pv.CellType.QUAD, dtype=np.uint8)
-    front_face = pv.UnstructuredGrid(cells, cell_types, coords_mm)
-    front_face.point_data["disp_x_mm"] = disp_x_mm
-    front_face.point_data["disp_y_mm"] = disp_y_mm
-    return front_face.extract_cells(np.arange(len(unique_faces))).clean()
+def load_fe_front_face(dataset: Path) -> pv.PolyData:
+    coords_mm = np.loadtxt(dataset / "coords.csv", delimiter=",") * 1000.0
+    corners = np.rint(np.loadtxt(dataset / "connect.csv", delimiter=",")[:, :4]).astype(np.int64)
+    foot = coords_mm[corners, 2]
+    front = corners[np.isclose(foot, coords_mm[:, 2].max()).all(axis=1)]
+    if not len(front):
+        raise ValueError(f"No front-face quads found in {dataset}")
+    faces = np.column_stack((np.full(len(front), 4, dtype=np.int64), front)).ravel()
+    mesh = pv.PolyData(coords_mm, faces)
+    for axis in "xy":
+        displacement = np.loadtxt(dataset / f"field_disp_{axis}.csv", delimiter=",", usecols=-1)
+        mesh.point_data[f"disp_{axis}_mm"] = displacement * 1000.0
+    return mesh.clean()
 
 
 def crop_to_content(image: np.ndarray) -> np.ndarray:
@@ -280,7 +291,7 @@ def render_fe_panel(
     scalar_name: str,
     scalar_title: str,
     clim: tuple[float, float],
-    out_name: str,
+    out_path: Path,
 ) -> None:
     plotter = pv.Plotter(off_screen=True, window_size=(2000, 1600))
     plotter.set_background(PANEL_FACE_COLOR)
@@ -306,7 +317,7 @@ def render_fe_panel(
         cropped,
         clim,
         scalar_title,
-        out_name,
+        out_path,
         fe_aspect_ratio,
     )
 
@@ -383,7 +394,7 @@ def render_dic_panel(
     scalar_name: str,
     clim: tuple[float, float],
     scalar_title: str,
-    out_name: str,
+    out_path: Path,
 ) -> None:
     sampled_vals, extent = sample_dic_to_regular_grid(
         dic_mesh,
@@ -414,7 +425,7 @@ def render_dic_panel(
     colorbar.ax.tick_params(labelsize=PANEL_COLORBAR_TICK_SIZE)
     ax.set_aspect("equal")
     ax.axis("off")
-    save_matplotlib_figure(fig, out_name)
+    save_matplotlib_figure(fig, out_path)
     plt.close(fig)
 
 
@@ -514,19 +525,153 @@ def build_figs_tex() -> str:
     )
 
 
-def main() -> int:
-    print("Exporting raw BMP assets to PNG...")
-    export_bmp_as_png(CAL_CAM0_BMP, CAL_CAM0_PNG)
-    export_bmp_as_png(CAL_CAM1_BMP, CAL_CAM1_PNG)
-    export_bmp_as_png(RENDER_CAM0_BMP, RENDER_CAM0_PNG)
-    export_bmp_as_png(RENDER_CAM1_BMP, RENDER_CAM1_PNG)
+def build_gpg_table_tex(render_dir: Path, subset_size: int) -> str:
+    pyvale_ver = importlib.metadata.version("pyvale")
+    cameras = [read_camera(render_dir / f"cam{c}_data_opencv.csv") for c in range(2)]
+    rotations = [
+        Rotation.from_euler(
+            "ZYX",
+            [cam[f"rot_{name}_deg"] for name in ("alpha_z", "beta_y", "gamma_x")],
+            degrees=True,
+        )
+        for cam in cameras
+    ]
+    translations = [
+        np.array([cam[f"pos_{axis}_m"] for axis in "xyz"]) * 1000.0
+        for cam in cameras
+    ]
+    rel_rot = rotations[1] * rotations[0].inv()
+    rel_t = translations[1] - rel_rot.apply(translations[0])
+    rel_t = np.where(np.abs(rel_t) < 1e-12, 0.0, rel_t)
+    angles = rel_rot.as_euler("ZYX", degrees=True)[::-1]
+    angles = np.where(np.abs(angles) < 1e-12, 0.0, angles)
+    baseline = float(np.linalg.norm(rel_t))
+    c0 = cameras[0]
+    k1 = c0.get("k1", 0.0)
+    dist_str = (
+        f"$k_1 = {k1:g},\\; k_2 = k_3 = p_1 = p_2 = 0$"
+        if abs(k1) > 0.0
+        else "$k_1 = k_2 = k_3 = p_1 = p_2 = 0$"
+    )
+    return (
+        "\\begin{table}[htbp]\n"
+        "\\centering\n"
+        "\\caption{Stereo DIC parameters used for the \\texttt{Riley} capability demonstration, "
+        "following reporting guidelines of the International Digital Image Correlation Society "
+        "(iDICs) Good Practice Guide \\cite{international_digital_image_correlation_society_good_2025}.}\n"
+        "\\label{tab:dic_gpg_parameters}\n"
+        "\\begin{tabular}{ll}\n"
+        "\\toprule\n"
+        "Parameter & Value / Details \\\\\n"
+        "\\midrule\n"
+        "\\multicolumn{2}{l}{\\textbf{Hardware \\& Imaging}} \\\\\n"
+        "Camera & $2 \\times$ Simulated cameras (stereo pair) \\\\\n"
+        f"Sensor resolution & ${int(round(c0['pixels_x']))} \\times {int(round(c0['pixels_y']))}$ pixels ($\\sim 5$ MPx) \\\\\n"
+        f"Pixel size & ${c0['pixel_size_x_m'] * 1e6:.2f}~\\mu\\mathrm{{m}}$ \\\\\n"
+        "Image format & 8-bit BMP \\\\\n"
+        "\\midrule\n"
+        "\\multicolumn{2}{l}{\\textbf{Intrinsics}} \\\\\n"
+        f"Focal length $f_x, f_y$ & ${c0['focal_length_m'] * 1e3:.1f}$~mm (${c0['fx_px']:,.2f}$~px) \\\\\n"
+        f"Principal point $(c_x, c_y)$ & $({c0['cx_px']:.1f}, {c0['cy_px']:.1f})$~px \\\\\n"
+        "Skew $s$ & $0.0$~px \\\\\n"
+        f"Distortion coefficients & {dist_str} \\\\\n"
+        "\\midrule\n"
+        "\\multicolumn{2}{l}{\\textbf{Extrinsics}} \\\\\n"
+        "Standoff distance & $\\sim 500.0$~mm \\\\\n"
+        f"Stereo baseline & ${baseline:.3f}$~mm \\\\\n"
+        "Stereo angle & $20.0^\\circ$ \\\\\n"
+        f"Relative translation $T_x, T_y, T_z$ & $[{rel_t[0]:.3f}, {rel_t[1]:.1f}, {rel_t[2]:.3f}]$~mm \\\\\n"
+        f"Relative rotation $\\theta, \\phi, \\psi$ & $[{angles[0]:.1f}^\\circ, {angles[1]:.1f}^\\circ, {angles[2]:.1f}^\\circ]$ \\\\\n"
+        "\\midrule\n"
+        "\\multicolumn{2}{l}{\\textbf{Analysis}} \\\\\n"
+        f"DIC Software & \\texttt{{pyvale}} v{pyvale_ver} \\cite{{hirst_pyvale_2026}} \\\\\n"
+        "Match criterion & Zero-Normalized Sum of Squared Differences (ZNSSD) \\\\\n"
+        "Shape function & Second-order (quadratic) \\\\\n"
+        "Interpolation method & Bicubic b-spline \\\\\n"
+        f"Subset size & ${subset_size} \\times {subset_size}$ pixels \\\\\n"
+        "Step size & $10$ pixels \\\\\n"
+        "\\bottomrule\n"
+        "\\end{tabular}\n"
+        "\\end{table}\n"
+    )
 
-    print("Loading DIC displacement fields...")
-    x_ref, y_ref, dic_ux, dic_uy = load_dic_displacements()
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Render, reconstruct and plot the paper capability demonstration.")
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--out-dir", type=Path, help="New directory for this run")
+    parser.add_argument("--reuse-renders", type=Path, help="Reuse existing Zig renders in this run directory and re-run stereo DIC + plots")
+    parser.add_argument("--reuse-run", type=Path, help="Reuse existing renders and stereo-dic results in this directory")
+    parser.add_argument("--paper-dir", type=Path, help="Optional manuscript asset export")
+    parser.add_argument("--dicuq-data", type=Path, help="Riley surface CSV dataset for the specimen")
+    args = parser.parse_args()
+    try:
+        dataset = dicuq_dataset(args.dicuq_data, args.smoke)
+    except FileNotFoundError as error:
+        parser.error(str(error))
+
+    if args.reuse_run is not None:
+        run = args.reuse_run.resolve()
+        cal_dir = run / "out" / "demo04_stereocal"
+        render_dir = run / "out" / "demo03_dicuq"
+        results_dir = run / "stereo-dic"
+        cam0_frames = sorted(
+            render_dir.glob("cam0_frame*_field0.bmp"),
+            key=lambda image: int(image.stem.split("_")[1].removeprefix("frame")),
+        )
+        reference = results_dir / f"dic_results_{cam0_frames[0].stem}.csv"
+        final = results_dir / f"dic_results_{cam0_frames[-1].stem}.csv"
+        if not reference.is_file() or not final.is_file():
+            raise FileNotFoundError(f"Expected DIC result files {reference.name} and {final.name} in {results_dir}")
+    elif args.reuse_renders is not None:
+        run = args.reuse_renders.resolve()
+        cal_dir = run / "out" / "demo04_stereocal"
+        render_dir = run / "out" / "demo03_dicuq"
+        results_dir = run / "stereo-dic"
+        if results_dir.exists():
+            shutil.rmtree(results_dir)
+        reference, final = run_stereo_dic(render_dir, results_dir, args.smoke)
+        write_version(results_dir)
+    else:
+        optimize = "Debug" if args.smoke else "ReleaseFast"
+        run = new_run(args.out_dir, "capability", args.smoke)
+        for name in ("data", "texture"):
+            (run / name).symlink_to(ROOT / name, target_is_directory=True)
+        command = [
+            "zig", "build", "paper-capability-renders", "-Dprecision=f64",
+            "-Dsimd=on", f"-Doptimize={optimize}", f"-Dpaper-work-dir={run}",
+        ]
+        if args.smoke:
+            command.append("-Dpaper-smoke=true")
+        with (run / "build.log").open("w") as log:
+            try:
+                subprocess.run(
+                    command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True,
+                    env=dict(os.environ, RILEY_PAPER_FE_DIR=str(dataset)),
+                )
+            except subprocess.CalledProcessError:
+                print(f"Capability renders failed. See {log.name}", file=sys.stderr)
+                raise
+
+        cal_dir = run / "out" / "demo04_stereocal"
+        render_dir = run / "out" / "demo03_dicuq"
+        results_dir = run / "stereo-dic"
+        write_version(cal_dir)
+        write_version(render_dir)
+        reference, final = run_stereo_dic(render_dir, results_dir, args.smoke)
+        write_version(results_dir)
+
+    assets = run / "paper"
+    assets.mkdir(exist_ok=True)
+    for source, names in ((cal_dir, (CAL_CAM0_PNG, CAL_CAM1_PNG)),
+                          (render_dir, (RENDER_CAM0_PNG, RENDER_CAM1_PNG))):
+        for camera, name in enumerate(names):
+            export_bmp_as_png(source / f"cam{camera}_frame0_field0.bmp", assets / name)
+    x_ref, y_ref, dic_ux, dic_uy = load_dic_displacements(reference, final)
     dic_mesh, dic_simplices = build_dic_sample_mesh(x_ref, y_ref, dic_ux, dic_uy)
 
     print("Loading FE final-frame front face...")
-    fe_front_face = load_fe_front_face()
+    fe_front_face = load_fe_front_face(dataset)
     fe_ux = np.asarray(fe_front_face["disp_x_mm"])
     fe_uy = np.asarray(fe_front_face["disp_y_mm"])
 
@@ -534,8 +679,8 @@ def main() -> int:
     uy_clim = combined_clim(fe_uy, dic_uy)
 
     print("Rendering FE panels...")
-    render_fe_panel(fe_front_face, "disp_x_mm", r"$u_x$", ux_clim, FE_UX_PNG)
-    render_fe_panel(fe_front_face, "disp_y_mm", r"$u_y$", uy_clim, FE_UY_PNG)
+    render_fe_panel(fe_front_face, "disp_x_mm", r"$u_x$", ux_clim, assets / FE_UX_PNG)
+    render_fe_panel(fe_front_face, "disp_y_mm", r"$u_y$", uy_clim, assets / FE_UY_PNG)
 
     print("Rendering DIC panels...")
     render_dic_panel(
@@ -547,7 +692,7 @@ def main() -> int:
         "disp_x_mm",
         ux_clim,
         r"$u_x$",
-        DIC_UX_PNG,
+        assets / DIC_UX_PNG,
     )
     render_dic_panel(
         dic_mesh,
@@ -558,13 +703,17 @@ def main() -> int:
         "disp_y_mm",
         uy_clim,
         r"$u_y$",
-        DIC_UY_PNG,
+        assets / DIC_UY_PNG,
     )
 
-    print("Writing TeX...")
-    write_figs_tex(build_figs_tex())
-    print(f"Wrote {repo_root() / OUT_FIGS_TEX_PATH}")
-    print(f"Wrote {PAPER_DIR / OUT_FIGS_TEX_PATH.name}")
+    (assets / FIGS_TEX_NAME).write_text(build_figs_tex())
+    (assets / TAB_GPG_TEX_NAME).write_text(
+        build_gpg_table_tex(render_dir, 21 if args.smoke else 51)
+    )
+    write_version(assets)
+    if args.paper_dir:
+        shutil.copytree(assets, args.paper_dir, dirs_exist_ok=True)
+    print(f"Capability demonstration complete. Paper assets: {assets}")
     return 0
 
 

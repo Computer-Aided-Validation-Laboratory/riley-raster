@@ -55,7 +55,7 @@ fn textureShaderMono(
 ) riley.ShaderMonoInput {
     const samp_cfg = riley.TexSampConfig{
         .sample = if (linear) .linear else .cubic_catmull_rom,
-        .mode = if (linear) .direct else .lut_lerp,
+        .mode = .direct,
     };
     const input = riley.TexInput(@TypeOf(texture)){
         .uvs = uvs.array,
@@ -78,7 +78,7 @@ fn textureShaderRGB(
 ) riley.PipeSourceInput {
     const samp_cfg = riley.TexSampConfig{
         .sample = if (linear) .linear else .cubic_catmull_rom,
-        .mode = if (linear) .direct else .lut_lerp,
+        .mode = .direct,
     };
     const input = riley.TexInput(@TypeOf(texture)){
         .uvs = uvs.array,

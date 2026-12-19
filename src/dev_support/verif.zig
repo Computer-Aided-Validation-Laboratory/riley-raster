@@ -317,6 +317,7 @@ pub fn solveParentFromIdealRaster(
             const GK = gk.Tri6Kernel();
             const seed = GK.initSeed(.centroid, null);
             const result = GK.solveWeightsNewton(
+                buildconfig.config.raster_newton_iter_max,
                 nodes,
                 ideal_x,
                 ideal_y,
@@ -336,6 +337,7 @@ pub fn solveParentFromIdealRaster(
             const GK = gk.Quad4Kernel();
             const seed = GK.initSeed(.centroid, null);
             const result = GK.solveWeightsNewton(
+                buildconfig.config.raster_newton_iter_max,
                 nodes,
                 ideal_x,
                 ideal_y,
@@ -355,6 +357,7 @@ pub fn solveParentFromIdealRaster(
             const GK = gk.Quad89Kernel(8);
             const seed = GK.initSeed(.centroid, null);
             const result = GK.solveWeightsNewton(
+                buildconfig.config.raster_newton_iter_max,
                 nodes,
                 ideal_x,
                 ideal_y,
@@ -374,6 +377,7 @@ pub fn solveParentFromIdealRaster(
             const GK = gk.Quad89Kernel(9);
             const seed = GK.initSeed(.centroid, null);
             const result = GK.solveWeightsNewton(
+                buildconfig.config.raster_newton_iter_max,
                 nodes,
                 ideal_x,
                 ideal_y,

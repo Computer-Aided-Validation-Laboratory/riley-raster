@@ -52,6 +52,7 @@ from riley.python.meshconv import (
     convert_mesh,
     extract_surface,
     reduce_mesh_order,
+    subdivide_mesh_to_tri3,
     triangulate_mesh,
     verify_mesh,
 )
@@ -93,8 +94,10 @@ from riley.python.uvtools import (
     UVProjAxes,
     UVProjBounds2D,
     UVProjPlane,
+    project_uvs_cylinder,
     project_uvs_planar_bbox,
     project_uvs_planar_centered,
+    split_mesh_cylinder_uvs,
 )
 
 __all__ = [
@@ -149,10 +152,12 @@ __all__ = [
     "meshconst",
     "meshconv",
     "meshio",
+    "project_uvs_cylinder",
     "project_uvs_planar_bbox",
     "project_uvs_planar_centered",
     "reduce_mesh_order",
     "remap_nodal_data",
+    "split_mesh_cylinder_uvs",
     "scene_arrange_mesh_groups_grid",
     "scene_calc_bounds_for_coords",
     "scene_calc_bounds_for_coords_list",
@@ -163,6 +168,7 @@ __all__ = [
     "scene_overlap_mesh_group_bounds",
     "scene_translate_mesh_group",
     "sceneops",
+    "subdivide_mesh_to_tri3",
     "textureio",
     "triangulate_mesh",
     "uvtools",

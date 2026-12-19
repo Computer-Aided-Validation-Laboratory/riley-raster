@@ -52,11 +52,33 @@ pub const OutputConfig = struct {
     save_frame_buff_count: usize = buildconfig.SaveFrameBuffCount,
 };
 
-/// Groups raster, lens-distortion, and geometry-solver tuning options.
+/// Groups raster, lens-distortion, geometry-solver, and optional explicit threading tuning.
 pub const AdvancedConfig = struct {
     raster: RasterTuning = .{},
     distortion: DistortionTuning = .{},
     solver: SolverTuning = .{},
+    /// When `null`, Riley infers render groups, batching, and worker counts from
+    /// `RasterConfig.parallel` and the scene workload. When non-null, these settings
+    /// control the scheduler directly.
+    threading: ?AdvancedThreading = null,
+};
+
+/// Direct low-level control over render-group topology, frame batching, and per-stage
+/// worker limits. Used only when `RasterConfig.advanced.threading` is non-null.
+pub const AdvancedThreading = struct {
+    /// Optional explicit render-group count (must be >= 1 when set). When `null`,
+    /// Riley infers the group count from `RasterConfig.parallel` and the workload.
+    render_group_count: ?u16 = null,
+    /// Maximum number of frame-camera jobs assigned to one render-group batch.
+    frame_batch_size_per_group: u16 = 1,
+    /// Maximum number of geometry jobs a render group may have active at once.
+    max_geom_jobs_in_flight_per_group: u16 = 1,
+    /// Maximum number of workers a single geometry job may use internally.
+    max_geom_workers_per_job: u16 = 1,
+    /// Policy for distributing render-group workers across geometry jobs.
+    geom_scheduling_mode: GeometrySchedulingMode = .auto,
+    /// Maximum number of workers the active raster job in a render group may use.
+    max_raster_workers_per_job: u16 = 1,
 };
 
 /// Overrides or bounds the automatically chosen tile, stripe, and raster buffer settings.
@@ -83,13 +105,14 @@ pub const DistortionTuning = struct {
 /// Separate tuning for elements classified as single-root or potentially multi-root under
 /// projection.
 pub const SolverTuning = struct {
+    mode: SolverMode = .multiroot_fast,
     oneroot: SolverTuningOneRoot = .{},
     multiroot: SolverTuningMultiroot = .{},
 };
 
 /// Hull, edge-function, and Newton-seed policies for the single-root path.
 pub const SolverTuningOneRoot = struct {
-    hull_mode: HullMode = .on_no_fallback,
+    hull: SingleRootHullConfig = .{},
     edge_fun_mode: EdgeFunMode = .on_the_fly,
     newton_seed_mode: NewtonSeedMode = .centroid,
     newton_seed_reuse: NewtonSeedReuse = .off,
@@ -97,8 +120,25 @@ pub const SolverTuningOneRoot = struct {
 
 /// Edge-function and search-recovery policies for the potentially multi-root path.
 pub const SolverTuningMultiroot = struct {
-    mode: MultirootSolverMode = .fast,
+    patch_certificate: MultirootPatchCertificate = .bernstein_solzhu,
     edge_fun_mode: EdgeFunMode = .pre_calc,
+};
+
+pub fn multirootProgressRule(mode: SolverMode) ?NewtonProgress {
+    if (buildconfig.F != f64 or buildconfig.default_simd != .on or
+        buildconfig.config.newton_solver_mode != .fast) return null;
+    return if (mode == .multiroot_robust) .{} else null;
+}
+
+pub const NewtonProgress = struct {
+    guaranteed_iters: u8 = 16,
+    checkpoint_window: u8 = 8,
+    min_improvement: F = 0.25,
+};
+
+pub const MultirootPatchCertificate = enum {
+    bernstein,
+    bernstein_solzhu,
 };
 
 /// Selects whether edge functions are evaluated on demand or precomputed.
@@ -107,42 +147,10 @@ pub const EdgeFunMode = enum {
     pre_calc,
 };
 
-/// Controls the solver used for elements classified as potentially multi-root
-/// under camera projection.
-///
-/// Both modes use the same fixed four-child Bézier patch hierarchy:
-///
-/// 1. test the whole-element conservative projected hull;
-/// 2. test the four conservative projected child-patch hulls;
-/// 3. for each candidate child, start Newton from that child's parent-space
-///    centre;
-/// 4. retain the nearest accepted front-facing root.
-///
-/// `.fast`
-///     Uses only the fixed4 child-centre solves.
-///
-///     This is the default and preferred engineering mode. It provides the
-///     best measured throughput/accuracy tradeoff for Riley's supported
-///     geometry while keeping work bounded and simple. Some difficult
-///     saddle/multi-root rays may be missed when the child-centre seed lies
-///     outside the desired Newton basin.
-///
-/// `.robust`
-///     Runs the same fixed4 child-centre path first. If no candidate child
-///     yields an accepted front-facing root, Riley performs one additional
-///     bounded fallback using the front-facing, camera-depth-ordered seed bank
-///     with depth 3.
-///
-///     This improves recovery on difficult multi-root/saddle cases at higher
-///     computational cost. The fallback is sample-wide and runs only after
-///     all fixed4 child-centre attempts fail.
-///
-/// Neither mode attempts exhaustive global root finding. Riley intentionally
-/// uses bounded engineering strategies rather than unbounded or full-bank
-/// searches.
-pub const MultirootSolverMode = enum {
-    fast,
-    robust,
+pub const SolverMode = enum {
+    singleroot,
+    multiroot_fast,
+    multiroot_robust,
 };
 
 /// Input-validation level, from disabled through fast checks to full validation.
@@ -186,10 +194,21 @@ pub const ReportMode = enum {
     bench,
 };
 
-/// Controls whether single-root hull preparation can fall back to a convex hull.
-pub const HullMode = enum(u32) {
-    on_no_fallback = 1,
-    on_convex_fallback = 2,
+pub const SingleRootHullMode = enum {
+    off,
+    on_binning_only,
+    on_binning_and_pre_newton,
+};
+
+pub const AdaptiveHullFallback = enum {
+    none,
+    convex,
+};
+
+pub const SingleRootHullConfig = struct {
+    mode: SingleRootHullMode = .on_binning_and_pre_newton,
+    fallback: AdaptiveHullFallback = .none,
+    nodal_bbox_padding_fraction: F = 0.15,
 };
 
 /// Selects the centroid or hull-based initial seed for single-root Newton iteration.
