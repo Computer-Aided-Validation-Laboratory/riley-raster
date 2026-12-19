@@ -190,10 +190,10 @@ def summarize_modes(path, rows):
 
 
 class Case:
-    def __init__(self, case, smoke, directory=None):
+    def __init__(self, case, smoke, directory=None, *, output_path=None):
         self.case = case
         self.smoke = smoke
-        self.path = case_output_path(case, smoke, directory)
+        self.path = Path(output_path) if output_path is not None else case_output_path(case, smoke, directory)
         self.path.mkdir(parents=True, exist_ok=True)
         self.failures = self.path / "failures"
         self.failures.mkdir(exist_ok=True)

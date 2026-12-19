@@ -93,6 +93,7 @@ const Request = struct {
     depth: bool = false,
     surface_depth: bool = false,
     diagnose: bool = false,
+    solve_details: bool = false,
     threads: u16 = 1,
     solver_mode: rasterconfig.SolverMode = (rasterconfig.SolverTuning{}).mode,
     patch_certificate: rasterconfig.MultirootPatchCertificate = .bernstein_solzhu,
@@ -344,7 +345,65 @@ fn solve(comptime element: gk.MeshType, request: Request, writer: *std.Io.Writer
     };
     const seed = Kernel.initSeed(.centroid, null);
     const slices: frontend.Vec3Slices(F) = .{ .x = &x, .y = &y, .z = &z };
-    const classified: F = if (frontend.classifyHighOrdFacing(N, .{ .x = x, .y = y, .z = z })) |root_class|
+    if (comptime buildconfig.config.simd == .on) {
+        if (!request.diagnose) {
+            const width = buildconfig.SimdWidth;
+            const vector_seed = Kernel.initSeedSIMD(.centroid, null);
+            var start: usize = 0;
+            while (start < request.targets.len) : (start += width) {
+                const count = @min(width, request.targets.len - start);
+                var pixel_x: [width]F = @splat(request.targets[start][0]);
+                var pixel_y: [width]F = @splat(request.targets[start][1]);
+                for (0..count) |lane| {
+                    pixel_x[lane] = request.targets[start + lane][0];
+                    pixel_y[lane] = request.targets[start + lane][1];
+                }
+                const result = Kernel.solveWeightsNewtonSIMD(
+                    buildconfig.config.raster_newton_iter_max,
+                    slices,
+                    pixel_x,
+                    pixel_y,
+                    vector_seed.v_xi,
+                    vector_seed.v_eta,
+                    cam.principal[0],
+                    cam.principal[1],
+                    null,
+                );
+                const iters_lanes: [width]u8 = result.v_iters;
+                const xi_final_lanes: [width]F = result.v_xi_final;
+                const eta_final_lanes: [width]F = result.v_eta_final;
+                const status_lanes: [width]u8 = result.v_status;
+                const mask_lanes: [width]bool = result.v_mask;
+                const resid_x_lanes: [width]F = result.v_resid_x;
+                const resid_y_lanes: [width]F = result.v_resid_y;
+                const xi_out_lanes: [width]F = result.v_xi_out;
+                const eta_out_lanes: [width]F = result.v_eta_out;
+                for (0..count) |lane| {
+                    const iterations: F = @floatFromInt(iters_lanes[lane]);
+                    if (request.solve_details) {
+                        try writeRow(7, writer, .{
+                            xi_final_lanes[lane],
+                            eta_final_lanes[lane],
+                            iterations,
+                            @floatFromInt(status_lanes[lane]),
+                            @floatFromInt(@intFromBool(mask_lanes[lane])),
+                            resid_x_lanes[lane],
+                            resid_y_lanes[lane],
+                        });
+                    } else {
+                        try writeRow(3, writer, .{
+                            if (mask_lanes[lane]) xi_out_lanes[lane] else std.math.nan(F),
+                            if (mask_lanes[lane]) eta_out_lanes[lane] else std.math.nan(F),
+                            iterations,
+                        });
+                    }
+                }
+            }
+            return;
+        }
+    }
+    if (request.solve_details) return error.SolveDetailsRequireSimd;
+    const classified: F = if (!request.diagnose) 0 else if (frontend.classifyHighOrdFacing(N, .{ .x = x, .y = y, .z = z })) |root_class|
         (if (root_class == .multi_root) 2 else 1)
     else
         0;

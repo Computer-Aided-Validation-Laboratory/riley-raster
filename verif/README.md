@@ -150,3 +150,55 @@ camera output and reserves scratch headroom before selecting a render batch.
 D renders independent geometry batches with one native worker per subprocess.
 The full result can take minutes or longer depending on the machine. Settings,
 outputs and generated gold are separate from Riley's runtime dependencies.
+
+## A0 single-start solver limits
+
+A0 measures production fast SIMD Newton directly, using the A1 camera and a
+centroid seed for every probe. It writes per-element sweep, limits, nodes,
+failures and transitions CSVs plus `run_metadata.json`. The smoke profile is
+the default. A0 runs separately from the aggregate paper verification runner.
+
+```sh
+zig build verif -Dprecision=f64 -Dsimd=on -Dnewton-solver=fast -Doptimize=ReleaseFast
+python verif/verif_a1_element_reprojection.py
+python -m unittest discover -s verif -p test_a0.py
+python verif/verif_a0.py
+python verif/verif_a0.py --profile full --estimate
+python verif/verif_a0.py --profile full
+python verif/verif_a0.py --profile focused --case A0.6 --ratio 32 --element quad9
+python verif/verif_a0.py --profile focused --case A0.6 --ratio 32 --element quad9 --edge 0 --direction 4 --axes 101
+```
+
+Use `--output` to keep profiles in separate directories. The default paths
+are `out/smoke/verif_a0` and `out/verif_a0`. `--axes`, `--sphere` and
+`--workers` control the probe lattice, number of Fibonacci directions in
+addition to the exact directions, and independent trajectory workers.
+`--pixel-tol` defaults to `1e-6` pixels and `--parent-tol` defaults to
+`1e-8` in canonical unit coordinates. A1's `1e-4`-pixel acceptance rule is
+also reported. If using a Debug build, pass `--build-mode Debug` to record it
+in the metadata. `--all-failures` saves every failing probe.
+
+Replay an evaluation and probe using IDs in the corresponding failure table.
+
+```sh
+python verif/verif_a0.py --replay SWEEP_CSV EVALUATION_ID PROBE_ID
+```
+
+Descriptor edge numbers use the independent reference order. The sweep lists
+edges and signed perturbation components in native order as well. The nodes
+table uses native connectivity, in metres, and records the full evaluated
+geometry. The reported iteration count is the number of residual evaluations
+through the fast SIMD kernel. The solver accepts continuous targets without
+sensor clipping. Boundary probes exercise Newton's parent-domain acceptance.
+
+The geometry evidence column distinguishes exact positivity of a preconditioned
+perspective Jacobian's symmetric part, exact separated-coordinate checks, and
+exact witnesses of opposite projected orientation or vertex singularity.
+These exact checks operate on the binary64 coordinates passed to the driver.
+The derivative diagnostics use the fixed probe grid and are sampled. Bounds
+can be inconclusive even for an injective projection. Such observations stay
+in the sweep CSV as exploratory, and parent recovery contributes to a failure
+limit only on a confirmed admissible element. Probe outcomes use the precedence
+of the `outcomes` metadata field, with all failure classes taking precedence
+over a pass. Solver and geometry brackets have separate entries in the
+transitions CSV.
