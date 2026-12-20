@@ -33,6 +33,7 @@ pub const BuildConfig = struct {
     shaderpipe: ShaderPipeConfig = .{},
     simd: SimdMode = default_simd,
     newton_solver_mode: NewtonSolverMode = default_newton_solver_mode,
+    tol_tuning: TolTuning = default_tol_tuning,
     simd_vec_width: comptime_int = defaultSimdVecWidthForPrecision(F),
     max_nodal_fields: comptime_int = 8,
     max_image_channels: comptime_int = 8,
@@ -73,6 +74,8 @@ pub const Scalar = Scal;
 pub const default_simd: SimdMode = @field(SimdMode, @tagName(build_options.simd));
 pub const default_newton_solver_mode: NewtonSolverMode =
     @field(NewtonSolverMode, @tagName(build_options.newton_solver));
+pub const default_tol_tuning: TolTuning =
+    @field(TolTuning, @tagName(build_options.tol_tuning));
 pub const enable_all_evaluators = build_options.enable_all_evaluators;
 pub const speckle_mask_samples_per_cell: comptime_int =
     @backingInt(build_options.speckle_mask_resolution);
@@ -88,6 +91,7 @@ pub const NewtonMode = config.newton_solver_mode;
 // --------------------------------------------------------------------------------------
 
 pub const SimdMode = buildoptions.SimdMode;
+pub const TolTuning = buildoptions.TolTuning;
 
 pub const SimdTexInterpMode = enum {
     inner,
@@ -134,7 +138,10 @@ pub fn defaultSimdVecWidthForPrecision(comptime precision: type) comptime_int {
 pub fn defaultTolForPrecision(comptime precision: type) Tol {
     return switch (precision) {
         f32 => tol_f32,
-        f64 => tol_f64,
+        f64 => switch (default_tol_tuning) {
+            .accurate => tol_f64,
+            .fast => tol_f64_fast,
+        },
         else => @compileError("Only f32 and f64 precision are supped."),
     };
 }
@@ -238,7 +245,14 @@ pub const Tol = struct {
     legacy: LegacyTol = .{},
 };
 
-pub const tol_f64 = Tol{};
+pub const newton_tol_accurate: NewtonTol = .{};
+pub const newton_tol_fast: NewtonTol = .{ .norm_resid = 3e-10 };
+
+pub const distort_tol_accurate: DistortTol = .{};
+pub const distort_tol_fast: DistortTol = .{ .resid = 5e-11 };
+
+pub const tol_f64: Tol = .{ .newton = newton_tol_accurate, .distort = distort_tol_accurate };
+const tol_f64_fast: Tol = .{ .newton = newton_tol_fast, .distort = distort_tol_fast };
 
 pub const tol_f32 = Tol{
     .edge = .{

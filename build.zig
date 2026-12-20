@@ -52,6 +52,11 @@ pub fn build(b: *std.Build) void {
             "newton-solver",
             "Newton solver mode: fast or robust",
         ) orelse defaults.newton_solver,
+        .tol_tuning = b.option(
+            buildoptions.TolTuning,
+            "tol-tuning",
+            "Newton convergence tolerances: accurate or fast",
+        ) orelse defaults.tol_tuning,
         .simd_vector_width = b.option(
             u32,
             "simd-vector-width",

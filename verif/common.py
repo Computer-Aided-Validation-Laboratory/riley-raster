@@ -280,7 +280,7 @@ class Case:
                         python=sys.version, numpy=np.__version__, scipy=scipy.__version__,
                         commit=git("rev-parse", "HEAD"), dirty=git("status", "--porcelain"),
                         build_mode=p.BUILD_MODE, target=p.BUILD_TARGET, precision="f64",
-                        simd=True, binary_sha256=digest(binary()),
+                        simd=True, binary_sha256=digest(binary()), accuracy_px=p.ACCURACY,
                         native_seconds=self.native_seconds, elapsed_seconds=time.perf_counter()-self.start,
                         failure_artifacts=self.images, omitted_failure_artifacts=self.omitted_images)
         build = binary().parent / "verif_build.json"
@@ -297,9 +297,14 @@ def launch(case_id, run):
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke", action="store_true", default=p.SMOKE_MODE)
     parser.add_argument("--output")
+    parser.add_argument("--accuracy-px", type=float, default=p.ACCURACY,
+                        help="Acceptance threshold for reprojection and material-point errors")
     if case_id == "D":
         parser.add_argument("--verbose", action="store_true", help="Show comparison progress and tracebacks")
     args = parser.parse_args()
+    if not math.isfinite(args.accuracy_px) or args.accuracy_px <= 0:
+        parser.error("--accuracy-px must be finite and positive")
+    p.ACCURACY = args.accuracy_px
     preflight((case_id,))
     case = Case(case_id, args.smoke, args.output)
     if case_id == "D":
