@@ -6,14 +6,14 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("shaderfunc.zig");
+const shaderfunc = @import("luca").shaderfunc;
 const geometrykernels = @import("geometrykernels.zig");
-const shadertypes = @import("shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const matslice = @import("matslice.zig");
-const textureops = @import("textureops.zig");
-const texturetypes = @import("texturetypes.zig");
+const matslice = @import("luca").lagomath.matslice;
+const textureops = @import("luca").textureops;
+const texturetypes = @import("luca").texturetypes;
 const meshhit = @import("meshhit.zig");
 
 // --------------------------------------------------------------------------------------

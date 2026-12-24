@@ -11,7 +11,7 @@ const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const common = @import("benchcommon.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
+const textypes = @import("luca").texturetypes;
 
 pub const CaseSamples = struct {
     total_elems_vals: []F,

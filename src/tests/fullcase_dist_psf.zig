@@ -6,12 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
 

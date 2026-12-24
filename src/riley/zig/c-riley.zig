@@ -9,7 +9,7 @@
 const std = @import("std");
 const riley = @import("api.zig");
 const checkSceneCounts = @import("riley.zig").checkSceneCounts;
-const speckleconfig = @import("speckleconfig.zig");
+const speckleconfig = @import("luca").speckleconfig;
 const maths = riley.maths;
 const ops = riley.ops;
 const dataio = riley.dataio;
@@ -50,8 +50,16 @@ pub const RILEY_SPECKLE_DISK: u32 = 0;
 pub const RILEY_SPECKLE_GAUSSIAN: u32 = 1;
 pub const RILEY_SPECKLE_PERLIN: u32 = 2;
 pub const RILEY_SPECKLE_BITS_NONE: c_int = -1;
-pub const RILEY_SPECKLE_DEFAULT_SEED: u32 = speckleconfig.default_seed;
-pub const RILEY_PERLIN_DEFAULT_TRANSITION_WIDTH: F = speckleconfig.default_perlin_transition_width;
+pub const RILEY_SPECKLE_DEFAULT_SEED: u32 = 0xa511e9b3;
+pub const RILEY_PERLIN_DEFAULT_TRANSITION_WIDTH: F = 0.12;
+
+comptime {
+    if (RILEY_SPECKLE_DEFAULT_SEED != speckleconfig.default_seed or
+        RILEY_PERLIN_DEFAULT_TRANSITION_WIDTH != speckleconfig.default_perlin_transition_width)
+    {
+        @compileError("Luca speckle defaults differ from the Riley C ABI");
+    }
+}
 
 /// Two-component unsigned 32-bit vector, used for pixel counts in x and y.
 pub const CVec2U32 = extern struct {

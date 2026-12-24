@@ -318,19 +318,11 @@ and `4thread`. Paper studies retain their separate `paper_bench*.py` workflow;
 
 ## Additional Notes
 
-- Demos import the public API through `riley/zig/api.zig`, so plain
-  `zig run ./src/demo00_quickstart.zig` works from the repository root without
-  `-lc` or named-module flags. Direct demo runs use f64 with SIMD enabled;
-  optionally add `-O ReleaseFast` for larger scenes. Run all demos with
-  `zig run ./src/run_all_demos.zig -O ReleaseFast`.
-- Native executable build targets (including demos and benchmarks) link libc.
-  Optimized builds therefore use the C-backed process allocator; Debug retains
-  Zig's debug allocator. Standalone `zig run` can still run without libc; add
-  `-lc` to match the linkage and allocator selection of the build targets.
-  Demo build targets retain the build-options wrapper without a redundant named
-  `riley` dependency. Use `zig build demo00-quickstart` or the
-  suite drivers to select precision, SIMD, solver, or vector-width options.
-  Tests such as `test-public-api` that import the named module use `zig build`.
+- Use `zig build` for demos, tests, and benchmarks so Zig supplies Luca
+  and the selected configuration. Run all demos with
+  `zig build run-all-demos -Doptimize=ReleaseFast`.
+- Native executable targets link libc. Optimised builds use the C-backed
+  process allocator and Debug builds retain Zig's debug allocator.
 - Native TIFF loading and saving do not require libc or libtiff. The optional
   `imageio.CLoadTIFF` helper dynamically loads libtiff; demos use the native path.
 - The public C ABI uses f64 with SIMD enabled; native Zig configuration options
@@ -339,3 +331,47 @@ and `4thread`. Paper studies retain their separate `paper_bench*.py` workflow;
 - For detailed camera model mathematics, thread budgeting, distortion-aware hulls, and image save mode mechanics, see [**`dev/THEORY.md`**](./THEORY.md).
 - Some older benchmark helper scripts remain in `./scripts/` for historical studies. Prefer the current commands above unless you specifically need an archived workflow.
 
+
+
+## Editable dependencies
+
+Riley depends on [Luca](https://github.com/Computer-Aided-Validation-Laboratory/luca-render),
+which pins and re-exports [Lagomath](https://github.com/Computer-Aided-Validation-Laboratory/lagomath).
+Use `@import("luca")` for shared rendering primitives and
+`@import("luca").lagomath` for their numerical types. Raster traversal and
+visibility stay in Riley.
+
+For normal builds, clone Riley alone and use Zig 0.17.1. `zig build` fetches
+the pinned dependencies, and `zig build --fetch` can prefetch them. CI and
+published Python wheels use these pins.
+
+For editable work, clone `riley-raster`, `luca-render`, and `lagomath`
+as siblings. Run from the Riley checkout on Linux:
+
+```shell
+./zigdev.sh test-verif-basic
+```
+
+The shortcut forwards build targets and options to Zig. If a sibling is
+missing, clone it beside Riley or pass explicit checkout paths to Zig. On
+macOS, Windows, or Linux use:
+
+```shell
+zig build --fork=../lagomath --fork=../luca-render test-verif-basic
+```
+
+The Lagomath override is applied through Luca. From the Luca checkout, use
+`zig build --fork=../lagomath test`. Keep local changes in the sibling
+checkouts and leave the dependency pins in the manifest.
+
+Set `RILEY_ZIG_FORKS` for an editable Python build when it needs local Zig
+dependencies. Use the platform path separator between the paths, a colon on
+Linux and macOS and a semicolon on Windows. For example, from Riley on Linux:
+
+```shell
+RILEY_ZIG_FORKS=../lagomath:../luca-render python -m pip install -e .
+```
+
+When updating dependencies, release Lagomath first, update and release Luca,
+then update Riley's Luca pin. Run pinned builds and the wheel tests before
+releasing Riley.

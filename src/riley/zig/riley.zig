@@ -6,31 +6,31 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("meshtypes.zig");
-const meshsubtess = @import("meshsubtess.zig");
+const meshsubtess = @import("luca").meshsubtess;
 const std = @import("std");
-const ndarray = @import("ndarray.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
 const buildconfig = @import("buildconfig.zig");
-const vecstack = @import("vecstack.zig");
-const rotation = @import("rotation.zig");
+const vecstack = @import("luca").lagomath.vectype;
+const rotation = @import("luca").rotation;
 
-const cameraprojops = @import("cameraprojops.zig");
+const cameraprojops = @import("luca").cameraprojops;
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const elemtilebinning_globbuff = @import("elemtilebinning_globbuff.zig");
 const meshpipeline = @import("meshpipeline.zig");
-const shaderops = @import("shaderops.zig");
-const shadertypes = @import("shadertypes.zig");
-const distortbounds = @import("distortbounds.zig");
+const shaderops = @import("luca").shaderops;
+const shadertypes = @import("luca").shadertypes;
+const distortbounds = @import("luca").distortbounds;
 
-const imageio = @import("imageio.zig");
-const parachunkexec = @import("parachunkexec.zig");
+const imageio = @import("luca").imageio;
+const parachunkexec = @import("luca").parachunkexec;
 const saveoverlap = @import("saveoverlap.zig");
 const scalingpolicy = @import("scalingpolicy.zig");
-const rendergroups = @import("rendergroups.zig");
+const rendergroups = @import("luca").rendergroups;
 const report = @import("report.zig");
-const validatearrays = @import("validatearrays.zig");
+const validatearrays = @import("luca").validatearrays;
 const validateinput = @import("validateinput.zig");
 
 const geometrykernels = @import("geometrykernels.zig");
@@ -1158,7 +1158,7 @@ fn runGeometryStage(
         job.ctx.prep_meshes[ii] = fm.mesh;
         job.ctx.elem_bboxes_by_mesh[ii] = fm.elem_bboxes;
         job.ctx.root_classes_by_mesh[ii] = fm.root_classes;
-        job.ctx.mesh_types[ii] = fm.mesh.mesh_type;
+        job.ctx.mesh_types[ii] = fm.mesh_type;
         job.ctx.elem_float_bboxes_by_mesh[ii] = fm.elem_float_bboxes;
         job.ctx.elems_in_image_by_mesh[ii] = fm.elems_in_image;
         job.ctx.hull_adaptive_by_mesh[ii] = fm.hull_adaptive;
@@ -1331,7 +1331,7 @@ fn runRasterAndSaveFrame(
         job.ctx.total_nodes_num,
         job.ctx.total_elems_num,
         job.ctx.total_elems_in_image,
-        job.ctx.prep_meshes,
+        job.ctx.mesh_types,
     );
 }
 
@@ -1512,7 +1512,7 @@ const FrameJobDesc = struct {
 
 const FrameContext = struct {
     frame_meshes: []meshtypes.MeshFrame = &.{},
-    prep_meshes: []meshtypes.MeshPrepared = &.{},
+    prep_meshes: []?meshtypes.MeshPrepared = &.{},
     elem_bboxes_by_mesh: [][]rasterfrontend.ElemBBox = &.{},
     elem_float_bboxes_by_mesh: []?[]distortbounds.DistortBounds = &.{},
     root_classes_by_mesh: [][]rasterfrontend.ElemRootClass = &.{},
@@ -1565,7 +1565,7 @@ fn prepareFrameContext(
 
     const mesh_n = input.mesh_static.len;
     ctx.frame_meshes = try outer_alloc.alloc(meshtypes.MeshFrame, mesh_n);
-    ctx.prep_meshes = try outer_alloc.alloc(meshtypes.MeshPrepared, mesh_n);
+    ctx.prep_meshes = try outer_alloc.alloc(?meshtypes.MeshPrepared, mesh_n);
     ctx.elem_bboxes_by_mesh = try outer_alloc.alloc([]rasterfrontend.ElemBBox, mesh_n);
     ctx.elem_float_bboxes_by_mesh = try outer_alloc.alloc(?[]distortbounds.DistortBounds, mesh_n);
     ctx.root_classes_by_mesh = try outer_alloc.alloc([]rasterfrontend.ElemRootClass, mesh_n);
@@ -2080,7 +2080,7 @@ fn saveOverlapEnabled(config: rasterconfig.RasterConfig) bool {
 
 test "experimental speckles render a partial packet through direct and pipe shaders" {
     if (comptime !buildconfig.enable_all_evaluators) return error.SkipZigTest;
-    const speckleops = @import("speckleops.zig");
+    const speckleops = @import("luca").speckleops;
     const outer_alloc = std.testing.allocator;
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
     defer arena.deinit();
@@ -2095,9 +2095,9 @@ test "experimental speckles render a partial packet through direct and pipe shad
     const cams = try initCameraPreparedSlice(static_alloc, &.{.{
         .pixels_num = .{ cols, rows },
         .pixels_size = .{ pitch, pitch },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 }),
         .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .roi_cent_world = @import("luca").Vec3F.initZeros(),
         .focal_length = 2,
         .sub_sample = 2,
         .background_value = -1,
@@ -2219,9 +2219,9 @@ test "dimension query rejects zero camera pixels with validation off" {
     const camera = cameratypes.CameraInput{
         .pixels_num = .{ 8, 6 },
         .pixels_size = .{ 0.01, 0.01 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 1 }),
+        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 1 }),
         .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .roi_cent_world = @import("luca").Vec3F.initZeros(),
         .focal_length = 1,
         .sub_sample = 1,
     };
@@ -2255,9 +2255,9 @@ test "ideal sensor bounds are prepared once per camera with effective halo" {
     const base_input = cameratypes.CameraInput{
         .pixels_num = .{ 8, 6 },
         .pixels_size = .{ 0.01, 0.01 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0.0, 0.0, 1.0 }),
+        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0.0, 0.0, 1.0 }),
         .rot_world = rotation.Rotation.init(0.0, 0.0, 0.0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .roi_cent_world = @import("luca").Vec3F.initZeros(),
         .focal_length = 1.0,
         .sub_sample = 2,
     };
@@ -2321,9 +2321,9 @@ test "principal point aligns a known material point after lens distortion" {
             .{
                 .pixels_num = .{ cols, rows },
                 .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
-                .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
+                .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 }),
                 .rot_world = rotation.Rotation.init(0, 0, 0),
-                .roi_cent_world = vecstack.Vec3F.initZeros(),
+                .roi_cent_world = @import("luca").Vec3F.initZeros(),
                 .focal_length = 1,
                 .sub_sample = 1,
                 .background_value = -1,

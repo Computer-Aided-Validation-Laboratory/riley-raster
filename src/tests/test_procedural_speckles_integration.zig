@@ -12,16 +12,16 @@ const buildconfig = @import("../riley/zig/buildconfig.zig");
 const specklefixture = @import("specklefixture.zig");
 const expected_config = @import("expected_speckle_config.zig");
 const geometrykernels = @import("../riley/zig/geometrykernels.zig");
-const imageio = @import("../riley/zig/imageio.zig");
-const matslice = @import("../riley/zig/matslice.zig");
+const imageio = @import("luca").imageio;
+const matslice = @import("luca").lagomath.matslice;
 const riley = @import("../riley/zig/api.zig");
 const render = @import("../riley/zig/riley.zig");
-const speckleconfig = @import("../riley/zig/speckleconfig.zig");
-const speckleops = @import("../riley/zig/speckleops.zig");
-const speckleparams = @import("../riley/zig/speckleparams.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
-const rotation = @import("../riley/zig/rotation.zig");
-const vecstack = @import("../riley/zig/vecstack.zig");
+const speckleconfig = @import("luca").speckleconfig;
+const speckleops = @import("luca").speckleops;
+const speckleparams = @import("luca").speckleparams;
+const ndarray = @import("luca").lagomath.ndarraytype;
+const rotation = @import("luca").rotation;
+const vecstack = @import("luca").lagomath.vectype;
 
 const F = buildconfig.F;
 
@@ -264,9 +264,9 @@ test "planar speckle fields agree across surface element types" {
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ cols, rows },
         .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 }),
         .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .roi_cent_world = @import("luca").Vec3F.initZeros(),
         .focal_length = 2,
         .sub_sample = 2,
     };
@@ -361,9 +361,9 @@ test "tilted triangle speckles use perspective-correct UVs" {
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ side, side },
         .pixels_size = .{ 1.0 / 16.0, 1.0 / 16.0 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 }),
         .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .roi_cent_world = @import("luca").Vec3F.initZeros(),
         .focal_length = 2,
         .sub_sample = 1,
     };
@@ -422,9 +422,9 @@ test "folded projection speckles shade the nearest geometric root" {
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ side, side },
         .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 1 }),
+        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 1 }),
         .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .roi_cent_world = @import("luca").Vec3F.initZeros(),
         .focal_length = 1,
         .sub_sample = 1,
     };
@@ -496,9 +496,9 @@ test "public physical disk render recovers nominal coverage and reference scale"
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ cols, rows },
         .pixels_size = .{ pixel_size, pixel_size },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 }),
         .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .roi_cent_world = @import("luca").Vec3F.initZeros(),
         .focal_length = 2,
         .sub_sample = 1,
     };

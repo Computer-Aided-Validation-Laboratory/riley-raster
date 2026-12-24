@@ -8,8 +8,8 @@
 // --------------------------------------------------------------------------------------
 
 const geometrykernels = @import("geometrykernels.zig");
-const matslice = @import("matslice.zig");
-const shadertypes = @import("shadertypes.zig");
+const matslice = @import("luca").lagomath.matslice;
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
@@ -17,16 +17,16 @@ const pipe_cfg = buildconfig.config.shaderpipe;
 const S = buildconfig.SimdWidth;
 const VecSF = buildconfig.VecSF;
 const VecSB = buildconfig.VecSB;
-const shaderops = @import("shaderops.zig");
+const shaderops = @import("luca").shaderops;
 const shaderfill = @import("shaderfill.zig");
 const meshhit = @import("meshhit.zig");
-const shaderpipe = @import("shaderpipe.zig");
+const shaderpipe = @import("luca").shaderpipe;
 const shaderkernels = @import("shaderkernels.zig");
-const simdops = @import("simdops.zig");
+const simdops = @import("luca").simdops;
 const shaderfill_scalar = @import("shaderfill_scalar.zig");
 const shaderfill_simd = @import("shaderfill_simd.zig");
-const speckleops = @import("speckleops.zig");
-const speckleconfig = @import("speckleconfig.zig");
+const speckleops = @import("luca").speckleops;
+const speckleconfig = @import("luca").speckleconfig;
 
 pub fn LocalPipeBuff(comptime N: usize) type {
     return struct {
@@ -781,20 +781,19 @@ test "MeshHit shares selected geometry with scalar and SIMD stages" {
 
 test "speckle pipe dispatch preserves hit geometry and exact unclamped source values" {
     const N = 3;
-    const cameraprojops = @import("cameraprojops.zig");
-    const cameratypes = @import("cameratypes.zig");
+    const cameraprojops = @import("luca").cameraprojops;
+    const cameratypes = @import("luca").cameratypes;
     const meshpipeline = @import("meshpipeline.zig");
     const meshtypes = @import("meshtypes.zig");
-    const ndarray = @import("ndarray.zig");
-    const parachunkexec = @import("parachunkexec.zig");
+    const ndarray = @import("luca").lagomath.ndarraytype;
+    const parachunkexec = @import("luca").parachunkexec;
     const rasterconfig = @import("rasterconfig.zig");
-    const rendergroups = @import("rendergroups.zig");
+    const rendergroups = @import("luca").rendergroups;
     const report = @import("report.zig");
-    const rotation = @import("rotation.zig");
-    const speckleparams = @import("speckleparams.zig");
-    const validatearrays = @import("validatearrays.zig");
+    const rotation = @import("luca").rotation;
+    const speckleparams = @import("luca").speckleparams;
+    const validatearrays = @import("luca").validatearrays;
     const validateinput = @import("validateinput.zig");
-    const vecstack = @import("vecstack.zig");
 
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -866,9 +865,9 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
     const camera_input: cameratypes.CameraInput = .{
         .pixels_num = .{ 32, 32 },
         .pixels_size = .{ 0.25, 0.25 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 4, 1, 4 }),
+        .pos_world = @import("luca").Vec3F.initSlice(&.{ 4, 1, 4 }),
         .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initSlice(&.{ 4, 1, 0 }),
+        .roi_cent_world = @import("luca").Vec3F.initSlice(&.{ 4, 1, 0 }),
         .focal_length = 4,
         .sub_sample = 1,
     };
@@ -882,7 +881,7 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
     var timing: report.GeomTimes = .{};
     const frame = try meshpipeline.prepMeshFrame(alloc, &exec, 1, &camera, config, &mesh_static, 0, &timing);
     try std.testing.expectEqual(@as(usize, 1), frame.elems_in_image);
-    const pipe = frame.mesh.shaders.mono.?.pipe;
+    const pipe = frame.mesh.?.shaders.mono.?.pipe;
     try std.testing.expect(pipe.hit_geometry.selection.contains(.coords_ref));
     const K = PipeKernel(N);
     var buff: K.LocalBuff = .{};

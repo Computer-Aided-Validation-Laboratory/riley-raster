@@ -10,7 +10,7 @@ const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
-const shapefun = @import("shapefun.zig");
+const shapefun = @import("luca").shapefun;
 const newton_common = @import("newton_common.zig");
 
 const tol = cfg.tol;

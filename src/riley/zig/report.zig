@@ -6,11 +6,11 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const meshtypes = @import("meshtypes.zig");
+const MeshType = @import("luca").MeshType;
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const cameraprojops = @import("cameraprojops.zig");
+const cameraprojops = @import("luca").cameraprojops;
 const rasterconfig = @import("rasterconfig.zig");
 const scalingpolicy = @import("scalingpolicy.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
@@ -61,10 +61,10 @@ pub const GeomTimes = struct {
     remap_inds: u64 = 0,
 };
 
-pub fn calcNodesPerElem(meshes: []const meshtypes.MeshPrepared) F {
+pub fn calcNodesPerElem(meshes: []const MeshType) F {
     var nodes_sum: usize = 0;
     for (meshes) |mesh| {
-        nodes_sum += mesh.mesh_type.getNodesNum();
+        nodes_sum += mesh.getNodesNum();
     }
     return @as(F, @floatFromInt(nodes_sum)) / @as(F, @floatFromInt(meshes.len));
 }
@@ -279,9 +279,9 @@ pub fn publishFrameResults(
     total_nodes_num: usize,
     total_elems_num: usize,
     total_elems_in_image: usize,
-    prep_meshes: []const meshtypes.MeshPrepared,
+    mesh_types: []const MeshType,
 ) !void {
-    const nodes_per_elem = calcNodesPerElem(prep_meshes);
+    const nodes_per_elem = calcNodesPerElem(mesh_types);
     try publishFrameResultsWithNodesPerElem(
         outer_alloc,
         io,

@@ -6,12 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const elemtilebinning = @import("elemtilebinning.zig");
-const ndarray = @import("ndarray.zig");
-const matslice = @import("matslice.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
+const matslice = @import("luca").lagomath.matslice;
 
 // --------------------------------------------------------------------------------------
 // Public Constants & Public Types

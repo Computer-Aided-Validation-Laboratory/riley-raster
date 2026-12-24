@@ -6,16 +6,16 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("matslice.zig");
+const matslice = @import("luca").lagomath.matslice;
 const geometrykernels = @import("geometrykernels.zig");
-const shadertypes = @import("shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const max_channels = buildconfig.config.max_image_channels;
 const shaderkernels_common = @import("shaderkernels_common.zig");
 const meshhit = @import("meshhit.zig");
 const shaderfill_scalar = @import("shaderfill_scalar.zig");
-const speckleops = @import("speckleops.zig");
+const speckleops = @import("luca").speckleops;
 
 // --------------------------------------------------------------------------------------
 // Nodal Interp Shader

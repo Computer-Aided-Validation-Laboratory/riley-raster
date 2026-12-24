@@ -6,7 +6,7 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("matslice.zig");
+const matslice = @import("luca").lagomath.matslice;
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;

@@ -6,9 +6,9 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("matslice.zig");
+const matslice = @import("luca").lagomath.matslice;
 const geometrykernels = @import("geometrykernels.zig");
-const shadertypes = @import("shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
@@ -19,12 +19,12 @@ const VecSB = buildconfig.VecSB;
 const VecSF = buildconfig.VecSF;
 
 const shaderkernels_common = @import("shaderkernels_common.zig");
-const shaderops = @import("shaderops.zig");
+const shaderops = @import("luca").shaderops;
 const shaderfill = @import("shaderfill.zig");
 const meshhit = @import("meshhit.zig");
 const shaderfill_simd = @import("shaderfill_simd.zig");
-const speckleops = @import("speckleops.zig");
-const texturetypes = @import("texturetypes.zig");
+const speckleops = @import("luca").speckleops;
+const texturetypes = @import("luca").texturetypes;
 
 // --------------------------------------------------------------------------------------
 // Nodal Interp Shader

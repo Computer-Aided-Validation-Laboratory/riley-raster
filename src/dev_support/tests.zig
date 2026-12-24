@@ -11,12 +11,12 @@ const std = @import("std");
 const Timestamp = std.Io.Clock.Timestamp;
 
 const orch = @import("orchestration.zig");
-const NDArray = @import("../riley/zig/ndarray.zig").NDArray;
-const MatSlice = @import("../riley/zig/matslice.zig").MatSlice;
+const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
+const MatSlice = @import("luca").lagomath.matslice.MatSlice;
 
-const meshio = @import("../riley/zig/meshio.zig");
-const CameraPrepared = @import("../riley/zig/cameraprojops.zig").CameraPrepared;
-const CameraInput = @import("../riley/zig/cameratypes.zig").CameraInput;
+const meshio = @import("luca").meshio;
+const CameraPrepared = @import("luca").cameraprojops.CameraPrepared;
+const CameraInput = @import("luca").cameratypes.CameraInput;
 
 const gk = @import("../riley/zig/geometrykernels.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
@@ -24,13 +24,13 @@ const MeshType = gk.MeshType;
 const MeshInput = meshtypes.MeshInput;
 
 const riley = @import("../riley/zig/riley.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
+const iio = @import("luca").imageio;
+const textypes = @import("luca").texturetypes;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const cfg = buildconfig.config;
-const csvio = @import("../riley/zig/csvio.zig");
+const csvio = @import("luca").csvio;
 const policy = @import("testpolicy.zig");
 const tcfg = @import("testconfig.zig");
 const testsuites = @import("testsuites.zig");

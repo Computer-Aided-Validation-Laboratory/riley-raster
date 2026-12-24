@@ -7,24 +7,24 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
+const camera = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
 const common = @import("../dev_support/tests.zig");
 const gengold_twoshapes = @import("../gengold/gen_gold_twoshapes.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("../riley/zig/imageio.zig");
+const iio = @import("luca").imageio;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
-const Rotation = @import("../riley/zig/rotation.zig").Rotation;
-const sceneops = @import("../riley/zig/sceneops.zig");
+const Rotation = @import("luca").rotation.Rotation;
+const sceneops = @import("luca").sceneops;
 const tcfg = @import("../dev_support/testconfig.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
+const textypes = @import("luca").texturetypes;
 
 const F = buildconfig.F;
 const CameraInput = cameratypes.CameraInput;

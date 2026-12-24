@@ -7,7 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("meshtypes.zig");
-const shadertypes = @import("shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
@@ -19,11 +19,11 @@ const rasterconfig = @import("rasterconfig.zig");
 const report = @import("report.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
-const shaderops = @import("shaderops.zig");
+const shaderops = @import("luca").shaderops;
 const geometrykernels = @import("geometrykernels.zig");
 const shaderkernels = @import("shaderkernels.zig");
 const shaderpipekernels = @import("shaderpipekernels.zig");
-const speckleops = @import("speckleops.zig");
+const speckleops = @import("luca").speckleops;
 
 // --------------------------------------------------------------------------------------
 // Public Constants & Public Types
@@ -301,7 +301,7 @@ pub fn rasterTileCore(
     ctx_report: report.ReportContext(report_mode),
     tile: elemtilebinning.ActiveTile,
     overlaps_all: []const elemtilebinning.OverlapBBox,
-    meshes: []const meshtypes.MeshPrepared,
+    meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
     subpx_scratch: *RasterBackend.SubpxScratchBuffs,
     subpx_tile_size: usize,
@@ -326,7 +326,7 @@ pub fn rasterTileCore(
 
         for (overlaps) |ov| {
             const mesh_idx: usize = ov.mesh_idx;
-            const mesh_ptr = &meshes[mesh_idx];
+            const mesh_ptr = &meshes[mesh_idx].?;
             std.debug.assert(mesh_ptr.mesh_type == geom_tag);
 
             const selected = shaderops.selectShader(

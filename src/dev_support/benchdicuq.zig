@@ -7,9 +7,9 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
-const rendergroups = @import("../riley/zig/rendergroups.zig");
-const cameramodels = @import("../riley/zig/cameramodels.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const rendergroups = @import("luca").rendergroups;
+const cameramodels = @import("luca").cameramodels;
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
@@ -18,16 +18,16 @@ const F = buildconfig.F;
 const benchargs = @import("benchargs.zig");
 const common = @import("benchcommon.zig");
 const riley = @import("../riley/zig/riley.zig");
-const meshio = @import("../riley/zig/meshio.zig");
-const uvio = @import("../riley/zig/uvio.zig");
-const iio = @import("../riley/zig/imageio.zig");
+const meshio = @import("luca").meshio;
+const uvio = @import("luca").uvio;
+const iio = @import("luca").imageio;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
-const camera_mod = @import("../riley/zig/cameraprojops.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
-const Rotation = @import("../riley/zig/rotation.zig").Rotation;
-const sceneops = @import("../riley/zig/sceneops.zig");
+const textypes = @import("luca").texturetypes;
+const camera_mod = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
+const Rotation = @import("luca").rotation.Rotation;
+const sceneops = @import("luca").sceneops;
 const report = @import("../riley/zig/report.zig");
 const tcfg = @import("testconfig.zig");
 

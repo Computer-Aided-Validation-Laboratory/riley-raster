@@ -8,40 +8,40 @@
 // --------------------------------------------------------------------------------------
 const report = @import("report.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
-const shaderfunc = @import("shaderfunc.zig");
-const fieldtypes = @import("fieldtypes.zig");
+const shaderfunc = @import("luca").shaderfunc;
+const fieldtypes = @import("luca").fieldtypes;
 const std = @import("std");
-const shaderpipe = @import("shaderpipe.zig");
-const speckleparams = @import("speckleparams.zig");
-const validatearrays = @import("validatearrays.zig");
+const shaderpipe = @import("luca").shaderpipe;
+const speckleparams = @import("luca").speckleparams;
+const validatearrays = @import("luca").validatearrays;
 
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 
-const ndarray = @import("ndarray.zig");
-const vecslice = @import("vecslice.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
+const vecslice = @import("luca").lagomath.vecslice;
 
-const meshio = @import("meshio.zig");
+const meshio = @import("luca").meshio;
 const meshtypes = @import("meshtypes.zig");
-const uvio = @import("uvio.zig");
-const imageio = @import("imageio.zig");
+const uvio = @import("luca").uvio;
+const imageio = @import("luca").imageio;
 
 const rasterconfig = @import("rasterconfig.zig");
-const cameratypes = @import("cameratypes.zig");
-const shadertypes = @import("shadertypes.zig");
-const texturetypes = @import("texturetypes.zig");
+const cameratypes = @import("luca").cameratypes;
+const shadertypes = @import("luca").shadertypes;
+const texturetypes = @import("luca").texturetypes;
 
-const imageops = @import("imageops.zig");
-const cameraprojops = @import("cameraprojops.zig");
-const parachunkexec = @import("parachunkexec.zig");
+const imageops = @import("luca").imageops;
+const cameraprojops = @import("luca").cameraprojops;
+const parachunkexec = @import("luca").parachunkexec;
 const scalingpolicy = @import("scalingpolicy.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
-const sceneops = @import("sceneops.zig");
-const shaderops = @import("shaderops.zig");
+const sceneops = @import("luca").sceneops;
+const shaderops = @import("luca").shaderops;
 const meshhit = @import("meshhit.zig");
-const normals = @import("normals.zig");
+const normals = @import("luca").normals;
 const geometrykernels = @import("geometrykernels.zig");
-const distortbounds = @import("distortbounds.zig");
+const distortbounds = @import("luca").distortbounds;
 
 // --------------------------------------------------------------------------------------
 // Public Entry-Point Func
@@ -958,32 +958,38 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
 
             const time_start_cull = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
             try self.cullAndClassifyVisibleElems(outer_alloc);
-            var mesh_prep = try self.gatherVisCoords(outer_alloc);
+            var mesh_prep: ?meshtypes.MeshPrepared = if (self.mesh_workspace.elems_in_image == 0)
+                null
+            else
+                try self.gatherVisCoords(outer_alloc);
             const time_end_cull = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
             timing.cull_ops += @intCast(time_start_cull.durationTo(
                 time_end_cull,
             ).raw.nanoseconds);
 
-            const time_start_prep = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
-            try self.prepareAdaptiveHulls(outer_alloc, &mesh_prep.coords);
-            try self.prepareMultiRootElems(outer_alloc, &mesh_prep.coords);
-            self.hit_geometry = try self.prepareHitGeometry(outer_alloc);
-            mesh_prep.hit_geometry = self.hit_geometry;
-            try self.prepareShader(outer_alloc, &mesh_prep);
-            const time_end_prep = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
-            timing.prep_hulls_shaders += @intCast(time_start_prep.durationTo(
-                time_end_prep,
-            ).raw.nanoseconds);
+            if (mesh_prep) |*prepared| {
+                const time_start_prep = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
+                try self.prepareAdaptiveHulls(outer_alloc, &prepared.coords);
+                try self.prepareMultiRootElems(outer_alloc, &prepared.coords);
+                self.hit_geometry = try self.prepareHitGeometry(outer_alloc);
+                prepared.hit_geometry = self.hit_geometry;
+                try self.prepareShader(outer_alloc, prepared);
+                const time_end_prep = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
+                timing.prep_hulls_shaders += @intCast(time_start_prep.durationTo(
+                    time_end_prep,
+                ).raw.nanoseconds);
 
-            const time_start_remap = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
-            self.remapVisElemInds();
-            const time_end_remap = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
-            timing.remap_inds += @intCast(time_start_remap.durationTo(
-                time_end_remap,
-            ).raw.nanoseconds);
+                const time_start_remap = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
+                self.remapVisElemInds();
+                const time_end_remap = std.Io.Clock.Timestamp.now(self.chunk_exec.io, .awake);
+                timing.remap_inds += @intCast(time_start_remap.durationTo(
+                    time_end_remap,
+                ).raw.nanoseconds);
+            }
 
             return .{
                 .mesh = mesh_prep,
+                .mesh_type = MT,
                 .elem_bboxes = self.mesh_workspace.elem_bboxes,
                 .root_classes = self.mesh_workspace.root_classes,
                 .elem_float_bboxes = self.mesh_workspace.elem_float_bboxes,
@@ -1225,6 +1231,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
             );
 
             prefixVisCounts(&self.mesh_workspace);
+            if (self.mesh_workspace.elems_in_image == 0) return;
 
             self.mesh_workspace.vis_orig_elem_inds =
                 try outer_alloc.alloc(usize, self.mesh_workspace.elems_in_image);
@@ -1451,7 +1458,7 @@ fn FrameMeshPipeline(comptime MT: geometrykernels.MeshType) type {
                 return;
             }
 
-            const NH = comptime MT.getNumHullPoints();
+            const NH = comptime geometrykernels.getNumHullPoints(MT);
             self.mesh_workspace.hull_adaptive = try ndarray.NDArray(F).initFlat(
                 outer_alloc,
                 &[_]usize{ self.mesh_workspace.elems_in_image, 2, NH },
@@ -2240,7 +2247,7 @@ test "padded integer multifield textures pack logical texels and clean up on all
 }
 
 test "float multifield auto and frac scaling sample only logical texels" {
-    const textureops = @import("textureops.zig");
+    const textureops = @import("luca").textureops;
     const alloc = std.testing.allocator;
     var connect_mem = [_]usize{ 0, 1, 2 };
     const connect = meshtypes.Connect.init(&connect_mem, 1, 3);
@@ -2368,27 +2375,25 @@ test "speckle direct and pipe frame preparation borrow calibrated resources" {
     pipeline.vis_chunk_size = 1;
     var visible = [_]usize{1};
     pipeline.mesh_workspace.vis_orig_elem_inds = &visible;
-    for ([_]usize{ 1, 0 }) |count| {
-        pipeline.mesh_workspace.elems_in_image = count;
-        for ([_]shadertypes.RenderFormat{ .mono, .ir }) |format| {
-            camera.render_format = format;
-            var prepared_mesh: meshtypes.MeshPrepared = undefined;
-            prepared_mesh.shaders = .{};
-            try pipeline.prepareShader(alloc, &prepared_mesh);
-            const prepared = switch (format) {
-                .mono => prepared_mesh.shaders.mono.?.direct.speckle,
-                .ir => prepared_mesh.shaders.ir.?.pipe.stages[0].shader.shader.speckle,
-                else => unreachable,
-            };
-            const expected = if (format == .mono) mono else ir;
-            const expected_uvs: []const F = if (count == 0) &.{} else &.{ 1, 1, 0, 0, 1, 1 };
-            try std.testing.expectEqualSlices(F, expected_uvs, prepared.elem_uvs.slice);
-            try std.testing.expectEqual(&expected.resources, prepared.resources);
-            try std.testing.expectEqual(input.output_gain, prepared.output_gain);
-            try std.testing.expectEqual(input.output_offset, prepared.output_offset);
-            try std.testing.expectEqual(@as(F, 127.5), prepared.scale_mul);
-            try std.testing.expectEqual(@as(F, 63.75), prepared.scale_add);
-        }
+    pipeline.mesh_workspace.elems_in_image = visible.len;
+    for ([_]shadertypes.RenderFormat{ .mono, .ir }) |format| {
+        camera.render_format = format;
+        var prepared_mesh: meshtypes.MeshPrepared = undefined;
+        prepared_mesh.shaders = .{};
+        try pipeline.prepareShader(alloc, &prepared_mesh);
+        const prepared = switch (format) {
+            .mono => prepared_mesh.shaders.mono.?.direct.speckle,
+            .ir => prepared_mesh.shaders.ir.?.pipe.stages[0].shader.shader.speckle,
+            else => unreachable,
+        };
+        const expected = if (format == .mono) mono else ir;
+        const expected_uvs: []const F = &.{ 1, 1, 0, 0, 1, 1 };
+        try std.testing.expectEqualSlices(F, expected_uvs, prepared.elem_uvs.slice);
+        try std.testing.expectEqual(&expected.resources, prepared.resources);
+        try std.testing.expectEqual(input.output_gain, prepared.output_gain);
+        try std.testing.expectEqual(input.output_offset, prepared.output_offset);
+        try std.testing.expectEqual(@as(F, 127.5), prepared.scale_mul);
+        try std.testing.expectEqual(@as(F, 63.75), prepared.scale_add);
     }
 
     var wider_coords = coords;

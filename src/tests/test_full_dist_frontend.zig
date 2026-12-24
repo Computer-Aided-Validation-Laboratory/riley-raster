@@ -7,10 +7,10 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const camera = @import("luca").cameraprojops;
 const common = @import("../dev_support/tests.zig");
 const fullcase_dist_frontend = @import("fullcase_dist_frontend.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");

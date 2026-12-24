@@ -1,6 +1,6 @@
 // --------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameramodels = @import("luca").cameramodels;
+const cameratypes = @import("luca").cameratypes;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 // Riley: A High Performance Rasteriser for DIC UQ
@@ -10,9 +10,9 @@ const F = buildconfig.F;
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------
-const cam = @import("../riley/zig/cameraprojops.zig");
+const cam = @import("luca").cameraprojops;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const rotation = @import("../riley/zig/rotation.zig");
+const rotation = @import("luca").rotation;
 
 pub const output_dir_name = "verif";
 

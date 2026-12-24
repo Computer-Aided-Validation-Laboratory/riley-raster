@@ -7,14 +7,14 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const geometrykernels = @import("../riley/zig/geometrykernels.zig");
 const riley = @import("../riley/zig/riley.zig");
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
-const rotation = @import("../riley/zig/rotation.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
+const rotation = @import("luca").rotation;
+const ndarray = @import("luca").lagomath.ndarraytype;
+const shadertypes = @import("luca").shadertypes;
 
 pub const material_channels = [_]shadertypes.FuncChannel{
     .{ .builtin = .linear, .params = .{ .settings = .{ .linear = .{ .coeffs = .{ 0, 1, 0 } } } } },

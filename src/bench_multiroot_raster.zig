@@ -6,25 +6,25 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
 const riley = @import("riley/zig/riley.zig");
-const cam = @import("riley/zig/cameraprojops.zig");
+const cam = @import("luca").cameraprojops;
 const gk = @import("riley/zig/geometrykernels.zig");
 const meshpipe = @import("riley/zig/meshpipeline.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const frontend = @import("riley/zig/rasterfrontend.zig");
 const report = @import("riley/zig/report.zig");
 const orch = @import("dev_support/orchestration.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
+const Rotation = @import("luca").rotation.Rotation;
 const F = @import("riley/zig/buildconfig.zig").F;
 const Timestamp = std.Io.Clock.Timestamp;
 
-const shadertypes = @import("riley/zig/shadertypes.zig");
-const texturetypes = @import("riley/zig/texturetypes.zig");
-const fieldtypes = @import("riley/zig/fieldtypes.zig");
-const ndarray = @import("riley/zig/ndarray.zig");
+const shadertypes = @import("luca").shadertypes;
+const texturetypes = @import("luca").texturetypes;
+const fieldtypes = @import("luca").fieldtypes;
+const ndarray = @import("luca").lagomath.ndarraytype;
 
 const SceneKind = enum { multi_root, one_root, cylinder, sphere200, sphere2000 };
 const MeshFrame = enum { initial, deformed };
@@ -368,7 +368,7 @@ fn makeMesh(
                     .gain = 0.2,
                     .offset = 0.8,
                 } };
-                const sources = try outer_alloc.alloc(@import("riley/zig/shaderpipe.zig").Register, 1);
+                const sources = try outer_alloc.alloc(@import("luca").shaderpipe.Register, 1);
                 sources[0] = .{ .kind = .channel, .index = 1 };
                 shaders.mono_pipe = .{
                     .stages = stages,

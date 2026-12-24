@@ -6,14 +6,14 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const meshtypes = @import("meshtypes.zig");
+const MeshType = @import("luca").MeshType;
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 
-const ndarray = @import("ndarray.zig");
-const cameraprojops = @import("cameraprojops.zig");
-const imageio = @import("imageio.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
+const cameraprojops = @import("luca").cameraprojops;
+const imageio = @import("luca").imageio;
 const rasterconfig = @import("rasterconfig.zig");
 const report = @import("report.zig");
 
@@ -183,7 +183,7 @@ pub const SaveOverlap = struct {
         slot: *SaveSlot,
         meta: RenderedFrameMeta,
         report_storage: *report.FrameReportStorage,
-        prep_meshes: []const meshtypes.MeshPrepared,
+        mesh_types: []const MeshType,
     ) !void {
         const coordinator = self.coordinator orelse unreachable;
         try publishRenderedSlot(
@@ -192,7 +192,7 @@ pub const SaveOverlap = struct {
             slot,
             meta,
             report_storage,
-            prep_meshes,
+            mesh_types,
         );
     }
 
@@ -258,7 +258,7 @@ pub const SaveOverlap = struct {
                 .time_start_frame = job.time_start_frame,
             },
             &job.ctx.report_storage,
-            job.ctx.prep_meshes,
+            job.ctx.mesh_types,
         );
     }
 };
@@ -341,7 +341,7 @@ pub fn publishRenderedSlot(
     slot: *SaveSlot,
     meta: RenderedFrameMeta,
     report_storage: *report.FrameReportStorage,
-    prep_meshes: []const meshtypes.MeshPrepared,
+    mesh_types: []const MeshType,
 ) !void {
     slot.camera = meta.camera;
     slot.camera_idx = meta.camera_idx;
@@ -358,7 +358,7 @@ pub fn publishRenderedSlot(
     slot.total_nodes_num = meta.total_nodes_num;
     slot.total_elems_num = meta.total_elems_num;
     slot.total_elems_in_image = meta.total_elems_in_image;
-    slot.nodes_per_elem = report.calcNodesPerElem(prep_meshes);
+    slot.nodes_per_elem = report.calcNodesPerElem(mesh_types);
     slot.actual_tile_size = meta.actual_tile_size;
     slot.time_start_frame = meta.time_start_frame;
 

@@ -20,7 +20,7 @@ const multiroot = @import("tests/test_verif_multiroot.zig");
 
 comptime {
     // Keep the framing unit tests previously reached through legacy verification.
-    _ = @import("riley/zig/cameraframeops.zig");
+    _ = @import("luca").cameraframeops;
     if (buildconfig.F != f64 or buildconfig.config.simd != .on) {
         @compileError("test_verif.zig requires precision=f64 and simd=on");
     }

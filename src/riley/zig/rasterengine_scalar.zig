@@ -6,19 +6,19 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("matslice.zig");
-const ndarray = @import("ndarray.zig");
+const matslice = @import("luca").lagomath.matslice;
+const ndarray = @import("luca").lagomath.ndarraytype;
 const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const rasterconfig = @import("rasterconfig.zig");
 const meshtypes = @import("meshtypes.zig");
-const shadertypes = @import("shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const tol = buildconfig.config.tol;
-const cameraprojops = @import("cameraprojops.zig");
+const cameraprojops = @import("luca").cameraprojops;
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const report = @import("report.zig");

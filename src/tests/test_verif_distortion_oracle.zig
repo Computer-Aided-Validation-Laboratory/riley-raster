@@ -12,11 +12,11 @@ const F = buildconfig.F;
 const S = buildconfig.SimdWidth;
 const VecSB = buildconfig.VecSB;
 const VecSF = buildconfig.VecSF;
-const cam = @import("../riley/zig/cameraprojops.zig");
-const csvio = @import("../riley/zig/csvio.zig");
+const cam = @import("luca").cameraprojops;
+const csvio = @import("luca").csvio;
 const fullfixtures = @import("../dev_support/fullfixtures.zig");
-const cm = @import("../riley/zig/cameramodels.zig");
-const Mat22F = @import("../riley/zig/matstack.zig").Mat22F;
+const cm = @import("luca").cameramodels;
+const Mat22F = @import("luca").Mat22F;
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const cases_path = "gold/verif/distortion_oracle_cases.csv";

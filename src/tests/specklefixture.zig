@@ -9,14 +9,14 @@
 //! Test-only scenes and image assertions shared by procedural speckle integration tests.
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameratypes.zig");
-const fieldtypes = @import("../riley/zig/fieldtypes.zig");
+const camera = @import("luca").cameratypes;
+const fieldtypes = @import("luca").fieldtypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
-const rotation = @import("../riley/zig/rotation.zig");
-const speckleparams = @import("../riley/zig/speckleparams.zig");
-const vecstack = @import("../riley/zig/vecstack.zig");
+const rotation = @import("luca").rotation;
+const speckleparams = @import("luca").speckleparams;
+const vecstack = @import("luca").lagomath.vectype;
 
 const F = buildconfig.F;
 const frame_pixels = 24 * 32;
@@ -70,9 +70,9 @@ pub fn initScene(
         .camera_input = .{
             .pixels_num = .{ 32, 24 },
             .pixels_size = .{ 0.05 * unit_scale, 0.05 * unit_scale },
-            .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 * unit_scale }),
+            .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 * unit_scale }),
             .rot_world = rotation.Rotation.init(0, 0, 0),
-            .roi_cent_world = vecstack.Vec3F.initZeros(),
+            .roi_cent_world = @import("luca").Vec3F.initZeros(),
             .focal_length = 2 * unit_scale,
             .sub_sample = 2,
         },

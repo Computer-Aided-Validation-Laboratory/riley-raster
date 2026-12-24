@@ -6,26 +6,26 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("../riley/zig/shaderfunc.zig");
+const shaderfunc = @import("luca").shaderfunc;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const shadertypes = @import("luca").shadertypes;
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 
 const benchcommon = @import("../dev_support/benchcommon.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
-const rotation = @import("../riley/zig/rotation.zig");
+const camera = @import("luca").cameraprojops;
+const rotation = @import("luca").rotation;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const meshio = @import("../riley/zig/meshio.zig");
+const cameraops = @import("luca").cameraframeops;
+const iio = @import("luca").imageio;
+const meshio = @import("luca").meshio;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const sceneops = @import("../riley/zig/sceneops.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
+const sceneops = @import("luca").sceneops;
+const ndarray = @import("luca").lagomath.ndarraytype;
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
+const shaderops = @import("luca").shaderops;
 
 const F = buildconfig.F;
 const CameraInput = cameratypes.CameraInput;

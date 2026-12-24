@@ -6,34 +6,34 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("../riley/zig/shaderfunc.zig");
-const cameramodels = @import("../riley/zig/cameramodels.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
+const shaderfunc = @import("luca").shaderfunc;
+const cameramodels = @import("luca").cameramodels;
+const shadertypes = @import("luca").shadertypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const std = @import("std");
 const riley = @import("../riley/zig/riley.zig");
-const meshio = @import("../riley/zig/meshio.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
-const uvio = @import("../riley/zig/uvio.zig");
-const csvio = @import("../riley/zig/csvio.zig");
+const meshio = @import("luca").meshio;
+const iio = @import("luca").imageio;
+const textypes = @import("luca").texturetypes;
+const uvio = @import("luca").uvio;
+const csvio = @import("luca").csvio;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const so = @import("../riley/zig/shaderops.zig");
-const shaderpipe = @import("../riley/zig/shaderpipe.zig");
+const so = @import("luca").shaderops;
+const shaderpipe = @import("luca").shaderpipe;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const CameraPrepared = @import("../riley/zig/cameraprojops.zig").CameraPrepared;
-const CameraInput = @import("../riley/zig/cameratypes.zig").CameraInput;
+const CameraPrepared = @import("luca").cameraprojops.CameraPrepared;
+const CameraInput = @import("luca").cameratypes.CameraInput;
 const DistortParams = cameramodels.DistortParams;
-const SubPixelCenterMap = @import("../riley/zig/cameratypes.zig").SubPixelCenterMap;
-const cameraops = @import("../riley/zig/cameraframeops.zig");
-const Rotation = @import("../riley/zig/rotation.zig").Rotation;
+const SubPixelCenterMap = @import("luca").cameratypes.SubPixelCenterMap;
+const cameraops = @import("luca").cameraframeops;
+const Rotation = @import("luca").rotation.Rotation;
 const report = @import("../riley/zig/report.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const scalingpolicy = @import("../riley/zig/scalingpolicy.zig");
-const sceneops = @import("../riley/zig/sceneops.zig");
-const NDArray = @import("../riley/zig/ndarray.zig").NDArray;
+const sceneops = @import("luca").sceneops;
+const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
 const tcfg = @import("testconfig.zig");
 const Timestamp = std.Io.Clock.Timestamp;
 const orch = @import("orchestration.zig");
@@ -491,7 +491,7 @@ pub const ShaderType = enum {
     func,
     func_rgb,
 };
-const TextureSampleConfig = @import("../riley/zig/texturetypes.zig").TexSampConfig;
+const TextureSampleConfig = @import("luca").texturetypes.TexSampConfig;
 pub const TexFuncCoordMode = enum { uv, param, world_reference };
 pub const TexFuncCase = struct {
     builtin: shaderfunc.FuncShaderBuiltin,

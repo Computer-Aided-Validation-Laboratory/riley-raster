@@ -6,7 +6,7 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("riley/zig/cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
 
 const benchargs = @import("dev_support/benchargs.zig");
@@ -16,11 +16,11 @@ const common = @import("dev_support/benchcommon.zig");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const riley = @import("riley/zig/riley.zig");
-const cam = @import("riley/zig/cameraprojops.zig");
+const cam = @import("luca").cameraprojops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("riley/zig/imageio.zig");
-const textypes = @import("riley/zig/texturetypes.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
+const iio = @import("luca").imageio;
+const textypes = @import("luca").texturetypes;
+const Rotation = @import("luca").rotation.Rotation;
 const F = buildconfig.F;
 
 const config = common.BenchConfig{ .run = .all };

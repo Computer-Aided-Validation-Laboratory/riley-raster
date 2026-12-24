@@ -6,14 +6,14 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const cameraprojops = @import("cameraprojops.zig");
-const ndarray = @import("ndarray.zig");
+const cameraprojops = @import("luca").cameraprojops;
+const ndarray = @import("luca").lagomath.ndarraytype;
 const subpxframe_globbuff = @import("subpxframe_globbuff.zig");
-const parachunkexec = @import("parachunkexec.zig");
+const parachunkexec = @import("luca").parachunkexec;
 
 const S = buildconfig.SimdWidth;
 const VecSF = buildconfig.VecSF;

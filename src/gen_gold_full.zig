@@ -21,7 +21,7 @@ const gen_shaderpipe = @import("tests/test_full_shaderpipe.zig");
 const gen_failed_distortion = @import(
     "gengold/gen_gold_failed_distortion.zig",
 );
-const iio = @import("riley/zig/imageio.zig");
+const iio = @import("luca").imageio;
 const policy = @import("dev_support/testpolicy.zig");
 const tcfg = @import("dev_support/testconfig.zig");
 

@@ -6,6 +6,7 @@
 #
 # Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 # --------------------------------------------------------------------------------------
+import os
 import subprocess
 import sys
 import shutil
@@ -139,91 +140,43 @@ class MultiBuildExt(build_ext):
         if not out_dir.is_dir():
             out_dir.mkdir(exist_ok=True, parents=True)
 
-        zig_source = PROJECT_ROOT / "src" / "riley" / "zig" / "c-riley.zig"
-        zig_lib_output = out_dir / lib_link_name("c_riley")
-
-        print(80 * "-")
-        print("Zig: Building Shared Library")
-        print(f"Source: {zig_source}")
-        print(f"Target: {zig_lib_output}")
-        print(80 * "-")
-
         system = platform.system().lower()
-        is_windows = system == "windows"
-        is_darwin = system == "darwin"
         zig_target_args = []
-        zig_soname_args = []
-        if is_windows:
+        if system == "windows":
             target_triple = _zig_toolchain.get_windows_target_triple()
-            zig_target_args = ["-target", target_triple]
+            zig_target_args = [f"-Dtarget={target_triple}"]
             if target_triple == "x86_64-windows-msvc":
-                zig_target_args.append("-mcpu=x86_64_v3")
-        elif is_darwin:
-            macos_arch = platform.machine().lower()
-            if macos_arch in ("arm64", "aarch64"):
-                macos_target_arch = "aarch64"
-            elif macos_arch in ("x86_64", "amd64"):
-                macos_target_arch = "x86_64"
+                zig_target_args.append("-Dcpu=x86_64_v3")
+        elif system == "darwin":
+            arch = platform.machine().lower()
+            if arch in ("arm64", "aarch64"):
+                arch = "aarch64"
+            elif arch in ("x86_64", "amd64"):
+                arch = "x86_64"
             else:
-                raise RuntimeError(
-                    "Unsupported macOS architecture for Zig build: "
-                    f"{macos_arch}"
-                )
-            zig_target_args = ["-target", f"{macos_target_arch}-macos.11.0"]
-            zig_soname_args = [
-                "-install_name",
-                f"@rpath/{lib_link_name('c_riley')}",
-            ]
-        else:
-            zig_soname_args = [f"-fsoname={lib_link_name('c_riley')}"]
-            if system == "linux":
-                linux_arch = platform.machine().lower()
-                if linux_arch == "x86_64":
-                    zig_target_args = ["-mcpu=x86_64_v3"]
-                elif linux_arch in ("aarch64", "arm64"):
-                    zig_target_args = ["-mcpu=baseline"]
+                raise RuntimeError(f"Unsupported macOS architecture for Zig build: {arch}")
+            zig_target_args = [f"-Dtarget={arch}-macos.11.0"]
+        elif system == "linux":
+            arch = platform.machine().lower()
+            if arch == "x86_64":
+                zig_target_args = ["-Dcpu=x86_64_v3"]
+            elif arch in ("aarch64", "arm64"):
+                zig_target_args = ["-Dcpu=baseline"]
 
+        forks = os.environ.get("RILEY_ZIG_FORKS", "")
         zig_build = [
-            "build-lib",
-            "-dynamic",
-            "-O",
-            "ReleaseFast",
-            "-lc",
-            "-fstrip",
-            *zig_soname_args,
-            f"-femit-bin={zig_lib_output}",
+            "build",
+            "python-library",
+            "-Doptimize=ReleaseFast",
+            "-Dstrip=true",
+            "--prefix",
+            str(out_dir.resolve()),
             *zig_target_args,
-            *[f"-I{d}" for d in self.include_dirs],
-            str(zig_source),
+            *(f"--fork={path}" for path in forks.split(os.pathsep) if path),
         ]
-
-        print(f"Zig build command:\nzig {' '.join(zig_build)}\n")
-
-        zig_runner = _zig_toolchain.select_zig_runner()
-
-        try:
-            subprocess.check_call(
-                zig_runner + zig_build
-            )
-            print("Zig build successful\n")
-
-            if is_windows:
-                # Copy import library to c_riley.lib if named c-riley.lib
-                zig_lib_name_win = f"{zig_source.stem}.lib"
-                zig_lib_path_win = out_dir / zig_lib_name_win
-                target_lib_path_win = out_dir / "c_riley.lib"
-                if (
-                    zig_lib_path_win.is_file()
-                    and zig_lib_path_win != target_lib_path_win
-                ):
-                    shutil.copy2(zig_lib_path_win, target_lib_path_win)
-                    print(
-                        f"Copied import library to:\n    {target_lib_path_win}"
-                    )
-
-        except subprocess.CalledProcessError as e:
-            print(f"Zig build failed: {e}")
-            raise
+        subprocess.check_call(
+            _zig_toolchain.select_zig_runner() + zig_build, cwd=PROJECT_ROOT
+        )
 
     def run(self):
         ensure_python_package_data()

@@ -6,11 +6,11 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
-const cam = @import("../riley/zig/cameraprojops.zig");
+const cam = @import("luca").cameraprojops;
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
+const textypes = @import("luca").texturetypes;
 
 pub fn parseHullMode(hull: *rastcfg.SingleRootHullConfig, value: []const u8) !void {
     // Existing paper benchmark commands use the two combined presets.

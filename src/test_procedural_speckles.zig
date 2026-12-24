@@ -9,5 +9,5 @@
 
 test {
     _ = @import("tests/test_procedural_speckles_integration.zig");
-    _ = @import("riley/zig/speckleops.zig");
+    _ = @import("luca").speckleops;
 }

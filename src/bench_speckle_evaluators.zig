@@ -14,24 +14,24 @@
 //! The full-render image hash is computed after timing.
 const std = @import("std");
 const builtin = @import("builtin");
-const cameratypes = @import("riley/zig/cameratypes.zig");
-const cameraprojops = @import("riley/zig/cameraprojops.zig");
-const cameraframeops = @import("riley/zig/cameraframeops.zig");
-const meshio = @import("riley/zig/meshio.zig");
+const cameratypes = @import("luca").cameratypes;
+const cameraprojops = @import("luca").cameraprojops;
+const cameraframeops = @import("luca").cameraframeops;
+const meshio = @import("luca").meshio;
 const riley = @import("riley/zig/riley.zig");
-const sceneops = @import("riley/zig/sceneops.zig");
-const uvio = @import("riley/zig/uvio.zig");
-const policy = @import("riley/zig/speckleconfig.zig");
-const speckle = @import("riley/zig/speckleops.zig");
+const sceneops = @import("luca").sceneops;
+const uvio = @import("luca").uvio;
+const policy = @import("luca").speckleconfig;
+const speckle = @import("luca").speckleops;
 const bench = @import("dev_support/specklebench.zig");
 const build = @import("riley/zig/buildconfig.zig");
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const fieldtypes = @import("riley/zig/fieldtypes.zig");
-const shadertypes = @import("riley/zig/shadertypes.zig");
-const texturetypes = @import("riley/zig/texturetypes.zig");
+const fieldtypes = @import("luca").fieldtypes;
+const shadertypes = @import("luca").shadertypes;
+const texturetypes = @import("luca").texturetypes;
 const rasterconfig = @import("riley/zig/rasterconfig.zig");
-const imageio = @import("riley/zig/imageio.zig");
-const physical = @import("riley/zig/speckleparams.zig");
+const imageio = @import("luca").imageio;
+const physical = @import("luca").speckleparams;
 
 const F = build.F;
 const grid_defaults: speckle.GridParams = .{};
@@ -524,7 +524,7 @@ fn hashRenderOutput(values: []const F) ![64]u8 {
 
 fn cameraInput(sim: meshio.SimData, opts: Options) cameratypes.CameraInput {
     const pixel_size: [2]F = .{ 5.3e-6, 5.3e-6 };
-    const rotation = @import("riley/zig/rotation.zig").Rotation.init(0, 0, 0);
+    const rotation = @import("luca").rotation.Rotation.init(0, 0, 0);
     return .{ .pixels_num = opts.pixels(), .pixels_size = pixel_size, .pos_world = cameraframeops.posFillFrameFromRot(&sim.coords, opts.pixels(), pixel_size, 0.05, rotation, 1.15), .rot_world = rotation, .roi_cent_world = sceneops.boundsCenter(&sim.coords), .focal_length = 0.05, .sub_sample = 1, .subpixel_center_map = .per_tile };
 }
 
@@ -716,7 +716,7 @@ const TestFixture = struct {
 const smoke: Options = .{ .width = 32, .height = 24, .frames = 2, .cells_u = 4, .cells_v = 3 };
 
 test "speckle benchmark rejects occluded samples but keeps closer depth updates" {
-    const NDArray = @import("riley/zig/ndarray.zig").NDArray;
+    const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();

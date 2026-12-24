@@ -6,9 +6,9 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const camera = @import("luca").cameraprojops;
 const gk = @import("../riley/zig/geometrykernels.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 

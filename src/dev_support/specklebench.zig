@@ -19,28 +19,28 @@ const VecSF = build.VecSF;
 const VecSB = build.VecSB;
 const VecBits = @Vector(S, @Int(.unsigned, @bitSizeOf(F)));
 const VecSum = @Vector(S, u64);
-const cameraprojops = @import("../riley/zig/cameraprojops.zig");
+const cameraprojops = @import("luca").cameraprojops;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const meshhit = @import("../riley/zig/meshhit.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
 const frontend = @import("../riley/zig/rasterfrontend.zig");
 const elemtilebin = @import("../riley/zig/elemtilebinning.zig");
 const meshpipe = @import("../riley/zig/meshpipeline.zig");
 const HullAdaptive = @import("../riley/zig/hulladaptive.zig").HullAdaptive;
 const HullMultiRoot = @import("../riley/zig/hullmultiroot.zig").HullMultiRoot;
 const geom = @import("../riley/zig/geometrykernels.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
-const texturetypes = @import("../riley/zig/texturetypes.zig");
-const speckle = @import("../riley/zig/speckleops.zig");
+const shadertypes = @import("luca").shadertypes;
+const texturetypes = @import("luca").texturetypes;
+const speckle = @import("luca").speckleops;
 const policy = @import("../riley/zig/scalingpolicy.zig");
-const pce = @import("../riley/zig/parachunkexec.zig");
+const pce = @import("luca").parachunkexec;
 const report = @import("../riley/zig/report.zig");
 const config = @import("../riley/zig/rasterconfig.zig");
 const simd = @import("../riley/zig/rasterengine_simd.zig");
 const backend = if (build.config.simd == .on) simd else @import("../riley/zig/rasterengine_scalar.zig");
 const GK = geom.Tri6Kernel();
 const N = GK.nodes_num;
-const NH = geom.MeshType.tri6.getNumHullPoints();
+const NH = geom.getNumHullPoints(.tri6);
 
 pub const workload_mode = "static-geometry-depth-accumulator-shaderpipe";
 
@@ -143,7 +143,7 @@ const Scratch = struct {
 
 /// The only shader difference is the output sink. UV interpolation uses the
 /// same scalar helper and SIMD multiply/add order as the production UV shader.
-const texops = @import("../riley/zig/textureops.zig");
+const texops = @import("luca").textureops;
 const TextureShader = shadertypes.TexPrepared(u8, 1);
 
 fn SinkKernel(comptime kernel_index: ?usize, comptime filter: texturetypes.TexSampConfig) type {
@@ -315,7 +315,7 @@ pub const Geometry = struct {
                 for (frame.frame_workspace.vis_orig_elem_inds, 0..) |original_idx, visible_idx| {
                     slots[original_idx] = prepared.slot_by_visible_elem.get(visible_idx);
                 }
-                remapped.slot_by_visible_elem = @import("../riley/zig/vecslice.zig").VecSlice(u32).init(slots);
+                remapped.slot_by_visible_elem = @import("luca").lagomath.vecslice.VecSlice(u32).init(slots);
                 multiroot_hulls = remapped;
             }
         }
@@ -449,7 +449,7 @@ test "speckle benchmark accumulator masks lanes and reduces deterministically" {
 }
 
 test "speckle benchmark sink UV interpolation matches production grayscale shader" {
-    const MatSlice = @import("../riley/zig/matslice.zig").MatSlice;
+    const MatSlice = @import("luca").lagomath.matslice.MatSlice;
     // Test this benchmark's interpolation/output boundary, not the evaluator accuracy matrix.
     const params: speckle.GridParams = .{ .pattern = .gaussian, .cells_per_uv = .{ 3.25, 2.75 } };
     const default_config = comptime params.resolve() catch unreachable;

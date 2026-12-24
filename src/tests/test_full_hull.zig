@@ -6,14 +6,14 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("../riley/zig/shaderfunc.zig");
+const shaderfunc = @import("luca").shaderfunc;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const shadertypes = @import("luca").shadertypes;
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
+const camera = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
 const common = @import("../dev_support/tests.zig");
 const common_full = @import("../dev_support/fullfixtures.zig");
 const fullcase_hull = @import("fullcase_hull.zig");
@@ -23,7 +23,7 @@ const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
+const shaderops = @import("luca").shaderops;
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;

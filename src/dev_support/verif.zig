@@ -6,21 +6,21 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
-const cam = @import("../riley/zig/cameraprojops.zig");
-const csvio = @import("../riley/zig/csvio.zig");
+const cam = @import("luca").cameraprojops;
+const csvio = @import("luca").csvio;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const matrix = @import("../riley/zig/matstack.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
+const iio = @import("luca").imageio;
+const matrix = @import("luca").lagomath.mattype;
+const ndarray = @import("luca").lagomath.ndarraytype;
 const newton = @import("../riley/zig/newton.zig");
 const frontend = @import("../riley/zig/rasterfrontend.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
-const shapefun = @import("../riley/zig/shapefun.zig");
-const vecstack = @import("../riley/zig/vecstack.zig");
+const shapefun = @import("luca").shapefun;
+const vecstack = @import("luca").lagomath.vectype;
 
 pub const Vec3 = struct {
     x: F,
@@ -157,7 +157,7 @@ pub fn fordMapWorldForMeshType(
 fn worldToCamera(
     camera: *const cam.CameraPrepared,
     world_point: Vec3,
-) vecstack.Vec3F {
+) @import("luca").Vec3F {
     return matrix.Mat44Ops.mulVec3(
         F,
         camera.world_to_cam_mat,

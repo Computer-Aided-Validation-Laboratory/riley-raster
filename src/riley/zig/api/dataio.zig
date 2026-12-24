@@ -9,10 +9,10 @@
 
 //! Public load/save operations for meshes, UVs, images, cameras and calibration data.
 
-const meshio = @import("../meshio.zig");
-const uvio = @import("../uvio.zig");
-const imageio = @import("../imageio.zig");
-const cameraio = @import("../cameraio.zig");
+const meshio = @import("luca").meshio;
+const uvio = @import("luca").uvio;
+const imageio = @import("luca").imageio;
+const cameraio = @import("luca").cameraio;
 
 // --------------------------------------------------------------------------------------
 // Mesh Data

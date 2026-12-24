@@ -6,7 +6,7 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const rendergroups = @import("riley/zig/rendergroups.zig");
+const rendergroups = @import("luca").rendergroups;
 const std = @import("std");
 
 const benchargs = @import("dev_support/benchargs.zig");

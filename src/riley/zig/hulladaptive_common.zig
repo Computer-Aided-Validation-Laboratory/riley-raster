@@ -9,7 +9,7 @@
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const cameraprojops = @import("cameraprojops.zig");
+const cameraprojops = @import("luca").cameraprojops;
 const geometrykernels = @import("geometrykernels.zig");
 const rasterconfig = @import("rasterconfig.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
@@ -22,7 +22,7 @@ pub fn Points(comptime N: usize) type {
         for (std.enums.values(geometrykernels.MeshType)) |mt| {
             if (mt.getNodesNum() == N) {
                 if (mt == .tri3) break :blk 0;
-                break :blk mt.getNumHullPoints();
+                break :blk geometrykernels.getNumHullPoints(mt);
             }
         }
         break :blk 0;

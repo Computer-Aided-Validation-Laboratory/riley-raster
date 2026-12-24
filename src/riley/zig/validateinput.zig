@@ -6,25 +6,25 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("shaderfunc.zig");
-const cameramodels = @import("cameramodels.zig");
-const cameratypes = @import("cameratypes.zig");
+const shaderfunc = @import("luca").shaderfunc;
+const cameramodels = @import("luca").cameramodels;
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("meshtypes.zig");
-const shadertypes = @import("shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
-const cameraprojops = @import("cameraprojops.zig");
-const imageops = @import("imageops.zig");
-const imageio = @import("imageio.zig");
+const cameraprojops = @import("luca").cameraprojops;
+const imageops = @import("luca").imageops;
+const imageio = @import("luca").imageio;
 const meshpipeline = @import("meshpipeline.zig");
-const ndarray = @import("ndarray.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
 const rasterconfig = @import("rasterconfig.zig");
 const report = @import("report.zig");
-const shaderops = @import("shaderops.zig");
-const shaderpipe = @import("shaderpipe.zig");
-const speckleparams = @import("speckleparams.zig");
-const texturetypes = @import("texturetypes.zig");
-const validatearrays = @import("validatearrays.zig");
+const shaderops = @import("luca").shaderops;
+const shaderpipe = @import("luca").shaderpipe;
+const speckleparams = @import("luca").speckleparams;
+const texturetypes = @import("luca").texturetypes;
+const validatearrays = @import("luca").validatearrays;
 
 const F = buildconfig.F;
 const pipe_cfg = buildconfig.config.shaderpipe;
@@ -551,7 +551,7 @@ fn checkCamInp(cam_inp: cameratypes.CameraInput) InputValidationError!void {
         return error.InvalidCameraRoi;
     }
 
-    if (!isFiniteSlice(cam_inp.rot_world.matrix.asSlice())) {
+    if (!isFiniteSlice(@as(*const [9]F, @ptrCast(&cam_inp.rot_world.matrix.mat)))) {
         return error.InvalidCameraRotation;
     }
     if (!isValidRotationMatrix(cam_inp.rot_world.matrix)) {
@@ -1146,7 +1146,7 @@ fn isFinite2D(comptime N1: usize, comptime N2: usize, arr: *const [N1][N2]F) boo
 }
 
 fn isFiniteVec3(vec_val: anytype) bool {
-    return isFiniteSlice(vec_val.asSlice());
+    return isFiniteSlice(&vec_val.vec);
 }
 
 test "raster configuration rejects invalid distortion edge spacing" {

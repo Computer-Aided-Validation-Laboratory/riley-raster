@@ -6,20 +6,20 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const rendergroups = @import("../riley/zig/rendergroups.zig");
+const rendergroups = @import("luca").rendergroups;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const camera = @import("luca").cameraprojops;
 const common = @import("../dev_support/tests.zig");
 const common_full = @import("../dev_support/fullfixtures.zig");
 const gengold_io = @import("../gengold/gen_gold_full_image_output.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const imageops = @import("../riley/zig/imageops.zig");
+const iio = @import("luca").imageio;
+const imageops = @import("luca").imageops;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");

@@ -10,23 +10,23 @@ const bernstein = @import("bernstein.zig");
 const elemfacing = @import("elemfacing.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
-const rotation = @import("rotation.zig");
+const rotation = @import("luca").rotation;
 const meshtypes = @import("meshtypes.zig");
-const cameramodels = @import("cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
-const vecstack = @import("vecstack.zig");
+const vecstack = @import("luca").lagomath.vectype;
 const vecsimd = @import("vecsimd.zig");
-const ndarray = @import("ndarray.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const tol = buildconfig.config.tol;
-const cameraprojops = @import("cameraprojops.zig");
-const shapefun = @import("shapefun.zig");
-const matstack = @import("matstack.zig");
+const cameraprojops = @import("luca").cameraprojops;
+const shapefun = @import("luca").shapefun;
+const matstack = @import("luca").lagomath.mattype;
 const rasterconfig = @import("rasterconfig.zig");
 
 const geometrykernels = @import("geometrykernels.zig");
-const distortbounds = @import("distortbounds.zig");
+const distortbounds = @import("luca").distortbounds;
 const elemtilebinning = @import("elemtilebinning.zig");
 const hulledge = @import("hulledge.zig");
 
@@ -531,7 +531,7 @@ pub fn prepareVisibleAdaptiveHullsRange(
     if (MT == .tri3) return;
 
     const N = comptime MT.getNodesNum();
-    const NH = comptime MT.getNumHullPoints();
+    const NH = comptime geometrykernels.getNumHullPoints(MT);
 
     for (visible_start..visible_end) |pp| {
         if (root_classes.len != 0 and root_classes[pp] == .multi_root) continue;
@@ -865,9 +865,9 @@ fn initTestCullCameraWithDistort(
         .{
             .pixels_num = .{ 10, 10 },
             .pixels_size = .{ 0.01, 0.01 },
-            .pos_world = vecstack.Vec3F.initZeros(),
+            .pos_world = @import("luca").Vec3F.initZeros(),
             .rot_world = rotation.Rotation.init(0, 0, 0),
-            .roi_cent_world = vecstack.Vec3F.initZeros(),
+            .roi_cent_world = @import("luca").Vec3F.initZeros(),
             .focal_length = 1.0,
             .sub_sample = 1,
             .distort = distort.paramsFromModel(),
@@ -911,17 +911,17 @@ fn initTestCullCameraManual(distort: cameramodels.DistortModel) cameraprojops.Ca
         .pixels_num = .{ 10, 10 },
         .principal_point_px = .{ 5, 5 },
         .pixels_size = .{ 0.01, 0.01 },
-        .pos_world = vecstack.Vec3F.initZeros(),
+        .pos_world = @import("luca").Vec3F.initZeros(),
         .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .roi_cent_world = @import("luca").Vec3F.initZeros(),
         .focal_length = 1.0,
         .sub_sample = 1,
         .background_value = 0.0,
         .sensor_size = .{ 0.1, 0.1 },
         .image_dims = .{ 0.1, 0.1 },
         .image_dist = 1.0,
-        .cam_to_world_mat = matstack.Mat44F.initIdentity(),
-        .world_to_cam_mat = matstack.Mat44F.initIdentity(),
+        .cam_to_world_mat = @import("luca").Mat44F.initIdentity(),
+        .world_to_cam_mat = @import("luca").Mat44F.initIdentity(),
         .distort = distort,
         .psf = .{ .pixel_box = .{} },
         .prep_psf = .{},

@@ -8,7 +8,6 @@
 // --------------------------------------------------------------------------------------
 const std = @import("std");
 const buildoptions = @import("src/riley/zig/buildoptions.zig");
-const speckleconfig = @import("src/riley/zig/speckleconfig.zig");
 
 const riley_version = std.SemanticVersion{
     .major = 2026,
@@ -67,17 +66,21 @@ pub fn build(b: *std.Build) void {
             "enable-all-evaluators",
             "Enable experimental native evaluator and neighbor overrides",
         ) orelse defaults.enable_all_evaluators,
-        .speckle_mask_resolution = std.enums.fromInt(speckleconfig.MaskResolution, mask_samples) orelse
+        .speckle_mask_resolution = std.enums.fromInt(buildoptions.MaskResolution, mask_samples) orelse
             @panic("Supported -Dspeckle-mask-samples-per-cell values are 8, 12, and 16."),
     };
 
     const paper_smoke = b.option(bool, "paper-smoke", "Reduce paper verification workloads") orelse false;
     const build_options_module = createBuildOptionsModule(b, options, paper_smoke);
+    const luca = lucaModule(b, target, optimize, options);
+    build_options_module.addImport("luca", luca);
     const riley_module = b.addModule("riley", .{
         .root_source_file = b.path("src/riley/zig/api.zig"),
         .target = target,
         .optimize = optimize,
     });
+    riley_module.addImport("luca", luca);
+    riley_module.addImport("build_options", build_options_module);
     const shared_lib = addRileySharedLibrary(
         b,
         target,
@@ -92,6 +95,19 @@ pub fn build(b: *std.Build) void {
     );
     b.installArtifact(shared_lib);
 
+    const python_lib = b.addLibrary(.{
+        .linkage = .dynamic,
+        .name = "c_riley",
+        .root_module = shared_lib.root_module,
+    });
+    python_lib.install_name = "@rpath/libc_riley.dylib";
+    const python_install = b.addInstallArtifact(python_lib, .{
+        .dest_dir = .{ .override = .prefix },
+        .implib_dir = if (target.result.os.tag == .windows) .{ .override = .prefix } else .disabled,
+    });
+    b.step("python-library", "Build the native library for the Python package")
+        .dependOn(&python_install.step);
+
     const abi_module = b.createModule(.{
         .root_source_file = b.path("src/test_c_abi.zig"),
         .target = target,
@@ -103,6 +119,8 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    abi_module.addImport("luca", luca);
+    abi_module.addImport("build_options", build_options_module);
     abi_module.addImport("riley_c", c_header.createModule());
     abi_module.addIncludePath(b.path("src/riley/cython"));
     abi_module.addCSourceFile(.{
@@ -167,6 +185,7 @@ pub fn build(b: *std.Build) void {
             strip,
             build_options_module,
             riley_module,
+            luca,
             entry,
         );
         test_step.dependOn(&test_run.step);
@@ -195,6 +214,7 @@ pub fn build(b: *std.Build) void {
                     strip,
                     createBuildOptionsModule(b, config_options, false),
                     riley_module,
+                    lucaModule(b, target, optimize, config_options),
                     .{
                         .step_name = b.fmt("test-configs-{s}-{s}-{s}-mask-{d}", .{
                             @tagName(config_precision),
@@ -635,6 +655,7 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
             .link_libc = true,
+            .imports = &.{.{ .name = "luca", .module = lucaModule(b, target, optimize, defaults) }},
         }),
     });
 
@@ -682,6 +703,7 @@ fn addTestRunStep(
     strip: bool,
     build_options_module: *std.Build.Module,
     riley_module: *std.Build.Module,
+    luca: *std.Build.Module,
     entry: TestEntry,
 ) *std.Build.Step.Run {
     const test_module = b.createModule(.{
@@ -693,6 +715,7 @@ fn addTestRunStep(
     });
     test_module.addImport("build_options", build_options_module);
     test_module.addImport("riley", riley_module);
+    test_module.addImport("luca", luca);
 
     test_module.addImport("default_test_runner", b.createModule(.{
         .root_source_file = std.Build.LazyPath.zig_lib.path(b, "compiler/test_runner.zig"),
@@ -779,6 +802,24 @@ fn addBenchInstallStep(
         ),
     });
     return b.addInstallArtifact(executable, .{});
+}
+
+fn lucaModule(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    options: buildoptions.Options,
+) *std.Build.Module {
+    return b.dependency("luca", .{
+        .target = target,
+        .optimize = optimize,
+        .precision = options.precision,
+        .simd = options.simd,
+        .@"tol-tuning" = options.tol_tuning,
+        .@"simd-vector-width" = options.simd_vector_width,
+        .@"enable-all-evaluators" = options.enable_all_evaluators,
+        .@"speckle-mask-resolution" = options.speckle_mask_resolution,
+    }).module("luca");
 }
 
 fn createBuildOptionsModule(
@@ -882,6 +923,7 @@ fn buildWrapperImports(
         .link_libc = link_libc,
     });
     if (riley_module) |module| entry_source.addImport("riley", module);
+    entry_source.addImport("luca", build_options_module.import_table.get("luca").?);
     imports.append(b.allocator, .{
         .name = "entry_source",
         .module = entry_source,

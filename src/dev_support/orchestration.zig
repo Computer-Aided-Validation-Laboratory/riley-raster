@@ -6,26 +6,26 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const fieldtypes = @import("../riley/zig/fieldtypes.zig");
+const fieldtypes = @import("luca").fieldtypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 
-const NDArray = @import("../riley/zig/ndarray.zig").NDArray;
-const iio = @import("../riley/zig/imageio.zig");
-const meshio = @import("../riley/zig/meshio.zig");
+const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
+const iio = @import("luca").imageio;
+const meshio = @import("luca").meshio;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const sceneops = @import("../riley/zig/sceneops.zig");
+const sceneops = @import("luca").sceneops;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
-const uvio = @import("../riley/zig/uvio.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shaderpipe = @import("../riley/zig/shaderpipe.zig");
-const CameraPrepared = @import("../riley/zig/cameraprojops.zig").CameraPrepared;
-const cameraops = @import("../riley/zig/cameraframeops.zig");
-const Rotation = @import("../riley/zig/rotation.zig").Rotation;
+const textypes = @import("luca").texturetypes;
+const uvio = @import("luca").uvio;
+const shaderops = @import("luca").shaderops;
+const shaderpipe = @import("luca").shaderpipe;
+const CameraPrepared = @import("luca").cameraprojops.CameraPrepared;
+const cameraops = @import("luca").cameraframeops;
+const Rotation = @import("luca").rotation.Rotation;
 const policy = @import("testpolicy.zig");
 
 pub const default_multimesh_mesh_types = [_]gk.MeshType{

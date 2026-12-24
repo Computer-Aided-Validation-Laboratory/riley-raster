@@ -7,28 +7,28 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const paper_smoke = @import("root").build_options.paper_smoke;
-const cam = @import("riley/zig/cameraprojops.zig");
+const cam = @import("luca").cameraprojops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
-const iio = @import("riley/zig/imageio.zig");
-const matrix = @import("riley/zig/matstack.zig");
-const meshio = @import("riley/zig/meshio.zig");
+const cameraops = @import("luca").cameraframeops;
+const iio = @import("luca").imageio;
+const matrix = @import("luca").lagomath.mattype;
+const meshio = @import("luca").meshio;
 const mo = @import("riley/zig/meshpipeline.zig");
 const orch = @import("dev_support/orchestration.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const tcfg = @import("dev_support/testconfig.zig");
 const vconst = @import("dev_support/verifconstants.zig");
 const verif = @import("dev_support/verif.zig");
-const vector = @import("riley/zig/vecstack.zig");
+const vector = @import("luca").lagomath.vectype;
 const riley = @import("riley/zig/riley.zig");
-const sceneops = @import("riley/zig/sceneops.zig");
-const csvio = @import("riley/zig/csvio.zig");
-const ndarray = @import("riley/zig/ndarray.zig");
+const sceneops = @import("luca").sceneops;
+const csvio = @import("luca").csvio;
+const ndarray = @import("luca").lagomath.ndarraytype;
 
 const pixel_num: [2]u32 = if (paper_smoke) .{ 128, 128 } else .{ 1024, 1024 };
 const fov_scale: F = 1.05;
@@ -197,7 +197,7 @@ fn writeStatsCsv(
     out_dir: std.Io.Dir,
     file_name: []const u8,
     stats: CentroidStats,
-    centroid_world: vector.Vec3F,
+    centroid_world: @import("luca").Vec3F,
     scaling: cameratypes.FOVScaling,
     camera_prepared: *const cam.CameraPrepared,
     frame_coords: *const meshtypes.Coords,
@@ -259,8 +259,8 @@ fn writeStatsCsv(
 
 fn projectWorldNodeToRaster(
     camera_prepared: *const cam.CameraPrepared,
-    coord_world: vector.Vec3F,
-) vector.Vec3F {
+    coord_world: @import("luca").Vec3F,
+) @import("luca").Vec3F {
     var coord_raster = matrix.Mat44Ops.mulVec3(
         F,
         camera_prepared.world_to_cam_mat,

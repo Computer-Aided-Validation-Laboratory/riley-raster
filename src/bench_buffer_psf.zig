@@ -6,20 +6,20 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("riley/zig/cameramodels.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
+const cameramodels = @import("luca").cameramodels;
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
 const riley = @import("riley/zig/riley.zig");
-const cam = @import("riley/zig/cameraprojops.zig");
+const cam = @import("luca").cameraprojops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const meshio = @import("riley/zig/meshio.zig");
+const meshio = @import("luca").meshio;
 const meshpipe = @import("riley/zig/meshpipeline.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const frontend = @import("riley/zig/rasterfrontend.zig");
 const report = @import("riley/zig/report.zig");
 const orch = @import("dev_support/orchestration.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
+const Rotation = @import("luca").rotation.Rotation;
 const F = @import("riley/zig/buildconfig.zig").F;
 const Timestamp = std.Io.Clock.Timestamp;
 

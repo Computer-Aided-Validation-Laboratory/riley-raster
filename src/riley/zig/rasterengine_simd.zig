@@ -6,15 +6,15 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("matslice.zig");
-const ndarray = @import("ndarray.zig");
+const matslice = @import("luca").lagomath.matslice;
+const ndarray = @import("luca").lagomath.ndarraytype;
 const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const meshtypes = @import("meshtypes.zig");
-const shadertypes = @import("shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
-const cameraprojops = @import("cameraprojops.zig");
+const cameraprojops = @import("luca").cameraprojops;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
@@ -26,12 +26,12 @@ const VecSU8 = buildconfig.VecSU8;
 
 const rasterconfig = @import("rasterconfig.zig");
 const tol = cfg.tol;
-const shapefun = @import("shapefun.zig");
+const shapefun = @import("luca").shapefun;
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const report = @import("report.zig");
 const rasterengine_common = @import("rasterengine_common.zig");
-const simdops = @import("simdops.zig");
+const simdops = @import("luca").simdops;
 
 const geometrykernels = @import("geometrykernels.zig");
 const newton = @import("newton.zig");

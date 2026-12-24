@@ -7,8 +7,8 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const rasterconfig = @import("rasterconfig.zig");
-const ndarray = @import("ndarray.zig");
-const matslice = @import("matslice.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
+const matslice = @import("luca").lagomath.matslice;
 const meshtypes = @import("meshtypes.zig");
 const std = @import("std");
 const F = @import("buildconfig.zig").F;
@@ -16,7 +16,7 @@ const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const report = @import("report.zig");
 const scalingpolicy = @import("scalingpolicy.zig");
-const parachunkexec = @import("parachunkexec.zig");
+const parachunkexec = @import("luca").parachunkexec;
 const rasterreport = @import("rasterreport.zig");
 const rasterengine_common = @import("rasterengine_common.zig");
 const cfg = @import("buildconfig.zig").config;
@@ -37,7 +37,7 @@ pub fn rasterSceneGlobBuff(
     ctx_report: report.ReportContext(report_mode),
     requested_workers: u16,
     tiling: elemtilebinning.TileElemOverlaps,
-    meshes: []const meshtypes.MeshPrepared,
+    meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
     target: *subpxframe_globbuff.SubpxTarget,
     image_out_arr: *ndarray.NDArray(F),
@@ -67,7 +67,7 @@ fn rasterSceneGlobBuffImpl(
     ctx_report: report.ReportContext(report_mode),
     requested_workers: u16,
     tiling: elemtilebinning.TileElemOverlaps,
-    meshes: []const meshtypes.MeshPrepared,
+    meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
     target: *subpxframe_globbuff.SubpxTarget,
     image_out_arr: *ndarray.NDArray(F),
@@ -80,7 +80,7 @@ fn rasterSceneGlobBuffImpl(
         ctx_rast: rasterfrontend.RasterContext,
         shared_log: *report.LogType(report_mode),
         tiling: elemtilebinning.TileElemOverlaps,
-        meshes: []const meshtypes.MeshPrepared,
+        meshes: []const ?meshtypes.MeshPrepared,
         mesh_hulls: meshtypes.MeshHulls,
         target: *subpxframe_globbuff.SubpxTarget,
         worker_states: []WorkerState,

@@ -6,7 +6,7 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher)
 // --------------------------------------------------------------------------------------
-const speckleconfig = @import("speckleconfig.zig");
+pub const MaskResolution = enum(u8) { eight = 8, twelve = 12, sixteen = 16 };
 
 pub const Precision = enum {
     f32,
@@ -31,5 +31,5 @@ pub const Options = struct {
     tol_tuning: TolTuning = .accurate,
     simd_vector_width: u32 = 0,
     enable_all_evaluators: bool = false,
-    speckle_mask_resolution: speckleconfig.MaskResolution = speckleconfig.default_mask_resolution,
+    speckle_mask_resolution: MaskResolution = .twelve,
 };

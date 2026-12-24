@@ -12,7 +12,7 @@ const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const RenderMode = rastcfg.RenderMode;
 const HullMode = rastcfg.SingleRootHullMode;
 
-const ImageSaveOpts = @import("../riley/zig/imageio.zig").ImageSaveOpts;
+const ImageSaveOpts = @import("luca").imageio.ImageSaveOpts;
 
 pub const GOLD_BMP: ImageSaveOpts = .{ .format = .bmp, .file_bits = 8, .scaling = .none };
 pub const GOLD_OUTPUT_FILES: []const ImageSaveOpts = &.{

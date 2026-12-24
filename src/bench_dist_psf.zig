@@ -6,12 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("riley/zig/cameramodels.zig");
-const rendergroups = @import("riley/zig/rendergroups.zig");
-const fieldtypes = @import("riley/zig/fieldtypes.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
+const cameramodels = @import("luca").cameramodels;
+const rendergroups = @import("luca").rendergroups;
+const fieldtypes = @import("luca").fieldtypes;
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const shadertypes = @import("riley/zig/shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 
 const benchstats = @import("dev_support/benchstats.zig");
@@ -22,17 +22,17 @@ const orch = @import("dev_support/orchestration.zig");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const riley = @import("riley/zig/riley.zig");
-const cam = @import("riley/zig/cameraprojops.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
+const cam = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("riley/zig/imageio.zig");
-const meshio = @import("riley/zig/meshio.zig");
+const iio = @import("luca").imageio;
+const meshio = @import("luca").meshio;
 const meshpipe = @import("riley/zig/meshpipeline.zig");
-const sceneops = @import("riley/zig/sceneops.zig");
-const shaderops = @import("riley/zig/shaderops.zig");
+const sceneops = @import("luca").sceneops;
+const shaderops = @import("luca").shaderops;
 const report = @import("riley/zig/report.zig");
-const NDArray = @import("riley/zig/ndarray.zig").NDArray;
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
+const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
+const Rotation = @import("luca").rotation.Rotation;
 const F = buildconfig.F;
 const Timestamp = std.Io.Clock.Timestamp;
 

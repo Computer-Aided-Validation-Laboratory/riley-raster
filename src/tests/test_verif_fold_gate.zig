@@ -7,13 +7,13 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
-const csvio = @import("../riley/zig/csvio.zig");
-const fieldtypes = @import("../riley/zig/fieldtypes.zig");
+const cameratypes = @import("luca").cameratypes;
+const csvio = @import("luca").csvio;
+const fieldtypes = @import("luca").fieldtypes;
 const geometrykernels = @import("../riley/zig/geometrykernels.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
+const shaderops = @import("luca").shaderops;
+const shadertypes = @import("luca").shadertypes;
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
 const fixture = @import("test_verif_render.zig");
 

@@ -11,7 +11,7 @@ const std = @import("std");
 
 const cli = @import("dev_support/proceduralcli.zig");
 const riley = @import("riley/zig/api.zig");
-const imageio = @import("riley/zig/imageio.zig");
+const imageio = @import("luca").imageio;
 const maths = riley.maths;
 
 const usage =

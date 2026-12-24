@@ -9,11 +9,11 @@
 const std = @import("std");
 
 const bench = @import("bench_multiroot_raster.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
+const cameraops = @import("luca").cameraframeops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const meshio = @import("riley/zig/meshio.zig");
-const sceneops = @import("riley/zig/sceneops.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
+const meshio = @import("luca").meshio;
+const sceneops = @import("luca").sceneops;
+const Rotation = @import("luca").rotation.Rotation;
 const F = @import("riley/zig/buildconfig.zig").F;
 
 const cylinder_root = "data/FE/cylinder/";

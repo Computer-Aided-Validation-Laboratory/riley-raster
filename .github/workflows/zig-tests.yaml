@@ -156,3 +156,75 @@ jobs:
         env:
           RILEY_SPECKLE_BENCH_BINARY: zig-out/bin/bench_speckle_evaluators_f64_simd
         run: python -m unittest scripts.tests.test_bench_speckle.NativeBenchmarkTests
+
+  pinned-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Use clean Zig dependency caches
+        shell: bash
+        run: |
+          echo "ZIG_LOCAL_PKG_DIR=$RUNNER_TEMP/riley-pinned-packages" >> "$GITHUB_ENV"
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/riley-pinned-cache" >> "$GITHUB_ENV"
+      - name: Enforce the dependency direction
+        shell: bash
+        run: |
+          if git grep -nE '(^[[:space:]]*\.lagomath[[:space:]]*=|@import\("lagomath"\)|\.(dependency|addImport)\("lagomath")' -- build.zig build.zig.zon src; then
+            echo 'Riley must access Lagomath through Luca.'
+            exit 1
+          fi
+      - run: zig build -Doptimize=Debug
+      - run: zig build test-verif-basic -Doptimize=Debug -Dprecision=f64 -Dsimd=on
+
+  editable-dependencies:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: riley-raster
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: riley-raster
+      - uses: actions/checkout@v4
+        with:
+          repository: Computer-Aided-Validation-Laboratory/luca-render
+          ref: v2026.12.0
+          path: luca-render
+      - uses: actions/checkout@v4
+        with:
+          repository: Computer-Aided-Validation-Laboratory/lagomath
+          ref: v2026.12.1
+          path: lagomath
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Check the Linux shortcut and argument forwarding
+        if: matrix.os == 'ubuntu-latest'
+        run: ./zigdev.sh test-verif-basic -Doptimize=Debug -Dprecision=f64 -Dsimd=on
+      - name: Check direct sibling overrides
+        if: matrix.os != 'ubuntu-latest'
+        run: zig build --fork=../lagomath --fork=../luca-render test-public-api -Doptimize=Debug -Dprecision=f64 -Dsimd=on
+      - name: Check the transitive override and missing checkout
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          printf '\ncomptime { @compileError("Riley editable Lagomath sentinel"); }\n' >> ../lagomath/src/lagomath.zig
+          if ./zigdev.sh test-public-api > "$RUNNER_TEMP/fork.log" 2>&1; then
+            echo 'The build did not see the Lagomath override.'
+            exit 1
+          fi
+          grep -F 'error: Riley editable Lagomath sentinel' "$RUNNER_TEMP/fork.log"
+          zig build test-public-api
+          mv ../lagomath ../lagomath-unavailable
+          if ./zigdev.sh test-public-api > "$RUNNER_TEMP/missing.log" 2>&1; then
+            echo 'The shortcut accepted a missing checkout.'
+            exit 1
+          fi
+          grep -F 'Missing local dependency: ../lagomath/build.zig.zon' "$RUNNER_TEMP/missing.log"

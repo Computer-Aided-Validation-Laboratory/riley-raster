@@ -1,18 +1,18 @@
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const fixture = @import("../dev_support/fullfixtures.zig");
 const geom = @import("../riley/zig/geometrykernels.zig");
 const meshpipe = @import("../riley/zig/meshpipeline.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shaderpipe = @import("../riley/zig/shaderpipe.zig");
+const shaderops = @import("luca").shaderops;
+const shaderpipe = @import("luca").shaderpipe;
 const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 const F = buildconfig.F;
 const policy = @import("../dev_support/testpolicy.zig");
 const common = @import("../dev_support/tests.zig");
-const imageio = @import("../riley/zig/imageio.zig");
+const imageio = @import("luca").imageio;
 
 pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     try runCase(allocator, io, false);

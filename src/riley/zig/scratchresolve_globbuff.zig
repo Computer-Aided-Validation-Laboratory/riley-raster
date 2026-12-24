@@ -8,8 +8,8 @@
 // --------------------------------------------------------------------------------------
 const cfg = @import("buildconfig.zig").config;
 const std = @import("std");
-const cameraprojops = @import("cameraprojops.zig");
-const ndarray = @import("ndarray.zig");
+const cameraprojops = @import("luca").cameraprojops;
+const ndarray = @import("luca").lagomath.ndarraytype;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const impl = if (cfg.simd == .on)

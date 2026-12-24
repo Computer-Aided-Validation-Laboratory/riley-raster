@@ -6,23 +6,23 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const rendergroups = @import("../riley/zig/rendergroups.zig");
+const rendergroups = @import("luca").rendergroups;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const matslice = @import("../riley/zig/matslice.zig");
+const matslice = @import("luca").lagomath.matslice;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const report = @import("../riley/zig/report.zig");
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
+const shaderops = @import("luca").shaderops;
 const tcfg = @import("../dev_support/testconfig.zig");
-const valarr = @import("../riley/zig/validatearrays.zig");
+const valarr = @import("luca").validatearrays;
 const valinp = @import("../riley/zig/validateinput.zig");
 
 const F = buildconfig.F;

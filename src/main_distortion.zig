@@ -6,25 +6,25 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("riley/zig/cameramodels.zig");
-const shaderfunc = @import("riley/zig/shaderfunc.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
+const cameramodels = @import("luca").cameramodels;
+const shaderfunc = @import("luca").shaderfunc;
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const shadertypes = @import("riley/zig/shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 
 const riley = @import("riley/zig/riley.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
-const meshio = @import("riley/zig/meshio.zig");
-const uvio = @import("riley/zig/uvio.zig");
+const meshio = @import("luca").meshio;
+const uvio = @import("luca").uvio;
 const mo = @import("riley/zig/meshpipeline.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("riley/zig/imageio.zig");
-const shaderops = @import("riley/zig/shaderops.zig");
-const camera_mod = @import("riley/zig/cameraprojops.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
-const sceneops = @import("riley/zig/sceneops.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
+const iio = @import("luca").imageio;
+const shaderops = @import("luca").shaderops;
+const camera_mod = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
+const sceneops = @import("luca").sceneops;
+const Rotation = @import("luca").rotation.Rotation;
 
 const MeshInput = meshtypes.MeshInput;
 const MeshType = gk.MeshType;

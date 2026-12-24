@@ -6,27 +6,27 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const fieldtypes = @import("../riley/zig/fieldtypes.zig");
-const cameramodels = @import("../riley/zig/cameramodels.zig");
+const fieldtypes = @import("luca").fieldtypes;
+const cameramodels = @import("luca").cameramodels;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
+const cameratypes = @import("luca").cameratypes;
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
-const imageops = @import("../riley/zig/imageops.zig");
+const imageops = @import("luca").imageops;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
+const camera = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const meshio = @import("../riley/zig/meshio.zig");
+const iio = @import("luca").imageio;
+const meshio = @import("luca").meshio;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const Rotation = @import("../riley/zig/rotation.zig").Rotation;
-const sceneops = @import("../riley/zig/sceneops.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shaderpipe = @import("../riley/zig/shaderpipe.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
-const uvio = @import("../riley/zig/uvio.zig");
-const vec = @import("../riley/zig/vecstack.zig");
+const Rotation = @import("luca").rotation.Rotation;
+const sceneops = @import("luca").sceneops;
+const shaderops = @import("luca").shaderops;
+const shaderpipe = @import("luca").shaderpipe;
+const textypes = @import("luca").texturetypes;
+const uvio = @import("luca").uvio;
+const vec = @import("luca").lagomath.vectype;
 
 const F = buildconfig.F;
 const CameraInput = cameratypes.CameraInput;

@@ -6,12 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const common_test = @import("../dev_support/tests.zig");
 const fullcase_dist_psf = @import("fullcase_dist_psf.zig");
@@ -169,9 +169,9 @@ pub fn runFullDistPsfCaseTest(
             false,
         );
         var base_gold = if (std.mem.endsWith(u8, base_gold_path, ".fimg"))
-            try @import("../riley/zig/imageio.zig").loadFIMG(aa, io, base_gold_path)
+            try @import("luca").imageio.loadFIMG(aa, io, base_gold_path)
         else
-            try @import("../riley/zig/csvio.zig").loadScalarCsv2D(aa, io, base_gold_path);
+            try @import("luca").csvio.loadScalarCsv2D(aa, io, base_gold_path);
         defer {
             aa.free(base_gold.slice);
             base_gold.deinit(aa);

@@ -9,12 +9,12 @@
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
-const cam = @import("../riley/zig/cameraprojops.zig");
+const cam = @import("luca").cameraprojops;
 const gk = @import("../riley/zig/geometrykernels.zig");
 const HullMultiRoot = @import("../riley/zig/hullmultiroot.zig").HullMultiRoot;
 const newton = @import("../riley/zig/newton.zig");
 const frontend = @import("../riley/zig/rasterfrontend.zig");
-const rotation = @import("../riley/zig/rotation.zig");
+const rotation = @import("luca").rotation;
 
 fn isInQuad(u: F, v: F) bool {
     const eps: F = 1e-9;

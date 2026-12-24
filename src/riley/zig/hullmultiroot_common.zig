@@ -11,17 +11,17 @@ const elemfacing = @import("elemfacing.zig");
 const bernstein = @import("bernstein.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const cameraprojops = @import("cameraprojops.zig");
-const distortbounds = @import("distortbounds.zig");
+const cameraprojops = @import("luca").cameraprojops;
+const distortbounds = @import("luca").distortbounds;
 const geometrykernels = @import("geometrykernels.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const hulledge = @import("hulledge.zig");
 const patchcertificate = @import("patchcertificate.zig");
 const rasterconfig = @import("rasterconfig.zig");
 const MultirootPatchCertificate = rasterconfig.MultirootPatchCertificate;
-const shapefun = @import("shapefun.zig");
+const shapefun = @import("luca").shapefun;
 const tol = buildconfig.config.tol;
-const vecstack = @import("vecstack.zig");
+const vecstack = @import("luca").lagomath.vectype;
 
 pub const Points = struct {
     x: [9]F = undefined,
@@ -61,7 +61,7 @@ pub fn buildPointsFromControls(
 ) Points {
     const offsets = camera.calcRasterOffsets();
 
-    var points: [K]vecstack.Vec2F = undefined;
+    var points: [K]@import("luca").Vec2F = undefined;
     var all_positive = true;
 
     for (0..K) |nn| {
@@ -217,16 +217,20 @@ pub fn childMaskOnTheFlyScalar(
     return mask;
 }
 
-fn fromPoints(points_in: []const vecstack.Vec2F) Points {
-    var points: [9]vecstack.Vec2F = undefined;
+fn fromPoints(points_in: []const @import("luca").Vec2F) Points {
+    var points: [9]@import("luca").Vec2F = undefined;
     @memcpy(points[0..points_in.len], points_in);
-    vecstack.insertSortVec2(F, points[0..points_in.len]);
+    std.sort.insertion(@import("luca").Vec2F, points[0..points_in.len], {}, struct {
+        fn lessThan(_: void, a: @import("luca").Vec2F, b: @import("luca").Vec2F) bool {
+            return a.x() < b.x() or (a.x() == b.x() and a.y() < b.y());
+        }
+    }.lessThan);
 
-    var chain: [18]vecstack.Vec2F = undefined;
+    var chain: [18]@import("luca").Vec2F = undefined;
     var count: usize = 0;
     for (points[0..points_in.len]) |point| {
         while (count >= 2 and
-            vecstack.Vec2Ops.cross3(F, chain[count - 2], chain[count - 1], point) <= 0)
+            @import("api/maths.zig").Vec2Ops.cross3(F, chain[count - 2], chain[count - 1], point) <= 0)
         {
             count -= 1;
         }
@@ -240,7 +244,7 @@ fn fromPoints(points_in: []const vecstack.Vec2F) Points {
         ii -= 1;
         const point = points[ii];
         while (count > lower_count and
-            vecstack.Vec2Ops.cross3(F, chain[count - 2], chain[count - 1], point) <= 0)
+            @import("api/maths.zig").Vec2Ops.cross3(F, chain[count - 2], chain[count - 1], point) <= 0)
         {
             count -= 1;
         }

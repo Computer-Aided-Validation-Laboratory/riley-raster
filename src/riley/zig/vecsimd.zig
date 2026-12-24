@@ -6,9 +6,9 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const ndarray = @import("ndarray.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
 
-const matstack = @import("matstack.zig");
+const matstack = @import("luca").lagomath.mattype;
 
 // --------------------------------------------------------------------------------------
 // Public Entry-Point Func

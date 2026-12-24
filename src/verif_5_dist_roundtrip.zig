@@ -6,13 +6,13 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("riley/zig/cameramodels.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
+const cameramodels = @import("luca").cameramodels;
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const paper_smoke = @import("root").build_options.paper_smoke;
-const cam = @import("riley/zig/cameraprojops.zig");
+const cam = @import("luca").cameraprojops;
 const orch = @import("dev_support/orchestration.zig");
 const verif = @import("dev_support/verif.zig");
 const vconst = @import("dev_support/verifconstants.zig");

@@ -22,6 +22,14 @@ zig build test-full -Dprecision=f64 -Dsimd=on -Doptimize=ReleaseSafe
 
 ---
 
+## Shared dependency tests
+
+Riley's suites exercise the shared primitives through Riley's public API and
+rendering pipeline. Run Luca's `zig build test` and Lagomath's
+`zig build test-unit` from their respective checkouts for their standalone
+unit tests. Use pinned builds for CI and explicit forks for cross-repository
+development. See [editable dependencies](./README.md#editable-dependencies).
+
 ## Render reference data commit policy
 
 For render test gold, commit only the smallest floating-point comparison data needed by the

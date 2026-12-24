@@ -10,7 +10,7 @@ const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
-const shapefun = @import("shapefun.zig");
+const shapefun = @import("luca").shapefun;
 const rasterconfig = @import("rasterconfig.zig");
 
 const S = buildconfig.SimdWidth;

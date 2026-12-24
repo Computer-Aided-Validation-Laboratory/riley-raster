@@ -6,19 +6,19 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
-const shaderfunc = @import("../riley/zig/shaderfunc.zig");
+const cameramodels = @import("luca").cameramodels;
+const shaderfunc = @import("luca").shaderfunc;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
+const shadertypes = @import("luca").shadertypes;
+const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const camera = @import("luca").cameraprojops;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const meshio = @import("../riley/zig/meshio.zig");
+const meshio = @import("luca").meshio;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
+const shaderops = @import("luca").shaderops;
 
 const F = buildconfig.F;
 const CameraInput = cameratypes.CameraInput;

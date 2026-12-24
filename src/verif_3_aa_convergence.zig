@@ -6,7 +6,7 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
@@ -16,18 +16,18 @@ const paper_smoke = @import("root").build_options.paper_smoke;
 const orch = @import("dev_support/orchestration.zig");
 const riley = @import("riley/zig/riley.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
-const meshio = @import("riley/zig/meshio.zig");
-const uvio = @import("riley/zig/uvio.zig");
+const meshio = @import("luca").meshio;
+const uvio = @import("luca").uvio;
 const mo = @import("riley/zig/meshpipeline.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("riley/zig/imageio.zig");
-const imageops = @import("riley/zig/imageops.zig");
-const matslice = @import("riley/zig/matslice.zig");
-const ndarray = @import("riley/zig/ndarray.zig");
-const camera_mod = @import("riley/zig/cameraprojops.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
-const sceneops = @import("riley/zig/sceneops.zig");
+const iio = @import("luca").imageio;
+const imageops = @import("luca").imageops;
+const matslice = @import("luca").lagomath.matslice;
+const ndarray = @import("luca").lagomath.ndarraytype;
+const camera_mod = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
+const Rotation = @import("luca").rotation.Rotation;
+const sceneops = @import("luca").sceneops;
 
 const MeshInput = meshtypes.MeshInput;
 const CameraPrepared = camera_mod.CameraPrepared;

@@ -6,21 +6,21 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("../riley/zig/shaderfunc.zig");
+const shaderfunc = @import("luca").shaderfunc;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
+const cameratypes = @import("luca").cameratypes;
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const imageops = @import("../riley/zig/imageops.zig");
+const imageops = @import("luca").imageops;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shaderpipe = @import("../riley/zig/shaderpipe.zig");
-const normals = @import("../riley/zig/normals.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
+const shaderops = @import("luca").shaderops;
+const shaderpipe = @import("luca").shaderpipe;
+const normals = @import("luca").normals;
+const textypes = @import("luca").texturetypes;
 
 const F = buildconfig.F;
 const CameraInput = cameratypes.CameraInput;

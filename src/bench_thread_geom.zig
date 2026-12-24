@@ -6,10 +6,10 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const fieldtypes = @import("riley/zig/fieldtypes.zig");
+const fieldtypes = @import("luca").fieldtypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
-const shadertypes = @import("riley/zig/shadertypes.zig");
+const cameratypes = @import("luca").cameratypes;
+const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
 const benchargs = @import("dev_support/benchargs.zig");
 const common = @import("dev_support/benchcommon.zig");
@@ -18,18 +18,18 @@ const buildconfig = @import("riley/zig/buildconfig.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const riley = @import("riley/zig/riley.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("riley/zig/imageio.zig");
-const texops = @import("riley/zig/textureops.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
-const meshio = @import("riley/zig/meshio.zig");
+const iio = @import("luca").imageio;
+const texops = @import("luca").textureops;
+const Rotation = @import("luca").rotation.Rotation;
+const meshio = @import("luca").meshio;
 const mo = @import("riley/zig/meshpipeline.zig");
-const cam = @import("riley/zig/cameraprojops.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
-const sceneops = @import("riley/zig/sceneops.zig");
+const cam = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
+const sceneops = @import("luca").sceneops;
 const report = @import("riley/zig/report.zig");
-const NDArray = @import("riley/zig/ndarray.zig").NDArray;
+const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
 const orch = @import("dev_support/orchestration.zig");
-const shaderops = @import("riley/zig/shaderops.zig");
+const shaderops = @import("luca").shaderops;
 const Timestamp = std.Io.Clock.Timestamp;
 const F = buildconfig.F;
 

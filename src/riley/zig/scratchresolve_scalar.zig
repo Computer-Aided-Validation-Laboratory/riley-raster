@@ -6,12 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("cameramodels.zig");
+const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
 const elemtilebinning = @import("elemtilebinning.zig");
 const scratchresolve_common = @import("scratchresolve_common.zig");
-const matslice = @import("matslice.zig");
-const ndarray = @import("ndarray.zig");
+const matslice = @import("luca").lagomath.matslice;
+const ndarray = @import("luca").lagomath.ndarraytype;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 

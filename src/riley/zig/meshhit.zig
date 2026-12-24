@@ -7,25 +7,14 @@
 // Authors: scepticalrabbit (Lloyd Fletcher)
 // --------------------------------------------------------------------------------------
 const geometrykernels = @import("geometrykernels.zig");
-const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const VecSF = buildconfig.VecSF;
 const VecSB = buildconfig.VecSB;
-const ndarray = @import("ndarray.zig");
-
-pub const MeshHitField = enum { coords_ref, coords_def, surf_norm };
-pub const MeshHitSelection = std.EnumSet(MeshHitField);
-
-/// Culled element-node geometry shared by the selected shaders for a mesh
-/// frame. Positions are in world space; vectors use `[visible_element][xyz][local_node]`.
-pub const MeshHitGeomPrepared = struct {
-    selection: MeshHitSelection = MeshHitSelection.empty,
-    coords_ref: ?ndarray.NDArray(F) = null,
-    coords_def: ?ndarray.NDArray(F) = null,
-    /// Surface normals; `map` maps visible element indices to array rows.
-    surf_norm: ?ndarray.MappedNDArray(F) = null,
-};
+const shared = @import("luca").meshhit;
+pub const MeshHitField = shared.MeshHitField;
+pub const MeshHitSelection = shared.MeshHitSelection;
+pub const MeshHitGeomPrepared = shared.MeshHitGeomPrepared;
 
 // The data every shader needs to interpolate its own nodal fields or UVs.
 pub fn RasterHit(comptime N: usize) type {

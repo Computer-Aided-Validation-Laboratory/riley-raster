@@ -12,7 +12,7 @@ const gen_zoo = @import("gengold/gen_gold_featurezoo.zig");
 const gen_oneelem = @import("gengold/gen_gold_oneelem.zig");
 const gen_twoshapes = @import("gengold/gen_gold_twoshapes.zig");
 const gen_shaderpipe = @import("tests/test_basic_shaderpipe.zig");
-const iio = @import("riley/zig/imageio.zig");
+const iio = @import("luca").imageio;
 const policy = @import("dev_support/testpolicy.zig");
 const tcfg = @import("dev_support/testconfig.zig");
 

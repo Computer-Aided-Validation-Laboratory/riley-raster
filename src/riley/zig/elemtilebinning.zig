@@ -9,9 +9,9 @@
 const geometrykernels = @import("geometrykernels.zig");
 const std = @import("std");
 const F = @import("buildconfig.zig").F;
-const parachunkexec = @import("parachunkexec.zig");
+const parachunkexec = @import("luca").parachunkexec;
 const scalingpolicy = @import("scalingpolicy.zig");
-const distortbounds = @import("distortbounds.zig");
+const distortbounds = @import("luca").distortbounds;
 const rasterfrontend = @import("rasterfrontend.zig");
 
 //------------------------------------------------------------------------------------------

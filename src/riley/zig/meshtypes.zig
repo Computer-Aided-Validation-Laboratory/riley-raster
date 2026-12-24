@@ -6,135 +6,29 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher)
 // --------------------------------------------------------------------------------------
-const vecstack = @import("vecstack.zig");
+const vecstack = @import("luca").lagomath.vectype;
 const hullmultiroot = @import("hullmultiroot.zig");
 const std = @import("std");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const ndarray = @import("ndarray.zig");
-const matslice = @import("matslice.zig");
-const vecslice = @import("vecslice.zig");
-const fieldtypes = @import("fieldtypes.zig");
-const normals = @import("normals.zig");
+const ndarray = @import("luca").lagomath.ndarraytype;
+const matslice = @import("luca").lagomath.matslice;
+const vecslice = @import("luca").lagomath.vecslice;
+const fieldtypes = @import("luca").fieldtypes;
+const normals = @import("luca").normals;
 const geometrykernels = @import("geometrykernels.zig");
-const shadertypes = @import("shadertypes.zig");
+const shadertypes = @import("luca").shadertypes;
 const rasterfrontend = @import("rasterfrontend.zig");
-const distortbounds = @import("distortbounds.zig");
+const distortbounds = @import("luca").distortbounds;
 const meshhit = @import("meshhit.zig");
 
 // --------------------------------------------------------------------------------------
 // Public Constants & Public Types
 // --------------------------------------------------------------------------------------
 
-/// Row-major node positions of shape `[node][3]`, with `x`, `y`, then `z`.
-pub const Coords = struct {
-    mat: matslice.MatSlice(F),
-    mem: []F,
-
-    const Self: type = @This();
-
-    pub fn init(mem: []F, coords_num: usize) Self {
-        std.debug.assert(mem.len == coords_num * 3);
-        const mat_coords = matslice.MatSlice(F).init(mem, coords_num, 3);
-
-        return .{
-            .mat = mat_coords,
-            .mem = mem,
-        };
-    }
-
-    pub fn initAlloc(outer_alloc: std.mem.Allocator, coords_num: usize) !Self {
-        const mat_mem = try outer_alloc.alloc(F, coords_num * 3);
-
-        return init(mat_mem, coords_num);
-    }
-
-    pub inline fn x(self: *const Self, ind: usize) F {
-        return self.mat.get(ind, 0);
-    }
-
-    pub inline fn y(self: *const Self, ind: usize) F {
-        return self.mat.get(ind, 1);
-    }
-
-    pub inline fn z(self: *const Self, ind: usize) F {
-        return self.mat.get(ind, 2);
-    }
-
-    pub fn getVecSlice(self: *const Self, ind: usize) []F {
-        return self.mat.getSlice(ind);
-    }
-
-    pub fn getVec3(self: *const Coords, ind: usize) vecstack.Vec3F {
-        const vec_slice = self.mat.getSlice(ind);
-        const vec = vecstack.Vec3F.initSlice(vec_slice);
-        return vec;
-    }
-};
-
-/// Row-major connectivity of shape `[element][local_node]`. Entries are
-/// zero-based indices into `Coords`, in the mesh type's local node order.
-pub const Connect = struct {
-    table: matslice.MatSlice(usize),
-    table_mem: []usize,
-
-    const Self: type = @This();
-
-    pub fn init(mem: []usize, elems_num: usize, nodes_per_elem: usize) Self {
-        std.debug.assert(mem.len == elems_num * nodes_per_elem);
-
-        const mat_table = matslice.MatSlice(usize).init(mem, elems_num, nodes_per_elem);
-
-        return .{
-            .table = mat_table,
-            .table_mem = mem,
-        };
-    }
-
-    pub fn initAlloc(
-        outer_alloc: std.mem.Allocator,
-        elems_num: usize,
-        nodes_per_elem: usize,
-    ) !Self {
-        const mat_mem = try outer_alloc.alloc(usize, elems_num * nodes_per_elem);
-
-        return init(mat_mem, elems_num, nodes_per_elem);
-    }
-
-    pub inline fn getElemsNum(self: Self) usize {
-        return self.table.rows_num;
-    }
-
-    pub inline fn getNodesPerElem(self: Self) usize {
-        return self.table.cols_num;
-    }
-
-    pub fn deinit(self: *Self, outer_alloc: std.mem.Allocator) void {
-        outer_alloc.free(self.table_mem);
-    }
-
-    pub fn getElem(self: *const Self, elem_num: usize) []usize {
-        const ind_start: usize = elem_num * self.getNodesPerElem();
-        const ind_end: usize = ind_start + self.getNodesPerElem();
-        return self.table_mem[ind_start..ind_end];
-    }
-};
-
-/// Mesh topology, reference coordinates, optional frame displacements, and shader inputs.
-/// Displacements and nodal fields follow the reference node order.
-pub const MeshInput = struct {
-    mesh_type: geometrykernels.MeshType,
-    normal_type: normals.NormalType = .exact,
-    /// Optional uniform edge subdivision count into linear `.tri3` elements
-    /// performed once during static mesh preprocessing (`null` = render native
-    /// element, `n >= 1` = divide each edge into `n` segments; `0` is invalid).
-    subtess_divs: ?u8 = null,
-    coords: Coords,
-    connect: Connect,
-    /// A `Field` with three displacement components in `x`, `y`, `z` order.
-    disp: ?fieldtypes.Field,
-    shaders: shadertypes.MeshShaderSetInput,
-};
+pub const Coords = @import("luca").Coords;
+pub const Connect = @import("luca").Connect;
+pub const MeshInput = @import("luca").MeshInput;
 
 // Static: Persistent multi-frame resources in the engine's memory.
 // Coords/Fields: Node-order [total_nodes, ...]
@@ -187,7 +81,8 @@ pub const MeshFrameWorkspace = struct {
 // Frame: Wraps the Prep payload with per-frame spatial metadata.
 // Prep means culled elem-order ndarray.NDArray data ready for the raster loop.
 pub const MeshFrame = struct {
-    mesh: MeshPrepared,
+    mesh: ?MeshPrepared,
+    mesh_type: geometrykernels.MeshType,
     elem_bboxes: []rasterfrontend.ElemBBox,
     root_classes: []rasterfrontend.ElemRootClass,
     elem_float_bboxes: ?[]distortbounds.DistortBounds = null,

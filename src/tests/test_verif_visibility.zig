@@ -9,8 +9,8 @@
 const std = @import("std");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const geometrykernels = @import("../riley/zig/geometrykernels.zig");
-const meshio = @import("../riley/zig/meshio.zig");
-const sceneops = @import("../riley/zig/sceneops.zig");
+const meshio = @import("luca").meshio;
+const sceneops = @import("luca").sceneops;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const fixture = @import("test_verif_render.zig");
 

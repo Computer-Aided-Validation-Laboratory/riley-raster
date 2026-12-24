@@ -6,7 +6,7 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("riley/zig/cameratypes.zig");
+const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
 const buildconfig = @import("riley/zig/buildconfig.zig");
@@ -15,16 +15,16 @@ const F = buildconfig.F;
 const benchcommon = @import("dev_support/benchcommon.zig");
 const orch = @import("dev_support/orchestration.zig");
 const tcfg = @import("dev_support/testconfig.zig");
-const cammod = @import("riley/zig/cameraprojops.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
+const cammod = @import("luca").cameraprojops;
+const cameraops = @import("luca").cameraframeops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("riley/zig/imageio.zig");
+const iio = @import("luca").imageio;
 const mo = @import("riley/zig/meshpipeline.zig");
-const meshio = @import("riley/zig/meshio.zig");
+const meshio = @import("luca").meshio;
 const riley = @import("riley/zig/riley.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
-const NDArray = @import("riley/zig/ndarray.zig").NDArray;
-const sceneops = @import("riley/zig/sceneops.zig");
+const Rotation = @import("luca").rotation.Rotation;
+const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
+const sceneops = @import("luca").sceneops;
 
 const CameraPrepared = cammod.CameraPrepared;
 const MeshInput = meshtypes.MeshInput;

@@ -20,14 +20,7 @@ PYTHON_DEFAULTS = ('RILEY_SPECKLE_DEFAULT_SEED', 'RILEY_PERLIN_DEFAULT_TRANSITIO
 
 
 def constants(source):
-    config = SOURCE.with_name('speckleconfig.zig').read_text()
     for name, typ, value in re.findall(r'^pub const (RILEY_\w+): (u32|c_int|F) = (.+);$', source, re.M):
-        if value.startswith('speckleconfig.'):
-            field = value.removeprefix('speckleconfig.')
-            match = re.search(rf'^pub const {re.escape(field)}: [\w.]+ = (.+);$', config, re.M)
-            if not match:
-                raise ValueError(f'Cannot resolve {name}: {value}')
-            value = match[1]
         if not re.fullmatch(r'-?\d+(?:\.\d+)?|0x[0-9a-fA-F_]+', value):
             raise ValueError(f'Unsupported ABI constant {name}: {value}')
         yield name, typ, value.replace('_', '')
