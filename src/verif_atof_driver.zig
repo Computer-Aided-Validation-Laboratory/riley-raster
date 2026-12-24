@@ -2,7 +2,6 @@ const std = @import("std");
 const riley = @import("riley/zig/riley.zig");
 const cameratypes = @import("luca").cameratypes;
 const camera_ops = @import("luca").cameraprojops;
-const model_kernels = @import("riley/zig/cameramodels_common.zig");
 const models = @import("luca").cameramodels;
 const gk = @import("riley/zig/geometrykernels.zig");
 const hull_common = @import("riley/zig/hullmultiroot_common.zig");
@@ -137,7 +136,7 @@ pub fn main(init: std.process.Init) !void {
 fn invertLens(lens: models.DistortModel, target: [2]F) ![3]F {
     const measured = switch (lens) {
         .none => return .{ target[0], target[1], 0 },
-        .brown_con => |params| try model_kernels.BrownCon.invMeasured(params, target[0], target[1]),
+        .brown_con => |params| try models.BrownCon.invMeasured(params, target[0], target[1]),
         .brown_con_ext => |model| try model.invMeasured(target[0], target[1]),
         else => {
             const coords = try models.invDistortModelScal(lens, target[0], target[1]);

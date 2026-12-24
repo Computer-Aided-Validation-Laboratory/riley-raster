@@ -65,7 +65,7 @@ def binary():
     bin_dir = Path(
         os.environ.get("RILEY_VERIF_BIN_DIR", ROOT / "zig-out" / "bin")
     )
-    return bin_dir / "verif_atof_driver"
+    return bin_dir / ("verif_atof_driver.exe" if os.name == "nt" else "verif_atof_driver")
 
 
 def preflight(cases):
@@ -82,7 +82,7 @@ def preflight(cases):
     if not os.access(driver, os.X_OK):
         raise SystemExit(
             f"Missing executable:\n{driver}\n"
-            "Run python verif/verif_compile.py"
+            "Run python verif/compile_verif.py"
         )
     if set(cases)&{"A1","A2"}:
         manifest=A1_A2_INPUTS

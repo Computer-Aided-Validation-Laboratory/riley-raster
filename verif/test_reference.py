@@ -134,7 +134,7 @@ class References(unittest.TestCase):
 
     def test_preflight_reports_missing_binaries(self):
         with mock.patch("common.os.access",return_value=False):
-            with self.assertRaisesRegex(SystemExit,"verif_compile.py"):
+            with self.assertRaisesRegex(SystemExit,"compile_verif.py"):
                 preflight(("B2","D"))
 
 
