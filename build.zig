@@ -12,7 +12,7 @@ const buildoptions = @import("src/riley/zig/buildoptions.zig");
 const riley_version = std.SemanticVersion{
     .major = 2026,
     .minor = 12,
-    .patch = 2,
+    .patch = 3,
 };
 
 const RunEntry = struct {
