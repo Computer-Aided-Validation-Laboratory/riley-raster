@@ -18,8 +18,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
 
     runs-on: ${{ matrix.os }}
-    # Allow for the native configuration matrix on Ubuntu and cold smoke builds on Windows.
-    timeout-minutes: ${{ matrix.os == 'ubuntu-latest' && 90 || matrix.os == 'windows-latest' && 60 || 30 }}
+    # Allow generous timeouts, especially for serial macOS runs (Zig + editable deps + Python).
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || matrix.os == 'ubuntu-latest' && 90 || 60 }}
 
     steps:
       - uses: actions/checkout@v4
@@ -157,6 +157,61 @@ jobs:
           RILEY_SPECKLE_BENCH_BINARY: zig-out/bin/bench_speckle_evaluators_f64_simd
         run: python -m unittest scripts.tests.test_bench_speckle.NativeBenchmarkTests
 
+      - name: Checkout sibling luca-render for editable check (macOS)
+        if: matrix.os == 'macos-latest'
+        uses: actions/checkout@v4
+        with:
+          repository: Computer-Aided-Validation-Laboratory/luca-render
+          ref: v2026.12.0
+          path: _editable/luca-render
+
+      - name: Checkout sibling lagomath for editable check (macOS)
+        if: matrix.os == 'macos-latest'
+        uses: actions/checkout@v4
+        with:
+          repository: Computer-Aided-Validation-Laboratory/lagomath
+          ref: v2026.12.1
+          path: _editable/lagomath
+
+      - name: Check direct sibling overrides (macOS)
+        if: matrix.os == 'macos-latest'
+        run: |
+          zig build --fork=_editable/lagomath --fork=_editable/luca-render test-public-api -Doptimize=Debug -Dprecision=f64 -Dsimd=on
+          rm -rf _editable
+
+      - name: Python setup (macOS)
+        if: matrix.os == 'macos-latest'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Python install build tools and test dependencies (macOS)
+        if: matrix.os == 'macos-latest'
+        run: python -m pip install --upgrade pip build pytest
+
+      - name: Python build distribution packages (macOS)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          rm -rf dist
+          python -m build
+
+      - name: Python install built wheel (macOS)
+        if: matrix.os == 'macos-latest'
+        run: python -m pip install --force-reinstall dist/*.whl
+
+      - name: Smoke test installed wheel and procedural CLI outputs (macOS)
+        if: matrix.os == 'macos-latest'
+        run: python -I scripts/smoke_pypi_demos.py --procedural-only
+
+      - name: Test wheel smoke scripts (macOS)
+        if: matrix.os == 'macos-latest'
+        run: python -m pytest scripts/tests/test_smoke_pypi_demos.py
+
+      - name: Python run test suite (macOS)
+        if: matrix.os == 'macos-latest'
+        run: python -m pytest --pyargs riley.pytests -s
+
   pinned-dependencies:
     runs-on: ubuntu-latest
     steps:
@@ -183,7 +238,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
