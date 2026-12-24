@@ -7,13 +7,9 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
-const cameratypes = @import("luca").cameratypes;
-const csvio = @import("luca").csvio;
-const fieldtypes = @import("luca").fieldtypes;
+const luca = @import("luca");
 const geometrykernels = @import("../riley/zig/geometrykernels.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shaderops = @import("luca").shaderops;
-const shadertypes = @import("luca").shadertypes;
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
 const fixture = @import("test_verif_render.zig");
 
@@ -36,8 +32,8 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const geometries = try csvio.loadScalarCsv2D(alloc, io, geometry_path);
-    const probes = try csvio.loadScalarCsv2D(alloc, io, probes_path);
+    const geometries = try luca.csvio.loadScalarCsv2D(alloc, io, geometry_path);
+    const probes = try luca.csvio.loadScalarCsv2D(alloc, io, probes_path);
     try std.testing.expectEqualSlices(usize, &.{ 18, 31 }, geometries.dims);
     try std.testing.expectEqualSlices(usize, &.{ 18 * probes_per_case, 11 }, probes.dims);
 
@@ -113,8 +109,8 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
 // Two trailing geometry columns identify the zero-based source manifest row
 // and variant: rotated, small focal-length view, or large distance view.
 fn runSweep(data_alloc: std.mem.Allocator, allocator: std.mem.Allocator, io: std.Io) !void {
-    const geometries = try csvio.loadScalarCsv2D(data_alloc, io, sweep_geometry_path);
-    const probes = try csvio.loadScalarCsv2D(data_alloc, io, sweep_probes_path);
+    const geometries = try luca.csvio.loadScalarCsv2D(data_alloc, io, sweep_geometry_path);
+    const probes = try luca.csvio.loadScalarCsv2D(data_alloc, io, sweep_probes_path);
     try std.testing.expectEqualSlices(usize, &.{ 54, 33 }, geometries.dims);
     try std.testing.expectEqualSlices(usize, &.{ 1096, probe_cols }, probes.dims);
     var cursor: usize = 0;
@@ -150,7 +146,7 @@ fn runSweep(data_alloc: std.mem.Allocator, allocator: std.mem.Allocator, io: std
 }
 
 fn checkCase(
-    comptime element: geometrykernels.MeshType,
+    comptime element: luca.MeshType,
     allocator: std.mem.Allocator,
     io: std.Io,
     index: usize,
@@ -165,7 +161,7 @@ fn checkCase(
     const coords = try alloc.dupe(f64, geometry[4..][0 .. 3 * node_count]);
     var connect: [node_count]usize = undefined;
     const parents = fixture.parentNodes(element);
-    var fields = try fieldtypes.Field.initAlloc(alloc, 1, node_count, 4);
+    var fields = try luca.Field.initAlloc(alloc, 1, node_count, 4);
     for (parents, &connect, 0..) |parent, *node, i| {
         node.* = i;
         fields.array.set(&.{ 0, i, 0 }, parent[0]);
@@ -173,15 +169,15 @@ fn checkCase(
         fields.array.set(&.{ 0, i, 2 }, 1);
         fields.array.set(&.{ 0, i, 3 }, -coords[3 * i + 2]);
     }
-    var stages: [1]shadertypes.ShaderPipeStageInput = undefined;
-    const mesh: meshtypes.MeshInput = .{
+    var stages: [1]luca.ShaderPipeStageInput = undefined;
+    const mesh: luca.MeshInput = .{
         .mesh_type = element,
-        .coords = meshtypes.Coords.init(coords, node_count),
-        .connect = meshtypes.Connect.init(&connect, 1, node_count),
+        .coords = luca.Coords.init(coords, node_count),
+        .connect = luca.Connect.init(&connect, 1, node_count),
         .disp = null,
-        .shaders = .{ .multifield_pipe = shaderops.identityMulti(4, .{ .nodal = .{ .field = fields } }, &stages) },
+        .shaders = .{ .multifield_pipe = luca.shaderops.identityMulti(4, .{ .nodal = .{ .field = fields } }, &stages) },
     };
-    const cameras = try alloc.alloc(cameratypes.CameraInput, rows.len / probe_cols);
+    const cameras = try alloc.alloc(luca.CameraInput, rows.len / probe_cols);
     const sample = crop / 2;
     const pixel_center = @as(f64, @floatFromInt(sample)) + 0.5;
     const focal = geometry[3];

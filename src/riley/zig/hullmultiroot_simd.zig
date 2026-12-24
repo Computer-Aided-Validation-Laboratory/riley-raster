@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
@@ -14,7 +15,6 @@ const tol = cfg.tol;
 const rasterfrontend = @import("rasterfrontend.zig");
 const hulledge = @import("hulledge.zig");
 const hullmultiroot_common = @import("hullmultiroot_common.zig");
-const cameraprojops = @import("luca").cameraprojops;
 const VecSB = buildconfig.VecSB;
 const VecSF = buildconfig.VecSF;
 const S = cfg.simd_vec_width;
@@ -203,7 +203,7 @@ pub fn refinedMaskSIMD(
 
 pub fn prepareFourBezierLeavesPreCalcSIMD(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     certificate: @import("rasterconfig.zig").MultirootPatchCertificate,
     output: *[4]hullmultiroot_common.BezierLeafPreCalc,
@@ -220,7 +220,7 @@ pub fn prepareFourBezierLeavesPreCalcSIMD(
 
 pub fn prepareFourBezierLeavesOnTheFlySIMD(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     certificate: @import("rasterconfig.zig").MultirootPatchCertificate,
     output: *[4]hullmultiroot_common.BezierLeafOnTheFly,

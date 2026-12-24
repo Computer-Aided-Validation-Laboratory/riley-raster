@@ -6,9 +6,10 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const paper_smoke = @import("root").build_options.paper_smoke;
@@ -16,26 +17,16 @@ const paper_smoke = @import("root").build_options.paper_smoke;
 const orch = @import("dev_support/orchestration.zig");
 const riley = @import("riley/zig/riley.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
-const meshio = @import("luca").meshio;
-const uvio = @import("luca").uvio;
 const mo = @import("riley/zig/meshpipeline.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
-const imageops = @import("luca").imageops;
-const matslice = @import("luca").lagomath.matslice;
-const ndarray = @import("luca").lagomath.ndarraytype;
-const camera_mod = @import("luca").cameraprojops;
-const cameraops = @import("luca").cameraframeops;
-const Rotation = @import("luca").rotation.Rotation;
-const sceneops = @import("luca").sceneops;
 
-const MeshInput = meshtypes.MeshInput;
-const CameraPrepared = camera_mod.CameraPrepared;
-const CameraInput = cameratypes.CameraInput;
-const NDArrayOps = ndarray.NDArrayOps(F);
-const MatSlice = matslice.MatSlice(F);
+const MeshInput = luca.MeshInput;
+const CameraPrepared = luca.cameraprojops.CameraPrepared;
+const CameraInput = luca.CameraInput;
+const NDArrayOps = lm.NDArrayOps(F);
+const MatSlice = lm.MatSlice(F);
 
-const bunny_mesh_types = [_]gk.MeshType{
+const bunny_mesh_types = [_]luca.MeshType{
     .tri3,
     .tri6,
     .quad4,
@@ -91,7 +82,7 @@ pub fn main(init: std.process.Init) !void {
     const fov_scale: F = 1.02;
 
     std.debug.print("Loading speckle texture...\n", .{});
-    const texture = try iio.loadImage(
+    const texture = try luca.imageio.loadImage(
         u8,
         1,
         aa,
@@ -106,7 +97,7 @@ pub fn main(init: std.process.Init) !void {
 
         std.debug.print("Processing Riley mesh: {s}\n", .{bunny_name});
 
-        const sim_datas = try meshio.loadMultiSimData(
+        const sim_datas = try luca.meshio.loadMultiSimData(
             aa,
             io,
             &[_][]const u8{dir_path},
@@ -118,7 +109,7 @@ pub fn main(init: std.process.Init) !void {
         const sim_data = sim_datas[0];
 
         const uv_path = try std.fmt.allocPrint(aa, "{s}uvs.csv", .{dir_path});
-        const uv_map = try uvio.loadUVMap(aa, io, uv_path);
+        const uv_map = try luca.uvio.loadUVMap(aa, io, uv_path);
 
         for (shader_names) |shader_name| {
             for (resolution_cases) |resolution_case| {
@@ -156,7 +147,7 @@ pub fn main(init: std.process.Init) !void {
                     defer render_arena.deinit();
                     const ra = render_arena.allocator();
 
-                    const rot = Rotation.init(0.0, std.math.pi, 0.0);
+                    const rot = luca.Rotation.init(0.0, std.math.pi, 0.0);
 
                     var mesh_input = MeshInput{
                         .mesh_type = mesh_type,
@@ -189,8 +180,8 @@ pub fn main(init: std.process.Init) !void {
                     }
 
                     const mesh_inputs = &[_]MeshInput{mesh_input};
-                    const roi_pos = sceneops.boundsCenterOverMeshes(mesh_inputs);
-                    const cam_pos = cameraops.posFillFrameFromRotOverMeshes(
+                    const roi_pos = luca.sceneops.boundsCenterOverMeshes(mesh_inputs);
+                    const cam_pos = luca.cameraframeops.posFillFrameFromRotOverMeshes(
                         mesh_inputs,
                         pixel_num,
                         orch.default_pixel_size,
@@ -270,7 +261,7 @@ pub fn main(init: std.process.Init) !void {
                             "ssaa{d}",
                             .{ssaa},
                         );
-                        try iio.saveMatAsImage(
+                        try luca.imageio.saveMatAsImage(
                             io,
                             out_dir,
                             ssaa_base,
@@ -293,7 +284,7 @@ pub fn main(init: std.process.Init) !void {
                             "diff_ssaa{d}",
                             .{ssaa},
                         );
-                        try iio.saveMatAsImage(
+                        try luca.imageio.saveMatAsImage(
                             io,
                             out_dir,
                             diff_base,

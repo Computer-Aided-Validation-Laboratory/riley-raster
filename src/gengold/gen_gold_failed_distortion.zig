@@ -13,7 +13,6 @@ const ssaa_gen = @import("gen_gold_full_ssaa_pxmap.zig");
 const dist_case = @import("../tests/fullcase_dist_psf.zig");
 const ssaa_case = @import("../tests/fullcase_ssaa_pxmap.zig");
 const fullfixtures = @import("../dev_support/fullfixtures.zig");
-const iio = @import("luca").imageio;
 const policy = @import("../dev_support/testpolicy.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 

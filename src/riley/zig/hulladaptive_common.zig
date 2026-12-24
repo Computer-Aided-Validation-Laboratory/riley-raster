@@ -7,9 +7,9 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const cameraprojops = @import("luca").cameraprojops;
 const geometrykernels = @import("geometrykernels.zig");
 const rasterconfig = @import("rasterconfig.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
@@ -19,7 +19,7 @@ const tol = buildconfig.config.tol;
 
 pub fn Points(comptime N: usize) type {
     const NH = blk: {
-        for (std.enums.values(geometrykernels.MeshType)) |mt| {
+        for (std.enums.values(luca.MeshType)) |mt| {
             if (mt.getNodesNum() == N) {
                 if (mt == .tri3) break :blk 0;
                 break :blk geometrykernels.getNumHullPoints(mt);
@@ -70,7 +70,7 @@ fn convexifyHullInPlace(
 
 pub fn buildPointsFromClip(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords_elem: rasterfrontend.ElemCoords(N),
     fallback: rasterconfig.AdaptiveHullFallback,
 ) Points(N) {
@@ -207,7 +207,7 @@ fn buildCurved(
 
 fn nearPlaneHull(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
 ) Points(N) {
     // Reuse the clipped control-net bounds when an edge control cannot be

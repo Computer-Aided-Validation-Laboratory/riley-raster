@@ -6,8 +6,8 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
+const luca = @import("luca");
 
 const benchargs = @import("dev_support/benchargs.zig");
 const benchstats = @import("dev_support/benchstats.zig");
@@ -16,11 +16,7 @@ const common = @import("dev_support/benchcommon.zig");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const riley = @import("riley/zig/riley.zig");
-const cam = @import("luca").cameraprojops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
-const textypes = @import("luca").texturetypes;
-const Rotation = @import("luca").rotation.Rotation;
 const F = buildconfig.F;
 
 const config = common.BenchConfig{ .run = .all };
@@ -37,7 +33,7 @@ const DEFAULT_PIXELS_SIZE = [2]F{
 const DEFAULT_FOV_SCALE: F = 1.0;
 const DEFAULT_TEX_GREY_PATH = "texture/speckle_mono.bmp";
 const DEFAULT_TEX_RGB_PATH = "texture/speckle_rgb.bmp";
-const DEFAULT_ROT = Rotation.init(0, 0, 0);
+const DEFAULT_ROT = luca.Rotation.init(0, 0, 0);
 const texture_shader_types = [_]common.ShaderType{
     .tex8_grey,
     .tex8_rgb,
@@ -68,7 +64,7 @@ pub fn main(init: std.process.Init) !void {
     );
     defer threaded_io.deinit();
     const io = threaded_io.io();
-    const distort_model: cameramodels.DistortParams = switch (bench_args.distort) {
+    const distort_model: luca.DistortParams = switch (bench_args.distort) {
         .none => .none,
         .mild_barrel => .{
             .brown_con = .{
@@ -118,7 +114,7 @@ pub fn main(init: std.process.Init) !void {
         .distort = distort_model,
     };
 
-    const mesh_types = comptime std.enums.values(gk.MeshType);
+    const mesh_types = comptime std.enums.values(luca.MeshType);
     const shader_types = [_]common.ShaderType{
         .nodal_grey,
         .nodal_rgb,
@@ -129,7 +125,7 @@ pub fn main(init: std.process.Init) !void {
         .func,
         .func_rgb,
     };
-    const samp_cfgs = [_]textypes.TexSampConfig{
+    const samp_cfgs = [_]luca.TexSampConfig{
         .{ .sample = .linear, .mode = .direct },
         .{ .sample = .cubic_catmull_rom, .mode = .direct },
         .{ .sample = .cubic_catmull_rom, .mode = .lut_lerp },
@@ -275,10 +271,10 @@ fn runBenchmarksForTextureType(
     bench_args: benchargs.BenchArgs,
     base_raster_config: rastcfg.RasterConfig,
     render_defaults: common.BenchRenderDefaults,
-    mesh_types: []const gk.MeshType,
+    mesh_types: []const luca.MeshType,
     shader_types: []const common.ShaderType,
     tex_func_shader_types: []const common.ShaderType,
-    samp_cfgs: []const textypes.TexSampConfig,
+    samp_cfgs: []const luca.TexSampConfig,
     tex_func_cases: []const common.TexFuncCase,
 ) !void {
     const texture_grey = try loadBenchmarkTexture(
@@ -303,7 +299,7 @@ fn runBenchmarksForTextureType(
         if (!shouldRunMeshType(bench_args.mesh_subset, mt)) {
             continue;
         }
-        if (mt == .tri3opt and !cam.isNoDistort(render_defaults.distort)) {
+        if (mt == .tri3opt and !luca.cameraprojops.isNoDistort(render_defaults.distort)) {
             continue;
         }
         const selected_shader_types = if (bench_args.shader_subset == .texture)
@@ -422,11 +418,11 @@ fn runShaderCase(
     bench_args: benchargs.BenchArgs,
     base_raster_config: rastcfg.RasterConfig,
     render_defaults: common.BenchRenderDefaults,
-    texture_grey: textypes.TexDataFix(T, 1),
-    texture_rgb: textypes.TexDataFix(T, 3),
-    mt: gk.MeshType,
+    texture_grey: luca.TexDataFix(T, 1),
+    texture_rgb: luca.TexDataFix(T, 3),
+    mt: luca.MeshType,
     st: common.ShaderType,
-    samp_cfg: ?textypes.TexSampConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?common.TexFuncCase,
     data_dir: []const u8,
 ) !void {
@@ -541,7 +537,7 @@ fn runShaderCase(
 
 fn shouldRunMeshType(
     mesh_subset: benchargs.MeshSubset,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
 ) bool {
     return switch (mesh_subset) {
         .all => true,
@@ -593,9 +589,9 @@ fn loadBenchmarkTexture(
     allocator: std.mem.Allocator,
     io: std.Io,
     path: []const u8,
-) !textypes.TexDataFix(T, channels) {
+) !luca.TexDataFix(T, channels) {
     if (T == u8) {
-        return iio.loadImage(
+        return luca.imageio.loadImage(
             u8,
             channels,
             allocator,
@@ -608,7 +604,7 @@ fn loadBenchmarkTexture(
         return scaleTexture8To16(
             channels,
             allocator,
-            try iio.loadImage(
+            try luca.imageio.loadImage(
                 u8,
                 channels,
                 allocator,
@@ -624,11 +620,11 @@ fn loadBenchmarkTexture(
 fn scaleTexture8To16(
     comptime channels: usize,
     allocator: std.mem.Allocator,
-    texture_u8: textypes.TexDataFix(u8, channels),
-) !textypes.TexDataFix(u16, channels) {
+    texture_u8: luca.TexDataFix(u8, channels),
+) !luca.TexDataFix(u16, channels) {
     defer texture_u8.deinit(allocator);
 
-    var texture_u16 = try textypes.TexDataFix(u16, channels).init(
+    var texture_u16 = try luca.TexDataFix(u16, channels).init(
         allocator,
         texture_u8.rows_num,
         texture_u8.cols_num,

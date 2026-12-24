@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const testsuites = @import("dev_support/testsuites.zig");
 
@@ -20,7 +21,7 @@ const multiroot = @import("tests/test_verif_multiroot.zig");
 
 comptime {
     // Keep the framing unit tests previously reached through legacy verification.
-    _ = @import("luca").cameraframeops;
+    _ = luca.cameraframeops;
     if (buildconfig.F != f64 or buildconfig.config.simd != .on) {
         @compileError("test_verif.zig requires precision=f64 and simd=on");
     }

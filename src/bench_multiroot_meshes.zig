@@ -7,13 +7,10 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 
 const bench = @import("bench_multiroot_raster.zig");
-const cameraops = @import("luca").cameraframeops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const meshio = @import("luca").meshio;
-const sceneops = @import("luca").sceneops;
-const Rotation = @import("luca").rotation.Rotation;
 const F = @import("riley/zig/buildconfig.zig").F;
 
 const cylinder_root = "data/FE/cylinder/";
@@ -29,7 +26,7 @@ fn loadCase(
     args: bench.BenchArgs,
 ) !bench.MeshCase {
     const cylinder = args.scene == .cylinder;
-    const mesh_type: gk.MeshType = switch (args.element_mix) {
+    const mesh_type: luca.MeshType = switch (args.element_mix) {
         .quad4 => .quad4,
         .tri6 => .tri6,
         .quad8 => .quad8,
@@ -54,13 +51,13 @@ fn loadCase(
         try std.fs.path.join(alloc, &.{ directory, "field_disp_y.csv" }),
         try std.fs.path.join(alloc, &.{ directory, "field_disp_z.csv" }),
     } else null;
-    const data = try meshio.loadSimData(alloc, io, coords, connect, null, if (disp_paths) |*paths| paths else null);
+    const data = try luca.meshio.loadSimData(alloc, io, coords, connect, null, if (disp_paths) |*paths| paths else null);
     const disp = if (data.disp) |frames|
-        try sceneops.selectFieldFrames(alloc, &frames, &.{frames.getTimeN() - 1})
+        try luca.sceneops.selectFieldFrames(alloc, &frames, &.{frames.getTimeN() - 1})
     else
         null;
     const pixels = [2]u32{ args.width, args.height };
-    const rotation = Rotation.init(0, 0, 0);
+    const rotation = luca.Rotation.init(0, 0, 0);
     var camera = bench.MeshCase{
         .mesh = .{
             .mesh_type = mesh_type,
@@ -80,7 +77,7 @@ fn loadCase(
         },
     };
     if (cylinder) {
-        const reference = if (mesh_type == .tri6) data else try meshio.loadSimData(
+        const reference = if (mesh_type == .tri6) data else try luca.meshio.loadSimData(
             alloc,
             io,
             cylinder_reference ++ "coords.csv",
@@ -92,8 +89,8 @@ fn loadCase(
         const focal: F = 50e-3;
         camera.camera.pixels_size = pitch;
         camera.camera.focal_length = focal;
-        camera.camera.roi_cent_world = sceneops.boundsCenter(&reference.coords);
-        camera.camera.pos_world = cameraops.posFillFrameFromRot(&reference.coords, pixels, pitch, focal, rotation, 1.05);
+        camera.camera.roi_cent_world = luca.sceneops.boundsCenter(&reference.coords);
+        camera.camera.pos_world = luca.cameraframeops.posFillFrameFromRot(&reference.coords, pixels, pitch, focal, rotation, 1.05);
     }
     return camera;
 }

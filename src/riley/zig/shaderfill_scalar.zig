@@ -6,14 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("luca").shaderfunc;
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
+
 const geometrykernels = @import("geometrykernels.zig");
-const shadertypes = @import("luca").shadertypes;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const matslice = @import("luca").lagomath.matslice;
-const textureops = @import("luca").textureops;
-const texturetypes = @import("luca").texturetypes;
 const meshhit = @import("meshhit.zig");
 
 // --------------------------------------------------------------------------------------
@@ -22,11 +20,11 @@ const meshhit = @import("meshhit.zig");
 
 pub inline fn fillNodalClipScal(
     comptime N: usize,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.RasterHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.NodalPrepared,
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.NodalPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     for (0..@as(usize, ctx_shade.actual_fields)) |ff| {
         const value = shader_buf.interp(ff, interp.weights);
@@ -37,11 +35,11 @@ pub inline fn fillNodalClipScal(
 
 pub inline fn fillNodalPerspScal(
     comptime N: usize,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.RasterHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.NodalPrepared,
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.NodalPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     for (0..@as(usize, ctx_shade.actual_fields)) |ff| {
         const base = ff * N;
@@ -66,12 +64,12 @@ pub inline fn fillTexClipScal(
     comptime N: usize,
     comptime T: type,
     comptime C: usize,
-    comptime samp_cfg: texturetypes.TexSampConfig,
-    ctx_shade: shadertypes.ShadeContext,
+    comptime samp_cfg: luca.TexSampConfig,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.RasterHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     var tex_u: F = 0.0;
     var tex_v: F = 0.0;
@@ -80,7 +78,7 @@ pub inline fn fillTexClipScal(
         tex_v += interp.weights[nn] * shader_buf.data[N + nn];
     }
 
-    const sampled = textureops.sampScal(
+    const sampled = luca.textureops.sampScal(
         C,
         samp_cfg,
         shader.tex,
@@ -98,12 +96,12 @@ pub inline fn fillTexPerspScal(
     comptime N: usize,
     comptime T: type,
     comptime C: usize,
-    comptime samp_cfg: texturetypes.TexSampConfig,
-    ctx_shade: shadertypes.ShadeContext,
+    comptime samp_cfg: luca.TexSampConfig,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.RasterHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     var tex_u: F = 0.0;
     var tex_v: F = 0.0;
@@ -113,7 +111,7 @@ pub inline fn fillTexPerspScal(
         tex_v += interp.weights[nn] * shader_buf.data[N + nn] * inv_z;
     }
 
-    const sampled = textureops.sampScal(
+    const sampled = luca.textureops.sampScal(
         C,
         samp_cfg,
         shader.tex,
@@ -134,9 +132,9 @@ pub inline fn fillTexPerspScal(
 inline fn getFuncCoord(
     comptime N: usize,
     interp: meshhit.MeshHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
     needs_normal: bool,
-) shaderfunc.FuncCoord {
+) luca.shaderfunc.FuncCoord {
     if (needs_normal) {
         const normal = interp.surf_norm orelse shader_buf.interpNormal(interp.weights);
         return .{
@@ -158,7 +156,7 @@ inline fn getFuncCoord(
 }
 
 inline fn setCoordValues(
-    coord: *shaderfunc.FuncCoord,
+    coord: *luca.shaderfunc.FuncCoord,
     coord_0: F,
     coord_1: F,
 ) void {
@@ -169,8 +167,8 @@ inline fn setCoordValues(
 inline fn resolveFuncCoordsClip(
     comptime N: usize,
     interp: meshhit.MeshHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
 ) struct { coord_0: F, coord_1: F } {
     return switch (shader.coord_mode) {
         .uv => .{
@@ -201,8 +199,8 @@ inline fn resolveFuncCoordsClip(
 inline fn resolveFuncCoordsPersp(
     comptime N: usize,
     interp: meshhit.MeshHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
 ) struct { coord_0: F, coord_1: F } {
     const shared_coords = switch (shader.coord_mode) {
         .world_reference => interp.coords_ref,
@@ -238,11 +236,11 @@ inline fn resolveFuncCoordsPersp(
 pub inline fn fillFuncClipScal(
     comptime N: usize,
     comptime C: usize,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.MeshHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     var coord = getFuncCoord(N, interp, shader_buf, shader.needs_normal);
     const coords = resolveFuncCoordsClip(N, interp, shader_buf, shader);
@@ -251,7 +249,7 @@ pub inline fn fillFuncClipScal(
 
     if (comptime C == 0) {
         for (shader.channels, 0..) |channel, ch| {
-            const value = shaderfunc.evalFuncShaderBuiltinGreyNorm(
+            const value = luca.shaderfunc.evalFuncShaderBuiltinGreyNorm(
                 channel.builtin,
                 coord,
                 channel.params,
@@ -260,7 +258,7 @@ pub inline fn fillFuncClipScal(
             spx_img_scratch.slice[idx] = value * channel.scale_mul + channel.scale_add;
         }
     } else if (comptime C == 1) {
-        const value = shaderfunc.evalFuncShaderBuiltinGreyNorm(
+        const value = luca.shaderfunc.evalFuncShaderBuiltinGreyNorm(
             shader.builtin,
             coord,
             params,
@@ -269,7 +267,7 @@ pub inline fn fillFuncClipScal(
         spx_img_scratch.slice[ctx_shade.scratch_idx] =
             value * shader.scale_mul + shader.scale_add;
     } else {
-        const vals = shaderfunc.evalFuncShaderBuiltinRGBNorm(
+        const vals = luca.shaderfunc.evalFuncShaderBuiltinRGBNorm(
             shader.builtin,
             coord,
             params,
@@ -285,11 +283,11 @@ pub inline fn fillFuncClipScal(
 pub inline fn fillFuncPerspScal(
     comptime N: usize,
     comptime C: usize,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.MeshHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     var coord = getFuncCoord(N, interp, shader_buf, shader.needs_normal);
     const coords = resolveFuncCoordsPersp(N, interp, shader_buf, shader);
@@ -298,7 +296,7 @@ pub inline fn fillFuncPerspScal(
 
     if (comptime C == 0) {
         for (shader.channels, 0..) |channel, ch| {
-            const value = shaderfunc.evalFuncShaderBuiltinGreyNorm(
+            const value = luca.shaderfunc.evalFuncShaderBuiltinGreyNorm(
                 channel.builtin,
                 coord,
                 channel.params,
@@ -307,7 +305,7 @@ pub inline fn fillFuncPerspScal(
             spx_img_scratch.slice[idx] = value * channel.scale_mul + channel.scale_add;
         }
     } else if (comptime C == 1) {
-        const value = shaderfunc.evalFuncShaderBuiltinGreyNorm(
+        const value = luca.shaderfunc.evalFuncShaderBuiltinGreyNorm(
             shader.builtin,
             coord,
             params,
@@ -316,7 +314,7 @@ pub inline fn fillFuncPerspScal(
         spx_img_scratch.slice[ctx_shade.scratch_idx] =
             value * shader.scale_mul + shader.scale_add;
     } else {
-        const vals = shaderfunc.evalFuncShaderBuiltinRGBNorm(
+        const vals = luca.shaderfunc.evalFuncShaderBuiltinRGBNorm(
             shader.builtin,
             coord,
             params,
@@ -333,8 +331,8 @@ pub inline fn evalSpeckleScal(
     comptime N: usize,
     comptime coord_space: geometrykernels.CoordSpace,
     interp: meshhit.RasterHit(N),
-    buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.SpecklePrepared,
+    buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.SpecklePrepared,
     sample: anytype,
 ) F {
     var u: F = 0;

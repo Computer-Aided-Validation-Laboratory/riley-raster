@@ -9,43 +9,40 @@
 
 //! Public load/save operations for meshes, UVs, images, cameras and calibration data.
 
-const meshio = @import("luca").meshio;
-const uvio = @import("luca").uvio;
-const imageio = @import("luca").imageio;
-const cameraio = @import("luca").cameraio;
-
 // --------------------------------------------------------------------------------------
 // Mesh Data
 // --------------------------------------------------------------------------------------
 
-pub const SimDataFiles = meshio.SimDataFiles;
-pub const SimData = meshio.SimData;
-pub const loadSimData = meshio.loadSimData;
-pub const loadMultiSimData = meshio.loadMultiSimData;
+const luca = @import("luca");
+
+pub const SimDataFiles = luca.SimDataFiles;
+pub const SimData = luca.SimData;
+pub const loadSimData = luca.meshio.loadSimData;
+pub const loadMultiSimData = luca.meshio.loadMultiSimData;
 
 // --------------------------------------------------------------------------------------
 // UV Data
 // --------------------------------------------------------------------------------------
 
-pub const UVMap = uvio.UVMap;
-pub const loadUVMap = uvio.loadUVMap;
+pub const UVMap = luca.UVMap;
+pub const loadUVMap = luca.uvio.loadUVMap;
 
 // --------------------------------------------------------------------------------------
 // Images
 // --------------------------------------------------------------------------------------
 
-pub const ImageFormat = imageio.ImageFormat;
-pub const ImageSaveOpts = imageio.ImageSaveOpts;
-pub const CodePacking = imageio.CodePacking;
-pub const loadImage = imageio.loadImage;
-pub const saveImage = imageio.saveImage;
-pub const loadFIMG = imageio.loadFIMG;
+pub const ImageFormat = luca.ImageFormat;
+pub const ImageSaveOpts = luca.ImageSaveOpts;
+pub const CodePacking = luca.CodePacking;
+pub const loadImage = luca.imageio.loadImage;
+pub const saveImage = luca.imageio.saveImage;
+pub const loadFIMG = luca.imageio.loadFIMG;
 
 // --------------------------------------------------------------------------------------
 // Cameras
 // --------------------------------------------------------------------------------------
 
-pub const saveCamera = cameraio.saveCamera;
-pub const LoadedCamera = cameraio.LoadedCamera;
-pub const saveStereoPair = cameraio.saveStereoPair;
-pub const LoadedStereoPair = cameraio.LoadedStereoPair;
+pub const saveCamera = luca.cameraio.saveCamera;
+pub const LoadedCamera = luca.LoadedCamera;
+pub const saveStereoPair = luca.cameraio.saveStereoPair;
+pub const LoadedStereoPair = luca.LoadedStereoPair;

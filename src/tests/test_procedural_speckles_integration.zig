@@ -7,26 +7,20 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const specklefixture = @import("specklefixture.zig");
 const expected_config = @import("expected_speckle_config.zig");
 const geometrykernels = @import("../riley/zig/geometrykernels.zig");
-const imageio = @import("luca").imageio;
-const matslice = @import("luca").lagomath.matslice;
 const riley = @import("../riley/zig/api.zig");
 const render = @import("../riley/zig/riley.zig");
-const speckleconfig = @import("luca").speckleconfig;
-const speckleops = @import("luca").speckleops;
-const speckleparams = @import("luca").speckleparams;
-const ndarray = @import("luca").lagomath.ndarraytype;
-const rotation = @import("luca").rotation;
-const vecstack = @import("luca").lagomath.vectype;
 
 const F = buildconfig.F;
 
 const Params = riley.SpeckleParams;
-const Pattern = speckleconfig.Pattern;
+const Pattern = luca.speckleconfig.Pattern;
 
 const fixture_params = specklefixture.disk_params;
 
@@ -35,14 +29,14 @@ test "speckle BMP matches an independently calculated mock gradient" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const params: speckleops.GridParams = .{ .evaluator = .mock };
-    const K = speckleops.Kernel(speckleconfig.sampleConfigIndex(buildconfig.enable_all_evaluators, .mock));
-    var resources = try speckleops.Resources.init(std.testing.allocator, params);
+    const params: luca.speckleops.GridParams = .{ .evaluator = .mock };
+    const K = luca.speckleops.Kernel(luca.speckleconfig.sampleConfigIndex(buildconfig.enable_all_evaluators, .mock));
+    var resources = try luca.speckleops.Resources.init(std.testing.allocator, params);
     defer resources.deinit(std.testing.allocator);
     const rows = 7;
     const cols = 13;
     var pixels: [rows * cols]F = undefined;
-    const image = matslice.MatSlice(F).init(&pixels, rows, cols);
+    const image = lm.MatSlice(F).init(&pixels, rows, cols);
     for (0..rows) |rr| {
         const v = (@as(F, @floatFromInt(rr)) + 0.5) / rows;
         for (0..cols) |cc| {
@@ -50,7 +44,7 @@ test "speckle BMP matches an independently calculated mock gradient" {
             pixels[rr * cols + cc] = K.sampleScal(u, v, &resources);
         }
     }
-    try imageio.saveMatAsImage(std.testing.io, tmp.dir, "mock", &image, .{
+    try luca.imageio.saveMatAsImage(std.testing.io, tmp.dir, "mock", &image, .{
         .format = .bmp,
         .file_bits = 8,
         .scaling = .{ .fixed = .{ 0, 1 } },
@@ -177,14 +171,14 @@ test "direct and pipe speckles validate strided UVs without scanning padding" {
     // Padded component planes: the last usable V is exactly at the end of the view.
     var padded: [23]F = @splat(std.math.nan(F));
     var strides = [_]usize{ 2, 12 };
-    var strided: ndarray.NDArray(F) = .{ .slice = &padded, .dims = uvs.dims, .strides = &strides };
+    var strided: lm.NDArray(F) = .{ .slice = &padded, .dims = uvs.dims, .strides = &strides };
     for (0..uvs.dims[0]) |node| {
         for (0..2) |axis| strided.set(&.{ node, axis }, uvs.get(&.{ node, axis }));
     }
     var extra_stride = [_]usize{ 2, 12, 1 };
     var mul_overflow = [_]usize{ std.math.maxInt(usize), 1 };
     var add_overflow = [_]usize{ 2, std.math.maxInt(usize) };
-    const malformed = [_]ndarray.NDArray(F){
+    const malformed = [_]lm.NDArray(F){
         .{ .slice = &padded, .dims = uvs.dims, .strides = strides[0..1] },
         .{ .slice = &padded, .dims = uvs.dims, .strides = &extra_stride },
         .{ .slice = padded[0 .. padded.len - 1], .dims = uvs.dims, .strides = &strides },
@@ -200,7 +194,7 @@ test "direct and pipe speckles validate strided UVs without scanning padding" {
     var unreferenced = strided;
     unreferenced.slice = &unreferenced_values;
     unreferenced.set(&.{ uvs.dims[0] - 1, 1 }, std.math.nan(F));
-    const inputs = malformed ++ [_]ndarray.NDArray(F){ strided, nonfinite, unreferenced };
+    const inputs = malformed ++ [_]lm.NDArray(F){ strided, nonfinite, unreferenced };
 
     const Role = enum { mono_direct, mono_pipe, multifield_used, multifield_unused };
     var config = specklefixture.rasterConfig(.tile_local);
@@ -264,9 +258,9 @@ test "planar speckle fields agree across surface element types" {
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ cols, rows },
         .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
-        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 }),
-        .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = @import("luca").Vec3F.initZeros(),
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
         .focal_length = 2,
         .sub_sample = 2,
     };
@@ -281,7 +275,7 @@ test "planar speckle fields agree across surface element types" {
     var quad_nodes = [_]usize{ 0, 1, 2, 3, 4, 5, 6, 7, 8 };
     var tri3_nodes = [_]usize{ 0, 1, 2, 0, 2, 3 };
     var tri6_nodes = [_]usize{ 0, 1, 2, 4, 5, 8, 0, 2, 3, 8, 6, 7 };
-    const meshes = [_]struct { mesh_type: geometrykernels.MeshType, nodes: []usize }{
+    const meshes = [_]struct { mesh_type: luca.MeshType, nodes: []usize }{
         .{ .mesh_type = .quad4, .nodes = quad_nodes[0..4] },
         .{ .mesh_type = .tri3, .nodes = &tri3_nodes },
         .{ .mesh_type = .tri3opt, .nodes = &tri3_nodes },
@@ -302,9 +296,9 @@ test "planar speckle fields agree across surface element types" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const uvs = try ndarray.NDArray(F).init(alloc, &uv_values, &.{ 9, 2 });
+    const uvs = try lm.NDArray(F).init(alloc, &uv_values, &.{ 9, 2 });
     for (patterns) |params| {
-        var reference: ndarray.NDArray(F) = undefined;
+        var reference: lm.NDArray(F) = undefined;
         for (meshes, 0..) |mesh, index| {
             errdefer std.debug.print("planar speckle parity: {s} on {s}\n", .{
                 @tagName(params), @tagName(mesh.mesh_type),
@@ -361,9 +355,9 @@ test "tilted triangle speckles use perspective-correct UVs" {
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ side, side },
         .pixels_size = .{ 1.0 / 16.0, 1.0 / 16.0 },
-        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 }),
-        .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = @import("luca").Vec3F.initZeros(),
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
         .focal_length = 2,
         .sub_sample = 1,
     };
@@ -375,7 +369,7 @@ test "tilted triangle speckles use perspective-correct UVs" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const uvs = try ndarray.NDArray(F).init(alloc, &uv_values, &.{ 3, 2 });
+    const uvs = try lm.NDArray(F).init(alloc, &uv_values, &.{ 3, 2 });
     var mesh: riley.MeshInput = .{
         .mesh_type = .tri3,
         .coords = riley.Coords.init(&coords, 3),
@@ -389,11 +383,11 @@ test "tilted triangle speckles use perspective-correct UVs" {
     const pipe = try renderSpeckleMesh(alloc, cam_input, mesh, .tile_local, 1);
 
     // Reuse material calibration and sampling, but no projection or interpolation code.
-    const grid = try speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &uvs);
-    var resources = try speckleops.Resources.init(alloc, grid);
+    const grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &uvs);
+    var resources = try luca.speckleops.Resources.init(alloc, grid);
     defer resources.deinit(alloc);
-    const index = comptime speckleconfig.sampleConfigIndex(buildconfig.enable_all_evaluators, .gradient_lattice);
-    const K = speckleops.Kernel(index);
+    const index = comptime luca.speckleconfig.sampleConfigIndex(buildconfig.enable_all_evaluators, .gradient_lattice);
+    const K = luca.speckleops.Kernel(index);
     const tol: F = if (F == f32) 2e-4 else 1e-10;
     var max_affine_difference: F = 0;
     for ([_][2]usize{ .{ 8, 23 }, .{ 12, 26 }, .{ 6, 13 } }) |probe| {
@@ -422,16 +416,16 @@ test "folded projection speckles shade the nearest geometric root" {
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ side, side },
         .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
-        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 1 }),
-        .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = @import("luca").Vec3F.initZeros(),
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 1 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
         .focal_length = 1,
         .sub_sample = 1,
     };
     var coords: [8 * 3]F = undefined;
     var uv_values: [8 * 2]F = undefined;
     var nodes = [_]usize{ 0, 1, 2, 3, 4, 5, 6, 7 };
-    for (geometrykernels.parentNodeCoords(8), 0..) |parent, nn| {
+    for (luca.shapefun.parentNodeCoords(8), 0..) |parent, nn| {
         const xi, const eta = parent;
         const z = -0.25 * (xi + xi * xi * eta - 0.25 * xi);
         // Only the projection folds: x and y+z recover both parent coordinates.
@@ -442,7 +436,7 @@ test "folded projection speckles shade the nearest geometric root" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const uvs = try ndarray.NDArray(F).init(alloc, &uv_values, &.{ 8, 2 });
+    const uvs = try lm.NDArray(F).init(alloc, &uv_values, &.{ 8, 2 });
     const params: Params = .{ .perlin = .{ .cell_size = 0.45, .transition_width = 0.6, .seed = fixture_params.seed } };
     var stages: [1]riley.ShaderPipeStageInput = undefined;
     const source = riley.ops.monoToPipeSource(.{ .speckle = .{ .uvs = uvs, .params = params } });
@@ -458,11 +452,11 @@ test "folded projection speckles shade the nearest geometric root" {
     // On the centre ray, x=y=0 gives xi=eta and xi*(xi^2-1/4)=0.
     // The projected Jacobian is negative at both outer roots (front-facing).
     // There, depth is 1+xi/4, so xi=-1/2 wins over xi=+1/2.
-    const grid = try speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &uvs);
-    var resources = try speckleops.Resources.init(alloc, grid);
+    const grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &uvs);
+    var resources = try luca.speckleops.Resources.init(alloc, grid);
     defer resources.deinit(alloc);
-    const index = comptime speckleconfig.sampleConfigIndex(buildconfig.enable_all_evaluators, .gradient_lattice);
-    const K = speckleops.Kernel(index);
+    const index = comptime luca.speckleconfig.sampleConfigIndex(buildconfig.enable_all_evaluators, .gradient_lattice);
+    const K = luca.speckleops.Kernel(index);
     const nearest = K.sampleScal(0.25, 0.25, &resources);
     const farther = K.sampleScal(0.75, 0.75, &resources);
     const back_facing = K.sampleScal(0.5, 0.5, &resources);
@@ -496,9 +490,9 @@ test "public physical disk render recovers nominal coverage and reference scale"
     const cam_input: riley.CameraInput = .{
         .pixels_num = .{ cols, rows },
         .pixels_size = .{ pixel_size, pixel_size },
-        .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 }),
-        .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = @import("luca").Vec3F.initZeros(),
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
         .focal_length = 2,
         .sub_sample = 1,
     };
@@ -506,7 +500,7 @@ test "public physical disk render recovers nominal coverage and reference scale"
     var connect = [_]usize{ 0, 1, 2, 3 };
     var uv_values = [_]F{ 0, 0, 1, 0, 1, 1, 0, 1 };
     const alloc = std.testing.allocator;
-    const uvs = try ndarray.NDArray(F).init(alloc, &uv_values, &.{ 4, 2 });
+    const uvs = try lm.NDArray(F).init(alloc, &uv_values, &.{ 4, 2 });
     defer uvs.deinit(alloc);
 
     const cases = [_]struct { occupancy: F, coverage: F, jitter: F = 0, expected: f64, tol: f64 }{
@@ -565,7 +559,7 @@ fn expectPlanarExecutionParity(
     camera: riley.CameraInput,
     mesh: riley.MeshInput,
     plate_size: [2]F,
-    tile_reference: ndarray.NDArray(F),
+    tile_reference: lm.NDArray(F),
 ) !void {
     const direct = mesh.shaders.mono_direct.?;
     const params = direct.speckle.params;
@@ -590,14 +584,14 @@ fn expectPlanarExecutionParity(
     if (comptime buildconfig.enable_all_evaluators) {
         // Use the same calibrated field, but sample it independently of rasterisation and
         // with a different analytic evaluator: exhaustive dots or uncached Perlin.
-        var grid = try speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &direct.speckle.uvs);
+        var grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &direct.speckle.uvs);
         grid.evaluator = if (params == .perlin) .cell_hash else .list_naive;
-        var resources = try speckleops.Resources.init(alloc, grid);
+        var resources = try luca.speckleops.Resources.init(alloc, grid);
         defer resources.deinit(alloc);
         const index = resources.kernel_index.?;
         switch (index) {
-            inline 0...speckleops.kernel_configs.len - 1 => |ii| {
-                const K = speckleops.Kernel(ii);
+            inline 0...luca.speckleops.kernel_configs.len - 1 => |ii| {
+                const K = luca.speckleops.Kernel(ii);
                 const cols = camera.pixels_num[0];
                 const rows = camera.pixels_num[1];
                 const ssaa = camera.sub_sample;
@@ -629,7 +623,7 @@ fn renderSpeckleMesh(
     mesh_input: riley.MeshInput,
     mode: riley.BufferMode,
     workers: u16,
-) !ndarray.NDArray(F) {
+) !lm.NDArray(F) {
     var camera = camera_input;
     camera.background_value = -1;
     return (try render.rasterAdvanced(

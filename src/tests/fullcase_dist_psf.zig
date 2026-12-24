@@ -6,27 +6,25 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("luca").cameramodels;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const DistCase = struct {
     tag: []const u8,
-    distort: cameramodels.DistortParams,
+    distort: luca.DistortParams,
 };
 
 pub const PsfCase = struct {
     tag: []const u8,
-    psf: cameramodels.PointSpreadFunc,
+    psf: luca.PointSpreadFunc,
 };
 
 pub const dist_cases = [_]DistCase{

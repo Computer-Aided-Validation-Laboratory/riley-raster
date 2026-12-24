@@ -6,34 +6,19 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("luca").shaderfunc;
-const cameramodels = @import("luca").cameramodels;
-const shadertypes = @import("luca").shadertypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const riley = @import("../riley/zig/riley.zig");
-const meshio = @import("luca").meshio;
-const iio = @import("luca").imageio;
-const textypes = @import("luca").texturetypes;
-const uvio = @import("luca").uvio;
-const csvio = @import("luca").csvio;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const so = @import("luca").shaderops;
-const shaderpipe = @import("luca").shaderpipe;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const CameraPrepared = @import("luca").cameraprojops.CameraPrepared;
-const CameraInput = @import("luca").cameratypes.CameraInput;
-const DistortParams = cameramodels.DistortParams;
-const SubPixelCenterMap = @import("luca").cameratypes.SubPixelCenterMap;
-const cameraops = @import("luca").cameraframeops;
-const Rotation = @import("luca").rotation.Rotation;
+const DistortParams = luca.DistortParams;
 const report = @import("../riley/zig/report.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const scalingpolicy = @import("../riley/zig/scalingpolicy.zig");
-const sceneops = @import("luca").sceneops;
-const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
 const tcfg = @import("testconfig.zig");
 const Timestamp = std.Io.Clock.Timestamp;
 const orch = @import("orchestration.zig");
@@ -63,7 +48,7 @@ pub const BenchResult = struct {
     shaded_px: u64,
     metrics: CalculatedMetrics,
     pipeline_times: report.FrameTimes,
-    image: ?NDArray(F) = null,
+    image: ?lm.NDArray(F) = null,
 
     pub fn deinit(self: *BenchResult, allocator: std.mem.Allocator) void {
         if (self.image) |img| {
@@ -82,9 +67,9 @@ pub fn calcOutputChannels(shader_type: ShaderType) u8 {
 
 pub const BenchStats = struct {
     name: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
 
     total_elems: MedianMAD,
@@ -130,7 +115,7 @@ pub const MedianMAD = struct {
 };
 
 pub fn calcMetrics(
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     pixel_num: [2]u32,
     sub_samp: u32,
     e2e_ms: F,
@@ -325,7 +310,7 @@ pub fn writeBenchmarkConfig(
     image_out_dir_base: []const u8,
     benchmark_name: []const u8,
     argv: anytype,
-    subpixel_center_map: SubPixelCenterMap,
+    subpixel_center_map: luca.SubPixelCenterMap,
     config: rastcfg.RasterConfig,
     render_group_workers: []const u16,
     pixel_num: [2]u32,
@@ -491,10 +476,9 @@ pub const ShaderType = enum {
     func,
     func_rgb,
 };
-const TextureSampleConfig = @import("luca").texturetypes.TexSampConfig;
 pub const TexFuncCoordMode = enum { uv, param, world_reference };
 pub const TexFuncCase = struct {
-    builtin: shaderfunc.FuncShaderBuiltin,
+    builtin: luca.FuncShaderBuiltin,
     coord_mode: TexFuncCoordMode,
 };
 
@@ -506,7 +490,7 @@ pub const BenchRenderDefaults = struct {
     focal_leng: F,
     pixels_size: [2]F,
     fov_scale: F,
-    rot: Rotation,
+    rot: luca.Rotation,
     distort: DistortParams = .none,
     shader_path: BenchShaderPath = .direct,
 };
@@ -514,9 +498,9 @@ pub const BenchRenderDefaults = struct {
 pub const RunMode = enum { all, element, texture, interpolator };
 pub const BenchConfig = struct {
     run: RunMode = .all,
-    element_type: gk.MeshType = .tri3,
+    element_type: luca.MeshType = .tri3,
     texture_type: ShaderType = .tex8_grey,
-    samp_cfg: TextureSampleConfig = .{
+    samp_cfg: luca.TexSampConfig = .{
         .sample = .cubic_catmull_rom,
         .mode = .direct,
     },
@@ -524,9 +508,9 @@ pub const BenchConfig = struct {
 
 pub fn shouldRun(
     config: BenchConfig,
-    mt: gk.MeshType,
+    mt: luca.MeshType,
     st: ShaderType,
-    sc: TextureSampleConfig,
+    sc: luca.TexSampConfig,
     data_dir: []const u8,
 ) bool {
     _ = data_dir;
@@ -549,9 +533,9 @@ pub fn loadNDArray(
     path: []const u8,
     requested_channels: usize,
     is_time_series: bool,
-) !NDArray(F) {
+) !lm.NDArray(F) {
     if (std.mem.endsWith(u8, path, ".fimg")) {
-        const array = try iio.loadFIMG(outer_alloc, io, path);
+        const array = try luca.imageio.loadFIMG(outer_alloc, io, path);
         if (array.dims[0] != requested_channels) {
             return error.ChannelMismatch;
         }
@@ -566,14 +550,14 @@ pub fn loadNDArrayFromCSV(
     path: []const u8,
     requested_channels: usize,
     is_time_series: bool,
-) !NDArray(F) {
+) !lm.NDArray(F) {
     if (is_time_series) {
-        var base = try csvio.loadScalarCsv2D(outer_alloc, io, path);
+        var base = try luca.csvio.loadScalarCsv2D(outer_alloc, io, path);
         defer {
             outer_alloc.free(base.slice);
         }
 
-        var arr = try NDArray(F).initFlat(
+        var arr = try lm.NDArray(F).initFlat(
             outer_alloc,
             &[_]usize{ 1, base.dims[0], requested_channels },
         );
@@ -592,24 +576,24 @@ pub fn loadNDArrayFromCSV(
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
     defer arena.deinit();
     const aa = arena.allocator();
-    const lines = try csvio.readCsvToList(aa, io, path);
+    const lines = try luca.csvio.readCsvToList(aa, io, path);
 
-    if (csvio.hasPackedChannels(lines.items[0])) {
-        return csvio.loadPackedCsv2DFromLines(
+    if (luca.csvio.hasPackedChannels(lines.items[0])) {
+        return luca.csvio.loadPackedCsv2DFromLines(
             outer_alloc,
             lines.items,
             requested_channels,
         );
     }
 
-    return csvio.loadScalarCsv2DFromLines(outer_alloc, lines.items);
+    return luca.csvio.loadScalarCsv2DFromLines(outer_alloc, lines.items);
 }
 
 pub fn calcCaseName(
     allocator: std.mem.Allocator,
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
     fov_scale: F,
 ) ![]const u8 {
@@ -651,13 +635,13 @@ pub fn calcCaseName(
 
 pub fn extractFirstFrameImage(
     allocator: std.mem.Allocator,
-    image_arr: *const NDArray(F),
-) !NDArray(F) {
+    image_arr: *const lm.NDArray(F),
+) !lm.NDArray(F) {
     std.debug.assert(image_arr.dims.len == 5);
     const num_fields = image_arr.dims[2];
     const rows = image_arr.dims[3];
     const cols = image_arr.dims[4];
-    var image = try NDArray(F).initFlat(
+    var image = try lm.NDArray(F).initFlat(
         allocator,
         &[_]usize{ num_fields, rows, cols },
     );
@@ -680,14 +664,14 @@ pub fn loadBenchmarkMeshInput(
     comptime T: type,
     allocator: std.mem.Allocator,
     io: std.Io,
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
     data_dir: []const u8,
-    texture_grey: textypes.TexDataFix(T, 1),
-    texture_rgb: textypes.TexDataFix(T, 3),
-) !meshtypes.MeshInput {
+    texture_grey: luca.TexDataFix(T, 1),
+    texture_rgb: luca.TexDataFix(T, 3),
+) !luca.MeshInput {
     const coord_path = try std.fs.path.join(allocator, &[_][]const u8{
         data_dir,
         "coords.csv",
@@ -705,7 +689,7 @@ pub fn loadBenchmarkMeshInput(
         "uvs.csv",
     });
 
-    const sim_data = try meshio.loadSimData(
+    const sim_data = try luca.meshio.loadSimData(
         allocator,
         io,
         coord_path,
@@ -714,8 +698,8 @@ pub fn loadBenchmarkMeshInput(
         null,
     );
     const is_rgb = (calcOutputChannels(shader_type) == 3);
-    const shaders: shadertypes.MeshShaderSetInput = if (is_rgb) blk: {
-        const pipe_source: shadertypes.PipeSourceInput = switch (shader_type) {
+    const shaders: luca.MeshShaderSetInput = if (is_rgb) blk: {
+        const pipe_source: luca.PipeSourceInput = switch (shader_type) {
             .nodal_rgb => blk_n: {
                 const field_raw = try loadNDArrayFromCSV(
                     allocator,
@@ -779,16 +763,16 @@ pub fn loadBenchmarkMeshInput(
             },
             else => unreachable,
         };
-        const stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        stages[0] = so.stageSource(pipe_source);
+        const stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        stages[0] = luca.shaderops.stageSource(pipe_source);
         break :blk .{
             .rgb_pipe = .{
                 .stages = stages,
-                .resolver = .{ .identity = shaderpipe.identity_channels_3 },
+                .resolver = .{ .identity = luca.shaderpipe.identity_channels_3 },
             },
         };
     } else blk: {
-        const mono_shader: shadertypes.ShaderMonoInput = switch (shader_type) {
+        const mono_shader: luca.ShaderMonoInput = switch (shader_type) {
             .nodal_grey => blk_n: {
                 const field_raw = try loadNDArrayFromCSV(
                     allocator,
@@ -870,14 +854,14 @@ pub fn runBenchmark(
     comptime T: type,
     outer_alloc: std.mem.Allocator,
     io: std.Io,
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
     data_dir: []const u8,
     render_defaults: BenchRenderDefaults,
-    texture_grey: textypes.TexDataFix(T, 1),
-    texture_rgb: textypes.TexDataFix(T, 3),
+    texture_grey: luca.TexDataFix(T, 1),
+    texture_rgb: luca.TexDataFix(T, 3),
     config: rastcfg.RasterConfig,
     out_dir_base: []const u8,
 ) !BenchResult {
@@ -903,14 +887,14 @@ pub fn runBenchmarkWithImageOut(
     comptime T: type,
     outer_alloc: std.mem.Allocator,
     io: std.Io,
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
     data_dir: []const u8,
     render_defaults: BenchRenderDefaults,
-    texture_grey: textypes.TexDataFix(T, 1),
-    texture_rgb: textypes.TexDataFix(T, 3),
+    texture_grey: luca.TexDataFix(T, 1),
+    texture_rgb: luca.TexDataFix(T, 3),
     config: rastcfg.RasterConfig,
     stats_out_dir_base: []const u8,
     image_out_dir_base: []const u8,
@@ -938,14 +922,14 @@ pub fn runBenchmarkQuiet(
     comptime T: type,
     outer_alloc: std.mem.Allocator,
     io: std.Io,
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
     data_dir: []const u8,
     render_defaults: BenchRenderDefaults,
-    texture_grey: textypes.TexDataFix(T, 1),
-    texture_rgb: textypes.TexDataFix(T, 3),
+    texture_grey: luca.TexDataFix(T, 1),
+    texture_rgb: luca.TexDataFix(T, 3),
     config: rastcfg.RasterConfig,
     out_dir_base: []const u8,
 ) !BenchResult {
@@ -971,14 +955,14 @@ pub fn runBenchmarkQuietWithImageOut(
     comptime T: type,
     outer_alloc: std.mem.Allocator,
     io: std.Io,
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
     data_dir: []const u8,
     render_defaults: BenchRenderDefaults,
-    texture_grey: textypes.TexDataFix(T, 1),
-    texture_rgb: textypes.TexDataFix(T, 3),
+    texture_grey: luca.TexDataFix(T, 1),
+    texture_rgb: luca.TexDataFix(T, 3),
     config: rastcfg.RasterConfig,
     stats_out_dir_base: []const u8,
     image_out_dir_base: []const u8,
@@ -1007,14 +991,14 @@ fn runBenchmarkInternal(
     comptime T: type,
     outer_alloc: std.mem.Allocator,
     io: std.Io,
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
     data_dir: []const u8,
     render_defaults: BenchRenderDefaults,
-    texture_grey: textypes.TexDataFix(T, 1),
-    texture_rgb: textypes.TexDataFix(T, 3),
+    texture_grey: luca.TexDataFix(T, 1),
+    texture_rgb: luca.TexDataFix(T, 3),
     config: rastcfg.RasterConfig,
     stats_out_dir_base: []const u8,
     image_out_dir_base: []const u8,
@@ -1035,23 +1019,23 @@ fn runBenchmarkInternal(
         texture_grey,
         texture_rgb,
     );
-    const base_source: shadertypes.PipeSourceInput = if (calcOutputChannels(shader_type) == 3)
+    const base_source: luca.PipeSourceInput = if (calcOutputChannels(shader_type) == 3)
         mesh_input.shaders.rgb_pipe.?.stages[0].shader.shader
     else
-        so.monoToPipeSource(mesh_input.shaders.mono_direct.?);
+        luca.shaderops.monoToPipeSource(mesh_input.shaders.mono_direct.?);
 
-    const output_slot: shaderpipe.Register = .{ .kind = .channel, .index = 0 };
-    const pipe_stages = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    const output_slot: luca.Register = .{ .kind = .channel, .index = 0 };
+    const pipe_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = base_source,
         .register_dest = output_slot,
     } }};
-    const pipe_slots = [_]shaderpipe.Register{output_slot};
+    const pipe_slots = [_]luca.Register{output_slot};
     var deformed_source = base_source;
     if (render_defaults.shader_path == .multi_source_pipe) {
         std.debug.assert(deformed_source == .func);
         deformed_source.func.coord_mode = .world_deformed;
     }
-    const multi_stages = [_]shadertypes.ShaderPipeStageInput{
+    const multi_stages = [_]luca.ShaderPipeStageInput{
         .{ .shader = .{
             .shader = base_source,
             .register_dest = .{ .kind = .channel, .index = 0 },
@@ -1065,7 +1049,7 @@ fn runBenchmarkInternal(
             .register_dest = .{ .kind = .channel, .index = 2 },
         } },
     };
-    const multi_slots = [_]shaderpipe.Register{
+    const multi_slots = [_]luca.Register{
         .{ .kind = .channel, .index = 0 },
         .{ .kind = .channel, .index = 1 },
         .{ .kind = .channel, .index = 2 },
@@ -1094,17 +1078,17 @@ fn runBenchmarkInternal(
         }
         const uv_path = try std.fs.path.join(aa, &.{ data_dir, "uvs.csv" });
         const uvs = try loadNDArrayFromCSV(aa, io, uv_path, 2, false);
-        const channels = try aa.alloc(shadertypes.FuncChannel, 2);
+        const channels = try aa.alloc(luca.FuncChannel, 2);
         channels[0] = .{ .builtin = .lambertian_normal_z, .params = .{ .settings = .{ .lambertian_normal_z = .{} } } };
         channels[1] = .{ .builtin = .constant, .params = .{ .settings = .{ .constant = .{ .value = 300 } } } };
-        const radiance = shaderpipe.LookupTable{ .first = 250, .step = 50, .values = &.{ 1, 2, 4, 8 } };
-        const stages = try aa.alloc(shadertypes.ShaderPipeStageInput, 8);
+        const radiance = luca.LookupTable{ .first = 250, .step = 50, .values = &.{ 1, 2, 4, 8 } };
+        const stages = try aa.alloc(luca.ShaderPipeStageInput, 8);
         stages[0] = .{ .shader = .{ .shader = scaled_source, .register_dest = .{ .kind = .channel, .index = 0 } } };
         stages[1] = .{ .shader = .{
             .shader = .{ .func_multi = .{ .coord_mode = .world_reference, .channels = channels } },
             .register_dest = .{ .kind = .field, .index = 0 },
         } };
-        const dyn_tex = textypes.TexDataDyn(T){ .array = texture_rgb.array, .rows_num = texture_rgb.rows_num, .cols_num = texture_rgb.cols_num };
+        const dyn_tex = luca.TexDataDyn(T){ .array = texture_rgb.array, .rows_num = texture_rgb.rows_num, .cols_num = texture_rgb.cols_num };
         stages[2] = .{ .shader = .{
             .shader = if (T == u8) .{ .tex_multi_u8 = .{ .uvs = uvs, .tex = dyn_tex, .scaling = .auto } } else .{ .tex_multi_u16 = .{ .uvs = uvs, .tex = dyn_tex, .scaling = .auto } },
             .register_dest = .{ .kind = .parameter, .index = 0 },
@@ -1138,7 +1122,7 @@ fn runBenchmarkInternal(
             .lower = 0,
             .upper = 1,
         } };
-        const pipe = shadertypes.ShaderPipeInput{ .stages = stages, .resolver = .{ .greybody_band_apparent_c = .{
+        const pipe = luca.ShaderPipeInput{ .stages = stages, .resolver = .{ .greybody_band_apparent_c = .{
             .temperature = .{ .kind = .field, .index = 1 },
             .emissivity = .{ .kind = .parameter, .index = 7 },
             .radiance = radiance,
@@ -1148,8 +1132,8 @@ fn runBenchmarkInternal(
         mesh_input.normal_type = .avg;
     }
 
-    const roi_pos = sceneops.boundsCenter(&mesh_input.coords);
-    const cam_pos = cameraops.posFillFrameFromRot(
+    const roi_pos = luca.sceneops.boundsCenter(&mesh_input.coords);
+    const cam_pos = luca.cameraframeops.posFillFrameFromRot(
         &mesh_input.coords,
         render_defaults.pixels_num,
         render_defaults.pixels_size,
@@ -1157,7 +1141,7 @@ fn runBenchmarkInternal(
         render_defaults.rot,
         render_defaults.fov_scale,
     );
-    const camera = try CameraPrepared.init(
+    const camera = try luca.cameraprojops.CameraPrepared.init(
         aa,
         .{
             .pixels_num = render_defaults.pixels_num,
@@ -1171,7 +1155,7 @@ fn runBenchmarkInternal(
         },
     );
     defer camera.deinit(aa);
-    const camera_input = CameraInput{
+    const camera_input = luca.CameraInput{
         .pixels_num = camera.pixels_num,
         .pixels_size = camera.pixels_size,
         .pos_world = camera.pos_world,
@@ -1219,14 +1203,14 @@ fn runBenchmarkInternal(
 
     const needs_images_arr = config_run.save_strategy == .memory or
         config_run.save_strategy == .both;
-    var image_arr: ?NDArray(F) = null;
+    var image_arr: ?lm.NDArray(F) = null;
     if (needs_images_arr) {
         const dims = try riley.calcAllFramesImageDims(
-            &[_]CameraInput{camera_input},
-            &[_]meshtypes.MeshInput{mesh_input},
+            &[_]luca.CameraInput{camera_input},
+            &[_]luca.MeshInput{mesh_input},
             config_run,
         );
-        image_arr = try NDArray(F).initFlat(
+        image_arr = try lm.NDArray(F).initFlat(
             outer_alloc,
             dims[0..],
         );
@@ -1236,8 +1220,8 @@ fn runBenchmarkInternal(
     try riley.rasterAdvancedInto(
         outer_alloc,
         io,
-        &[_]CameraInput{camera_input},
-        &[_]meshtypes.MeshInput{mesh_input},
+        &[_]luca.CameraInput{camera_input},
+        &[_]luca.MeshInput{mesh_input},
         config_run,
         out_path,
         if (image_arr) |*arr| arr else null,
@@ -1350,7 +1334,7 @@ fn printPaddedSafe(writer: anytype, text: []const u8, width: usize) !void {
     }
 }
 
-fn calcTexFuncParams(tex_func_case: TexFuncCase) shaderfunc.FuncShaderParams {
+fn calcTexFuncParams(tex_func_case: TexFuncCase) luca.FuncShaderParams {
     const pi: F = std.math.pi;
     const oscillations: F = if (tex_func_case.coord_mode == .param)
         2.0
@@ -1382,7 +1366,7 @@ fn calcTexFuncParams(tex_func_case: TexFuncCase) shaderfunc.FuncShaderParams {
                 },
             },
         },
-        else => shaderfunc.normFuncShaderParams(tex_func_case.builtin, .{}),
+        else => luca.shaderfunc.normFuncShaderParams(tex_func_case.builtin, .{}),
     };
 }
 
@@ -1539,9 +1523,9 @@ pub fn calcBenchmarkCSVValuesFromResult(
 pub fn formatBenchmarkCSVRow(
     allocator: std.mem.Allocator,
     case_name: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     shader_type: ShaderType,
-    samp_cfg: ?TextureSampleConfig,
+    samp_cfg: ?luca.TexSampConfig,
     tex_func_case: ?TexFuncCase,
     values: BenchmarkCSVValues,
 ) ![]u8 {

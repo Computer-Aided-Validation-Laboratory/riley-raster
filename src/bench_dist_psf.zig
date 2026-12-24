@@ -6,13 +6,10 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("luca").cameramodels;
-const rendergroups = @import("luca").rendergroups;
-const fieldtypes = @import("luca").fieldtypes;
-const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 
 const benchstats = @import("dev_support/benchstats.zig");
 const tcfg = @import("dev_support/testconfig.zig");
@@ -22,17 +19,9 @@ const orch = @import("dev_support/orchestration.zig");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const riley = @import("riley/zig/riley.zig");
-const cam = @import("luca").cameraprojops;
-const cameraops = @import("luca").cameraframeops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
-const meshio = @import("luca").meshio;
 const meshpipe = @import("riley/zig/meshpipeline.zig");
-const sceneops = @import("luca").sceneops;
-const shaderops = @import("luca").shaderops;
 const report = @import("riley/zig/report.zig");
-const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
-const Rotation = @import("luca").rotation.Rotation;
 const F = buildconfig.F;
 const Timestamp = std.Io.Clock.Timestamp;
 
@@ -42,7 +31,7 @@ const DEFAULT_PIXELS_NUM = [2]u32{ 800, 500 };
 const DEFAULT_SUB_SAMPLE: u32 = 2;
 const DEFAULT_FOCAL_LENG: F = 50.0e-3;
 const DEFAULT_PIXEL_SIZE = [2]F{ 5.0e-6, 5.0e-6 };
-const DEFAULT_ROT = Rotation.init(0, 0, 0);
+const DEFAULT_ROT = luca.Rotation.init(0, 0, 0);
 
 pub const DistortCase = enum {
     all,
@@ -187,7 +176,7 @@ pub const BenchDistPsfArgs = struct {
     total_threads: u16 = 1,
     max_raster_workers_per_job: u16 = 1,
     hull: rastcfg.SingleRootHullConfig = .{ .fallback = .convex },
-    subpixel_center_map: cameratypes.SubPixelCenterMap = .per_tile,
+    subpixel_center_map: luca.SubPixelCenterMap = .per_tile,
     save_strategy: rastcfg.SaveStrategy = .memory,
 };
 
@@ -293,7 +282,7 @@ fn parseDistPsfArgs(args: anytype) !BenchDistPsfArgs {
                     result.subpixel_center_map = .per_tile;
                 } else {
                     result.subpixel_center_map = std.meta.stringToEnum(
-                        cameratypes.SubPixelCenterMap,
+                        luca.SubPixelCenterMap,
                         val,
                     ) orelse return error.InvalidSubpixelCenterMap;
                 }
@@ -306,7 +295,7 @@ fn parseDistPsfArgs(args: anytype) !BenchDistPsfArgs {
     return result;
 }
 
-fn createDistortModel(case: DistortCase) cameramodels.DistortParams {
+fn createDistortModel(case: DistortCase) luca.DistortParams {
     return switch (case) {
         .none, .all => .none,
         .brown_zero => .{ .brown_con = .{
@@ -378,7 +367,7 @@ fn createDistortModel(case: DistortCase) cameramodels.DistortParams {
     };
 }
 
-fn createPSF(case: PSFCase) cameramodels.PointSpreadFunc {
+fn createPSF(case: PSFCase) luca.PointSpreadFunc {
     return switch (case) {
         .pixel_box, .all => .{ .pixel_box = .{} },
         .gaussian_0p5 => .{ .gaussian = .{
@@ -426,7 +415,7 @@ pub fn main(init: std.process.Init) !void {
     base_raster_config.advanced.solver.oneroot.hull = bench_args.hull;
     base_raster_config.save_strategy = bench_args.save_strategy;
 
-    var groups = try rendergroups.ManagedRenderGroups.init(
+    var groups = try luca.rendergroups.ManagedRenderGroups.init(
         outer_alloc,
         init.minimal,
         bench_args.total_threads,
@@ -435,12 +424,12 @@ pub fn main(init: std.process.Init) !void {
     defer groups.deinit(outer_alloc);
 
     const active_mesh_types = switch (bench_args.mesh_subset) {
-        .all => &[_]gk.MeshType{ .tri3, .tri6, .quad4, .quad8, .quad9 },
-        .tri3 => &[_]gk.MeshType{.tri3},
-        .tri6 => &[_]gk.MeshType{.tri6},
-        .quad4 => &[_]gk.MeshType{.quad4},
-        .quad8 => &[_]gk.MeshType{.quad8},
-        .quad9 => &[_]gk.MeshType{.quad9},
+        .all => &[_]luca.MeshType{ .tri3, .tri6, .quad4, .quad8, .quad9 },
+        .tri3 => &[_]luca.MeshType{.tri3},
+        .tri6 => &[_]luca.MeshType{.tri6},
+        .quad4 => &[_]luca.MeshType{.quad4},
+        .quad8 => &[_]luca.MeshType{.quad8},
+        .quad9 => &[_]luca.MeshType{.quad9},
     };
 
     const active_densities = switch (bench_args.mesh_density) {
@@ -532,7 +521,7 @@ pub fn main(init: std.process.Init) !void {
                         &.{ data_dir, "connect.csv" },
                     );
 
-                    const sim_data = meshio.loadSimData(
+                    const sim_data = luca.meshio.loadSimData(
                         local_alloc,
                         io,
                         coords_path,
@@ -560,8 +549,8 @@ pub fn main(init: std.process.Init) !void {
 
                     std.debug.print("Running case: {s}\n", .{case_name});
 
-                    const roi_pos = sceneops.boundsCenter(&sim_data.coords);
-                    const cam_pos = cameraops.posFillFrameFromRot(
+                    const roi_pos = luca.sceneops.boundsCenter(&sim_data.coords);
+                    const cam_pos = luca.cameraframeops.posFillFrameFromRot(
                         &sim_data.coords,
                         bench_args.pixels_num,
                         DEFAULT_PIXEL_SIZE,
@@ -573,7 +562,7 @@ pub fn main(init: std.process.Init) !void {
                     const distort_params = createDistortModel(distort_case);
                     const psf_params = createPSF(psf_case);
 
-                    const cam_input = cameratypes.CameraInput{
+                    const cam_input = luca.CameraInput{
                         .pixels_num = bench_args.pixels_num,
                         .pixels_size = DEFAULT_PIXEL_SIZE,
                         .pos_world = cam_pos,
@@ -587,7 +576,7 @@ pub fn main(init: std.process.Init) !void {
                     };
 
                     // Function shader: eggbox grid with 5 pixels per period (0.1 world units)
-                    const shader_input = shadertypes.ShaderMonoInput{
+                    const shader_input = luca.ShaderMonoInput{
                         .func = .{
                             .builtin = .eggbox,
                             .coord_mode = .world_reference,
@@ -606,9 +595,9 @@ pub fn main(init: std.process.Init) !void {
                         },
                     };
 
-                    var disp_field: ?fieldtypes.Field = null;
+                    var disp_field: ?luca.Field = null;
                     if (bench_args.frames > 1) {
-                        disp_field = try fieldtypes.Field.initAlloc(
+                        disp_field = try luca.Field.initAlloc(
                             local_alloc,
                             bench_args.frames,
                             sim_data.coords.mat.rows_num,
@@ -617,7 +606,7 @@ pub fn main(init: std.process.Init) !void {
                     }
                     defer if (disp_field) |*df| df.deinit(local_alloc);
 
-                    const mesh_input = meshtypes.MeshInput{
+                    const mesh_input = luca.MeshInput{
                         .mesh_type = mt,
                         .coords = sim_data.coords,
                         .connect = sim_data.connect,
@@ -627,14 +616,14 @@ pub fn main(init: std.process.Init) !void {
 
                     const needs_images_arr = base_raster_config.save_strategy == .memory or
                         base_raster_config.save_strategy == .both;
-                    var image_arr: ?NDArray(F) = null;
+                    var image_arr: ?lm.NDArray(F) = null;
                     if (needs_images_arr) {
                         const dims = try riley.calcAllFramesImageDims(
-                            &[_]cameratypes.CameraInput{cam_input},
-                            &[_]meshtypes.MeshInput{mesh_input},
+                            &[_]luca.CameraInput{cam_input},
+                            &[_]luca.MeshInput{mesh_input},
                             base_raster_config,
                         );
-                        image_arr = try NDArray(F).initFlat(
+                        image_arr = try lm.NDArray(F).initFlat(
                             local_alloc,
                             dims[0..],
                         );
@@ -681,8 +670,8 @@ pub fn main(init: std.process.Init) !void {
                         try riley.rasterAdvancedInto(
                             local_alloc,
                             io,
-                            &[_]cameratypes.CameraInput{cam_input},
-                            &[_]meshtypes.MeshInput{mesh_input},
+                            &[_]luca.CameraInput{cam_input},
+                            &[_]luca.MeshInput{mesh_input},
                             base_raster_config,
                             out_img_path,
                             if (image_arr) |*arr| arr else null,

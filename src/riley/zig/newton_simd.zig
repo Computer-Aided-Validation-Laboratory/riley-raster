@@ -7,10 +7,10 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
-const shapefun = @import("luca").shapefun;
 const rasterconfig = @import("rasterconfig.zig");
 const newton_common = @import("newton_common.zig");
 
@@ -94,7 +94,7 @@ pub fn solveFastSIMD(
         const v_idx: VecSU8 = @splat(@intCast(ii + 1));
         v_iters = @select(u8, v_active, v_idx, v_iters);
 
-        shapefun.shapeFuncSIMD(N, v_xi, v_eta, v_node_vals, &v_deriv_n_xi, &v_deriv_n_eta);
+        luca.shapefun.shapeFuncSIMD(N, v_xi, v_eta, v_node_vals, &v_deriv_n_xi, &v_deriv_n_eta);
 
         var v_resid_x: VecSF = @splat(0.0);
         var v_resid_y: VecSF = @splat(0.0);
@@ -302,7 +302,7 @@ pub fn solveRobustSIMD(
         const v_idx: VecSU8 = @splat(@intCast(ii + 1));
         v_iters = @select(u8, v_active, v_idx, v_iters);
 
-        shapefun.shapeFuncSIMD(
+        luca.shapefun.shapeFuncSIMD(
             N,
             v_xi,
             v_eta,

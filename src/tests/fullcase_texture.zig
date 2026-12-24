@@ -7,31 +7,26 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("luca").cameratypes;
-const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const shaderops = @import("luca").shaderops;
-const shaderpipe = @import("luca").shaderpipe;
-const textypes = @import("luca").texturetypes;
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const FullTexSamplingCase = struct {
     is_rgb: bool,
     dtype: enum { u8, u16, f64 },
-    samp_cfg: textypes.TexSampConfig,
+    samp_cfg: luca.TexSampConfig,
 
     pub fn formatDirName(
         self: FullTexSamplingCase,
         allocator: std.mem.Allocator,
-        elem: gk.MeshType,
+        elem: luca.MeshType,
     ) ![]const u8 {
         const elem_str = switch (elem) {
             .tri3opt => "tri3",
@@ -50,7 +45,7 @@ pub const FullTexSamplingCase = struct {
     }
 };
 
-pub const all_tex_samp_configs = [_]textypes.TexSampConfig{
+pub const all_tex_samp_configs = [_]luca.TexSampConfig{
     .{ .sample = .nearest, .mode = .direct },
     .{ .sample = .linear, .mode = .direct },
     .{ .sample = .cubic_catmull_rom, .mode = .direct },
@@ -75,13 +70,13 @@ pub const all_tex_samp_configs = [_]textypes.TexSampConfig{
 
 pub fn buildTexSamplingCaseMeshes(
     allocator: std.mem.Allocator,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     prep: *const common_full.Scene0Prepared,
     textures: *const common_full.FullTextures,
     case: FullTexSamplingCase,
 ) ![2]MeshInput {
     if (case.is_rgb) {
-        const sphere_source: shadertypes.PipeSourceInput = switch (case.dtype) {
+        const sphere_source: luca.PipeSourceInput = switch (case.dtype) {
             .u8 => .{
                 .tex_rgb_u8 = .{
                     .uvs = prep.sphere_uvs.array,
@@ -105,7 +100,7 @@ pub fn buildTexSamplingCaseMeshes(
             },
         };
 
-        const cyl_source: shadertypes.PipeSourceInput = switch (case.dtype) {
+        const cyl_source: luca.PipeSourceInput = switch (case.dtype) {
             .u8 => .{
                 .tex_rgb_u8 = .{
                     .uvs = prep.cylinder_uvs.array,
@@ -129,10 +124,10 @@ pub fn buildTexSamplingCaseMeshes(
             },
         };
 
-        const s1_stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        s1_stages[0] = shaderops.stageSource(sphere_source);
-        const s2_stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        s2_stages[0] = shaderops.stageSource(cyl_source);
+        const s1_stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        s1_stages[0] = luca.shaderops.stageSource(sphere_source);
+        const s2_stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        s2_stages[0] = luca.shaderops.stageSource(cyl_source);
 
         return [_]MeshInput{
             .{
@@ -143,7 +138,7 @@ pub fn buildTexSamplingCaseMeshes(
                 .shaders = .{
                     .rgb_pipe = .{
                         .stages = s1_stages,
-                        .resolver = .{ .identity = shaderpipe.identity_channels_3 },
+                        .resolver = .{ .identity = luca.shaderpipe.identity_channels_3 },
                     },
                 },
             },
@@ -155,13 +150,13 @@ pub fn buildTexSamplingCaseMeshes(
                 .shaders = .{
                     .rgb_pipe = .{
                         .stages = s2_stages,
-                        .resolver = .{ .identity = shaderpipe.identity_channels_3 },
+                        .resolver = .{ .identity = luca.shaderpipe.identity_channels_3 },
                     },
                 },
             },
         };
     } else {
-        const sphere_mono: shadertypes.ShaderMonoInput = switch (case.dtype) {
+        const sphere_mono: luca.ShaderMonoInput = switch (case.dtype) {
             .u8 => .{
                 .tex_u8 = .{
                     .uvs = prep.sphere_uvs.array,
@@ -185,7 +180,7 @@ pub fn buildTexSamplingCaseMeshes(
             },
         };
 
-        const cyl_mono: shadertypes.ShaderMonoInput = switch (case.dtype) {
+        const cyl_mono: luca.ShaderMonoInput = switch (case.dtype) {
             .u8 => .{
                 .tex_u8 = .{
                     .uvs = prep.cylinder_uvs.array,

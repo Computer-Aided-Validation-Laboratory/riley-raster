@@ -7,7 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
-const distortbounds = @import("luca").distortbounds;
+const luca = @import("luca");
 const geometrykernels = @import("geometrykernels.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
@@ -22,8 +22,8 @@ pub fn binElemsInSceneGlobBuff(
     halo_px: u16,
     elems_in_image_by_mesh: []const usize,
     elem_bboxes_by_mesh: []const []rasterfrontend.ElemBBox,
-    elem_float_bboxes_by_mesh: []const ?[]distortbounds.DistortBounds,
-    mesh_types: []const geometrykernels.MeshType,
+    elem_float_bboxes_by_mesh: []const ?[]luca.distortbounds.DistortBounds,
+    mesh_types: []const luca.MeshType,
     root_classes_by_mesh: []const []rasterfrontend.ElemRootClass,
 ) !elemtilebinning.TileElemOverlaps {
     const tiles_x = try std.math.divCeil(usize, screen_px_x, tile_size);
@@ -62,7 +62,7 @@ pub fn binElemsInSceneGlobBuff(
                 r_classes,
                 elem_bbox.elem_idx,
             ));
-            const floating: ?distortbounds.DistortBounds = if (maybe_float_bboxes) |fb|
+            const floating: ?luca.distortbounds.DistortBounds = if (maybe_float_bboxes) |fb|
                 fb[ee]
             else
                 null;
@@ -232,7 +232,7 @@ pub fn binElemsInSceneGlobBuff(
                 r_classes,
                 elem_bbox.elem_idx,
             ));
-            const floating: ?distortbounds.DistortBounds = if (maybe_float_bboxes) |fb|
+            const floating: ?luca.distortbounds.DistortBounds = if (maybe_float_bboxes) |fb|
                 fb[ee]
             else
                 null;
@@ -323,8 +323,8 @@ test "global sub-pixel tiles own disjoint cores and retain halo only at frame ed
     }};
     const elems_in_image = [_]usize{1};
     const elem_bboxes_by_mesh = [_][]rasterfrontend.ElemBBox{elem_bboxes[0..]};
-    const elem_float_bboxes_by_mesh = [_]?[]distortbounds.DistortBounds{null};
-    const mesh_types = [_]geometrykernels.MeshType{.tri3};
+    const elem_float_bboxes_by_mesh = [_]?[]luca.distortbounds.DistortBounds{null};
+    const mesh_types = [_]luca.MeshType{.tri3};
     const root_classes_by_mesh = [_][]rasterfrontend.ElemRootClass{&.{}};
     const sub_sample: i32 = 2;
     const halo_px: u16 = 2;

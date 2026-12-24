@@ -7,7 +7,9 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 
+const luca = @import("luca");
+
 test {
     _ = @import("tests/test_procedural_speckles_integration.zig");
-    _ = @import("luca").speckleops;
+    _ = luca.speckleops;
 }

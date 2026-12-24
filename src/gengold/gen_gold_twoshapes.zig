@@ -6,34 +6,22 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const fieldtypes = @import("luca").fieldtypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("luca").cameratypes;
-const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
-const cameraops = @import("luca").cameraframeops;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
-const meshio = @import("luca").meshio;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
-const Rotation = @import("luca").rotation.Rotation;
-const sceneops = @import("luca").sceneops;
-const shaderops = @import("luca").shaderops;
-const shaderpipe = @import("luca").shaderpipe;
 const tcfg = @import("../dev_support/testconfig.zig");
 const tests = @import("../dev_support/tests.zig");
-const textypes = @import("luca").texturetypes;
-const uvio = @import("luca").uvio;
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 const pixel_num_twoshapes = [_]u32{ 160, 100 };
 const pixel_size_twoshapes = [2]F{ @floatCast(5.3e-6), @floatCast(5.3e-6) };
@@ -64,11 +52,11 @@ pub const TwoShapesShaderKind = enum {
 
 pub fn convertU16TexToF64(
     allocator: std.mem.Allocator,
-    tex_u16: textypes.TexDataFix(u16, 1),
-) !textypes.TexDataFix(F, 1) {
+    tex_u16: luca.TexDataFix(u16, 1),
+) !luca.TexDataFix(F, 1) {
     const rows_num = tex_u16.rows_num;
     const cols_num = tex_u16.cols_num;
-    var tex_f = try textypes.TexDataFix(F, 1).init(allocator, rows_num, cols_num);
+    var tex_f = try luca.TexDataFix(F, 1).init(allocator, rows_num, cols_num);
     for (tex_u16.array.slice, 0..) |pixel_val, ii| {
         tex_f.array.slice[ii] = @as(F, @floatFromInt(pixel_val)) / 65535.0;
     }
@@ -77,11 +65,11 @@ pub fn convertU16TexToF64(
 
 fn sliceFieldToSingleFrame(
     allocator: std.mem.Allocator,
-    field: fieldtypes.Field,
-) !fieldtypes.Field {
+    field: luca.Field,
+) !luca.Field {
     const node_n = field.getCoordN();
     const chan_n = field.getFieldsN();
-    var result = try fieldtypes.Field.initAlloc(allocator, 1, node_n, chan_n);
+    var result = try luca.Field.initAlloc(allocator, 1, node_n, chan_n);
     for (0..node_n) |nn| {
         for (0..chan_n) |cc| {
             result.array.set(
@@ -95,12 +83,12 @@ fn sliceFieldToSingleFrame(
 
 fn buildRgbField(
     allocator: std.mem.Allocator,
-    temp: fieldtypes.Field,
-    disp: fieldtypes.Field,
-) !fieldtypes.Field {
+    temp: luca.Field,
+    disp: luca.Field,
+) !luca.Field {
     const time_n = temp.getTimeN();
     const node_n = temp.getCoordN();
-    var field = try fieldtypes.Field.initAlloc(allocator, time_n, node_n, 3);
+    var field = try luca.Field.initAlloc(allocator, time_n, node_n, 3);
     for (0..time_n) |tt| {
         for (0..node_n) |nn| {
             field.array.set(&.{ tt, nn, 0 }, temp.array.get(&.{ tt, nn, 0 }));
@@ -115,12 +103,12 @@ fn loadShapeMesh(
     allocator: std.mem.Allocator,
     io: std.Io,
     shape_dir_name: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     shader_kind: TwoShapesShaderKind,
-    texture_u8_grey: textypes.TexDataFix(u8, 1),
-    texture_u8_rgb: textypes.TexDataFix(u8, 3),
-    texture_u16_grey: textypes.TexDataFix(u16, 1),
-    texture_f64_grey: textypes.TexDataFix(F, 1),
+    texture_u8_grey: luca.TexDataFix(u8, 1),
+    texture_u8_rgb: luca.TexDataFix(u8, 3),
+    texture_u16_grey: luca.TexDataFix(u16, 1),
+    texture_f64_grey: luca.TexDataFix(F, 1),
 ) !MeshInput {
     const elem_str = @tagName(mesh_type);
     const dir = try std.fmt.allocPrint(
@@ -136,7 +124,7 @@ fn loadShapeMesh(
         try std.fmt.allocPrint(allocator, "{s}disp_y.csv", .{dir}),
         try std.fmt.allocPrint(allocator, "{s}disp_z.csv", .{dir}),
     };
-    const sim = try meshio.loadSimData(
+    const sim = try luca.meshio.loadSimData(
         allocator,
         io,
         try std.fmt.allocPrint(allocator, "{s}coords.csv", .{dir}),
@@ -144,7 +132,7 @@ fn loadShapeMesh(
         temp_files,
         disp_files,
     );
-    const uvs = try uvio.loadUVMap(
+    const uvs = try luca.uvio.loadUVMap(
         allocator,
         io,
         try std.fmt.allocPrint(allocator, "{s}uvs.csv", .{dir}),
@@ -155,8 +143,8 @@ fn loadShapeMesh(
     const temp = try sliceFieldToSingleFrame(allocator, raw_temp);
     const disp = try sliceFieldToSingleFrame(allocator, raw_disp);
 
-    const shaders: shadertypes.MeshShaderSetInput = if (shader_kind.isRgb()) blk: {
-        const pipe_source: shadertypes.PipeSourceInput = switch (shader_kind) {
+    const shaders: luca.MeshShaderSetInput = if (shader_kind.isRgb()) blk: {
+        const pipe_source: luca.PipeSourceInput = switch (shader_kind) {
             .nodal_rgb => .{ .nodal = .{
                 .field = try buildRgbField(allocator, temp, disp),
                 .output_gain = 255.0,
@@ -183,16 +171,16 @@ fn loadShapeMesh(
             } },
             else => unreachable,
         };
-        const stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        stages[0] = shaderops.stageSource(pipe_source);
+        const stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        stages[0] = luca.shaderops.stageSource(pipe_source);
         break :blk .{
             .rgb_pipe = .{
                 .stages = stages,
-                .resolver = .{ .identity = shaderpipe.identity_channels_3[0..3] },
+                .resolver = .{ .identity = luca.shaderpipe.identity_channels_3[0..3] },
             },
         };
     } else blk: {
-        const mono_shader: shadertypes.ShaderMonoInput = switch (shader_kind) {
+        const mono_shader: luca.ShaderMonoInput = switch (shader_kind) {
             .nodal_grey => .{ .nodal = .{
                 .field = temp,
                 .output_gain = 255.0,
@@ -295,12 +283,12 @@ fn loadShapeMesh(
 pub fn buildTwoShapesScene(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     shader_kind: TwoShapesShaderKind,
-    texture_u8_grey: textypes.TexDataFix(u8, 1),
-    texture_u8_rgb: textypes.TexDataFix(u8, 3),
-    texture_u16_grey: textypes.TexDataFix(u16, 1),
-    texture_f64_grey: textypes.TexDataFix(F, 1),
+    texture_u8_grey: luca.TexDataFix(u8, 1),
+    texture_u8_rgb: luca.TexDataFix(u8, 3),
+    texture_u16_grey: luca.TexDataFix(u16, 1),
+    texture_f64_grey: luca.TexDataFix(F, 1),
 ) ![]MeshInput {
     var meshes = try allocator.alloc(MeshInput, 2);
     meshes[0] = try loadShapeMesh(
@@ -331,14 +319,14 @@ pub fn buildTwoShapesScene(
     const cube_center = [3]F{ 0.0045, 0.0, -0.010 };
     const sphere_center = [3]F{ -0.0045, 0.0, 0.0 };
 
-    sceneops.centerMeshGroupAt(
+    luca.sceneops.centerMeshGroupAt(
         meshes,
-        sceneops.meshGroupSingle(0),
+        luca.sceneops.meshGroupSingle(0),
         cube_center,
     );
-    sceneops.centerMeshGroupAt(
+    luca.sceneops.centerMeshGroupAt(
         meshes,
-        sceneops.meshGroupSingle(1),
+        luca.sceneops.meshGroupSingle(1),
         sphere_center,
     );
 
@@ -348,12 +336,12 @@ pub fn buildTwoShapesScene(
 pub fn generateTwoShapesCase(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     shader_kind: TwoShapesShaderKind,
-    texture_u8_grey: textypes.TexDataFix(u8, 1),
-    texture_u8_rgb: textypes.TexDataFix(u8, 3),
-    texture_u16_grey: textypes.TexDataFix(u16, 1),
-    texture_f64_grey: textypes.TexDataFix(F, 1),
+    texture_u8_grey: luca.TexDataFix(u8, 1),
+    texture_u8_rgb: luca.TexDataFix(u8, 3),
+    texture_u16_grey: luca.TexDataFix(u16, 1),
+    texture_f64_grey: luca.TexDataFix(F, 1),
     gold_dir_root: []const u8,
     config: rastcfg.RasterConfig,
 ) !void {
@@ -387,13 +375,13 @@ pub fn generateTwoShapesCase(
     var out_dir = try orch.openDirEnsured(io, gold_dir);
     out_dir.close(io);
 
-    const target = sceneops.boundsCenterOverMeshes(meshes);
-    const rot = Rotation.init(
+    const target = luca.sceneops.boundsCenterOverMeshes(meshes);
+    const rot = luca.Rotation.init(
         0,
         std.math.degreesToRadians(20.0),
         std.math.degreesToRadians(-20.0),
     );
-    const pos = cameraops.posFillFrameFromRotOverMeshesAndTarg(
+    const pos = luca.cameraframeops.posFillFrameFromRotOverMeshesAndTarg(
         meshes,
         target,
         pixel_num_twoshapes,
@@ -440,14 +428,14 @@ pub fn generateTwoShapesCase(
 pub fn generateAllTwoShapesCases(
     allocator: std.mem.Allocator,
     io: std.Io,
-    texture_u8_grey: textypes.TexDataFix(u8, 1),
-    texture_u8_rgb: textypes.TexDataFix(u8, 3),
-    texture_u16_grey: textypes.TexDataFix(u16, 1),
-    texture_f64_grey: textypes.TexDataFix(F, 1),
+    texture_u8_grey: luca.TexDataFix(u8, 1),
+    texture_u8_rgb: luca.TexDataFix(u8, 3),
+    texture_u16_grey: luca.TexDataFix(u16, 1),
+    texture_f64_grey: luca.TexDataFix(F, 1),
     gold_dir_root: []const u8,
     config: rastcfg.RasterConfig,
 ) !void {
-    const mesh_types = [_]gk.MeshType{
+    const mesh_types = [_]luca.MeshType{
         .tri3,
         .tri6,
         .quad4,
@@ -480,7 +468,7 @@ pub fn main(init: std.process.Init) !void {
     defer arena.deinit();
     const aa = arena.allocator();
 
-    const texture_u8_grey = try iio.loadImage(
+    const texture_u8_grey = try luca.imageio.loadImage(
         u8,
         1,
         aa,
@@ -488,7 +476,7 @@ pub fn main(init: std.process.Init) !void {
         "texture/speck128_mono_u8.bmp",
         .bmp,
     );
-    const texture_u8_rgb = try iio.loadImage(
+    const texture_u8_rgb = try luca.imageio.loadImage(
         u8,
         3,
         aa,
@@ -496,7 +484,7 @@ pub fn main(init: std.process.Init) !void {
         "texture/speck128_rgb_u8.bmp",
         .bmp,
     );
-    const texture_u16_grey = try iio.loadImage(
+    const texture_u16_grey = try luca.imageio.loadImage(
         u16,
         1,
         aa,

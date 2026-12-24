@@ -1,23 +1,15 @@
-const fieldtypes = @import("luca").fieldtypes;
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
-const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
-const camera = @import("luca").cameraprojops;
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const meshpipe = @import("../riley/zig/meshpipeline.zig");
-const shaderops = @import("luca").shaderops;
-const shaderpipe = @import("luca").shaderpipe;
 const riley = @import("../riley/zig/riley.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 const F = @import("../riley/zig/buildconfig.zig").F;
-const meshio = @import("luca").meshio;
 const policy = @import("../dev_support/testpolicy.zig");
 const common = @import("../dev_support/tests.zig");
-const imageio = @import("luca").imageio;
-const textypes = @import("luca").texturetypes;
-const ndarray = @import("luca").lagomath.ndarraytype;
 
 pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     try runCase(allocator, io, false);
@@ -58,7 +50,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         "data/edge",
     );
 
-    const stages = [_]shadertypes.ShaderPipeStageInput{
+    const stages = [_]luca.ShaderPipeStageInput{
         .{ .shader = .{ .shader = .{ .func = .{
             .builtin = .checker,
             .params = .{ .coord_scale = .{ 4, 4 }, .settings = .{ .checker = .{} } },
@@ -72,22 +64,22 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             .scaling = .none,
         } }, .register_dest = .{ .kind = .channel, .index = 1 } } },
     };
-    const sum_slots = [_]shaderpipe.Register{
+    const sum_slots = [_]luca.Register{
         .{ .kind = .channel, .index = 0 },
         .{ .kind = .channel, .index = 1 },
     };
-    const pipes = [_]shadertypes.ShaderPipeInput{.{
+    const pipes = [_]luca.ShaderPipeInput{.{
         .stages = &stages,
         .resolver = .{ .sum = &sum_slots },
     }};
-    const mesh = meshtypes.MeshInput{
+    const mesh = luca.MeshInput{
         .mesh_type = .quad4,
         .coords = prepared.sim_data.coords,
         .connect = prepared.sim_data.connect,
         .disp = prepared.sim_data.field,
         .shaders = .{ .mono_pipe = pipes[0] },
     };
-    const cam_in = cameratypes.CameraInput{
+    const cam_in = luca.CameraInput{
         .output_files = tcfg.GOLD_OUTPUT_FILES,
         .pixels_num = prepared.camera.pixels_num,
         .pixels_size = prepared.camera.pixels_size,
@@ -101,7 +93,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     var config = tcfg.getRasterConfig(.testing);
     config.save_strategy = if (generate_gold) .both else .memory;
 
-    const generic_stages = [_]shadertypes.ShaderPipeStageInput{
+    const generic_stages = [_]luca.ShaderPipeStageInput{
         .{ .shader = .{ .shader = .{ .func_rgb = .{
             .builtin = .constant,
             .params = .{ .settings = .{ .constant = .{
@@ -115,7 +107,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         .{ .lut_map = .{ .register_source = .{ .kind = .field, .index = 3 }, .register_dest = .{ .kind = .field, .index = 4 }, .lookup = .{ .first = 0, .step = 1, .values = &.{ 0, 10, 20 } } } },
         .{ .blend = .{ .a = .{ .kind = .field, .index = 4 }, .b = .{ .kind = .channel, .index = 1 }, .register_dest = .{ .kind = .channel, .index = 3 }, .alpha = .{ .register = .{ .kind = .channel, .index = 0 } } } },
     };
-    const generic_result_slot = [_]shaderpipe.Register{.{ .kind = .channel, .index = 3 }};
+    const generic_result_slot = [_]luca.Register{.{ .kind = .channel, .index = 3 }};
     var generic_mesh = mesh;
     generic_mesh.shaders = .{ .mono_pipe = .{
         .stages = &generic_stages,
@@ -145,7 +137,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     // A nodal source with fewer frames than the mesh displacement must use
     // the selected frame, then hold its final field frame just like a direct
     // nodal shader. This compares the complete scalar/SIMD raster result.
-    var timed_field = try fieldtypes.Field.initAlloc(
+    var timed_field = try luca.Field.initAlloc(
         aa,
         3,
         prepared.sim_data.coords.mat.rows_num,
@@ -159,19 +151,19 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             );
         }
     }
-    const zero_disp = try fieldtypes.Field.initAlloc(
+    const zero_disp = try luca.Field.initAlloc(
         aa,
         4,
         prepared.sim_data.coords.mat.rows_num,
         3,
     );
     @memset(zero_disp.array.slice, 0);
-    const nodal_mono: shadertypes.ShaderMonoInput = .{ .nodal = .{
+    const nodal_mono: luca.ShaderMonoInput = .{ .nodal = .{
         .field = timed_field,
 
         .scaling = .none,
     } };
-    const nodal_source: shadertypes.PipeSourceInput = .{ .nodal = .{
+    const nodal_source: luca.PipeSourceInput = .{ .nodal = .{
         .field = timed_field,
 
         .scaling = .none,
@@ -193,12 +185,12 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     );
     const direct_image = direct_result orelse return error.NoResult;
     defer aa.free(direct_image.slice);
-    const parity_stage = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    const parity_stage = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = nodal_source,
         .register_dest = .{ .kind = .channel, .index = 0 },
     } }};
-    const parity_slots = [_]shaderpipe.Register{.{ .kind = .channel, .index = 0 }};
-    const parity_pipe = [_]shadertypes.ShaderPipeInput{.{
+    const parity_slots = [_]luca.Register{.{ .kind = .channel, .index = 0 }};
+    const parity_pipe = [_]luca.ShaderPipeInput{.{
         .stages = &parity_stage,
         .resolver = .{ .identity = &parity_slots },
     }};
@@ -238,22 +230,22 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     try std.testing.expectApproxEqAbs(frame_max[0] * 3, frame_max[2], sample_tol);
     try std.testing.expectApproxEqAbs(frame_max[2], frame_max[3], sample_tol);
 
-    const function_channels = [_]shadertypes.FuncChannel{
+    const function_channels = [_]luca.FuncChannel{
         .{ .builtin = .constant, .params = .{ .settings = .{ .constant = .{ .value = 0.2 } } } },
         .{ .builtin = .constant, .params = .{ .settings = .{ .constant = .{ .value = 0.3 } } }, .output_gain = 2, .output_offset = 0.1 },
         .{ .builtin = .linear, .params = .{ .settings = .{ .linear = .{ .coeffs = .{ 0.4, 0, 0 } } } } },
         .{ .builtin = .eggbox, .params = .{ .settings = .{ .eggbox = .{ .mean = 0.5, .contrast = 0 } } } },
     };
-    const function_source: shadertypes.PipeSourceInput = .{ .func_multi = .{
+    const function_source: luca.PipeSourceInput = .{ .func_multi = .{
         .channels = &function_channels,
     } };
     var multifield_cam = cam_in;
     multifield_cam.render_format = .{ .multifield = 4 };
-    const function_stages = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    const function_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = function_source,
         .register_dest = .{ .kind = .channel, .index = 0 },
     } }};
-    const function_slots = [_]shaderpipe.Register{
+    const function_slots = [_]luca.Register{
         .{ .kind = .channel, .index = 0 },
         .{ .kind = .channel, .index = 1 },
         .{ .kind = .channel, .index = 2 },
@@ -289,7 +281,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     }
     try std.testing.expect(function_foreground > 0);
 
-    var multifield_tex = try textypes.TexDataDyn(F).init(aa, 4, 2, 2);
+    var multifield_tex = try luca.TexDataDyn(F).init(aa, 4, 2, 2);
     for (0..4) |ch| {
         for (0..2) |row| {
             for (0..2) |col| {
@@ -297,19 +289,19 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             }
         }
     }
-    const texture_uvs = try ndarray.NDArray(F).initFlat(
+    const texture_uvs = try lm.NDArray(F).initFlat(
         aa,
         &.{ prepared.sim_data.coords.mat.rows_num, 2 },
     );
     @memset(texture_uvs.slice, 0.5);
-    const texture_source: shadertypes.PipeSourceInput = .{ .tex_multi_f = .{
+    const texture_source: luca.PipeSourceInput = .{ .tex_multi_f = .{
         .uvs = texture_uvs,
         .tex = multifield_tex,
         .samp_cfg = .{ .sample = .nearest },
         .output_gain = 2,
         .output_offset = 0.05,
     } };
-    const texture_stages = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    const texture_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = texture_source,
         .register_dest = .{ .kind = .channel, .index = 0 },
     } }};
@@ -348,7 +340,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
 
     // The public texture input accepts the channel cap and integer storage.
     // Integer texels are converted during static preparation for this path.
-    var eight_tex = try textypes.TexDataDyn(u8).init(aa, 8, 2, 2);
+    var eight_tex = try luca.TexDataDyn(u8).init(aa, 8, 2, 2);
     for (0..8) |ch| {
         for (0..2) |row| {
             for (0..2) |col| eight_tex.setVal(ch, row, col, @intCast(ch + 1));
@@ -356,7 +348,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     }
     var eight_camera = cam_in;
     eight_camera.render_format = .{ .multifield = 8 };
-    var eight_stages = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    var eight_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = .{ .tex_multi_u8 = .{
             .uvs = texture_uvs,
             .tex = eight_tex,
@@ -364,7 +356,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         } },
         .register_dest = .{ .kind = .channel, .index = 0 },
     } }};
-    var eight_slots: [8]shaderpipe.Register = undefined;
+    var eight_slots: [8]luca.Register = undefined;
     for (0..8) |ii| eight_slots[ii] = .{ .kind = .channel, .index = @intCast(ii) };
     var eight_mesh = direct_mesh;
     eight_mesh.shaders = .{ .multifield_pipe = .{
@@ -490,7 +482,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
 
     // A temperature field and an independent emissivity producer feed the IR
     // resolver. Distinct nodal values make the physically resolved image vary.
-    var temperature = try fieldtypes.Field.initAlloc(
+    var temperature = try luca.Field.initAlloc(
         aa,
         1,
         prepared.sim_data.coords.mat.rows_num,
@@ -499,13 +491,13 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     for (0..prepared.sim_data.coords.mat.rows_num) |nn| {
         temperature.array.set(&.{ 0, nn, 0 }, 290 + @as(F, @floatFromInt(nn)) * 5);
     }
-    const response: shaderpipe.SpectralBandResponse = .{
+    const response: luca.SpectralBandResponse = .{
         .wavelengths_m = &.{ 8e-6, 9e-6, 10e-6, 11e-6, 12e-6 },
         .response = &.{ 0, 1, 1, 1, 0 },
     };
     const radiance = try response.prepareRadianceLookup(aa, 280, 340, 0.25);
-    const speckle = try imageio.loadImage(u8, 1, aa, io, "texture/speck128_mono_u8.bmp", .bmp);
-    const ir_stages = [_]shadertypes.ShaderPipeStageInput{
+    const speckle = try luca.imageio.loadImage(u8, 1, aa, io, "texture/speck128_mono_u8.bmp", .bmp);
+    const ir_stages = [_]luca.ShaderPipeStageInput{
         .{ .shader = .{ .shader = .{ .nodal = .{
             .field = temperature,
 
@@ -525,7 +517,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             .emissivity_at_white = 0.55,
         } },
     };
-    const ir_pipe = [_]shadertypes.ShaderPipeInput{.{
+    const ir_pipe = [_]luca.ShaderPipeInput{.{
         .stages = &ir_stages,
         .resolver = .{ .greybody_band = .{
             .temperature = .{ .kind = .field, .index = 0 },
@@ -583,8 +575,8 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         error.NoCompatibleShader,
         riley.raster(aa, io, &.{invalid_camera}, &.{mesh}, memory_config, null),
     );
-    const missing_slots = [_]shaderpipe.Register{.{ .kind = .channel, .index = 4 }};
-    const invalid_pipe = [_]shadertypes.ShaderPipeInput{.{
+    const missing_slots = [_]luca.Register{.{ .kind = .channel, .index = 4 }};
+    const invalid_pipe = [_]luca.ShaderPipeInput{.{
         .stages = &stages,
         .resolver = .{ .identity = &missing_slots },
     }};
@@ -597,7 +589,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
 
     // The fixed local buffer is indexed by total stage position, including
     // transforms. A source at the final valid position must load correctly.
-    var max_stages: [8]shadertypes.ShaderPipeStageInput = undefined;
+    var max_stages: [8]luca.ShaderPipeStageInput = undefined;
     max_stages[0] = parity_stage[0];
     for (1..7) |ss| max_stages[ss] = .{ .clamp = .{
         .register_source = .{ .kind = .channel, .index = @intCast(ss - 1) },
@@ -609,8 +601,8 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         .shader = nodal_source,
         .register_dest = .{ .kind = .channel, .index = 7 },
     } };
-    const last_slot = [_]shaderpipe.Register{.{ .kind = .channel, .index = 7 }};
-    const max_pipe = [_]shadertypes.ShaderPipeInput{.{
+    const last_slot = [_]luca.Register{.{ .kind = .channel, .index = 7 }};
+    const max_pipe = [_]luca.ShaderPipeInput{.{
         .stages = &max_stages,
         .resolver = .{ .identity = &last_slot },
     }};
@@ -629,7 +621,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     for (direct_image.slice, max_image.slice) |expected, actual| {
         try std.testing.expectApproxEqAbs(expected, actual, sample_tol);
     }
-    var too_many_stages: [9]shadertypes.ShaderPipeStageInput = undefined;
+    var too_many_stages: [9]luca.ShaderPipeStageInput = undefined;
     @memcpy(too_many_stages[0..8], max_stages[0..]);
     too_many_stages[8] = .{ .clamp = .{
         .register_source = .{ .kind = .channel, .index = 7 },
@@ -637,7 +629,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         .lower = 0,
         .upper = 1,
     } };
-    const overflow_pipe = [_]shadertypes.ShaderPipeInput{.{
+    const overflow_pipe = [_]luca.ShaderPipeInput{.{
         .stages = &too_many_stages,
         .resolver = .{ .identity = &last_slot },
     }};
@@ -648,7 +640,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     );
 
     // A mixed camera batch selects the matching pipe and pads unused channels.
-    var channels = try fieldtypes.Field.initAlloc(
+    var channels = try luca.Field.initAlloc(
         aa,
         1,
         prepared.sim_data.coords.mat.rows_num,
@@ -662,7 +654,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             );
         }
     }
-    const rgb_stages = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    const rgb_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = .{ .func_rgb = .{
             .builtin = .constant,
             .params = .{ .settings = .{ .constant = .{ .value_rgb = .{ 0.2, 0.5, 0.8 } } } },
@@ -671,19 +663,19 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         } },
         .register_dest = .{ .kind = .channel, .index = 0 },
     } }};
-    const multi_stages = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    const multi_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = .{ .nodal = .{ .field = channels, .scaling = .none } },
         .register_dest = .{ .kind = .channel, .index = 0 },
     } }};
-    const rgb_slots = [_]shaderpipe.Register{
+    const rgb_slots = [_]luca.Register{
         .{ .kind = .channel, .index = 0 }, .{ .kind = .channel, .index = 1 },
         .{ .kind = .channel, .index = 2 },
     };
-    const invalid_rgb_stages = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    const invalid_rgb_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = rgb_stages[0].shader.shader,
         .register_dest = .{ .kind = .channel, .index = 255 },
     } }};
-    const invalid_rgb_pipe = [_]shadertypes.ShaderPipeInput{.{
+    const invalid_rgb_pipe = [_]luca.ShaderPipeInput{.{
         .stages = &invalid_rgb_stages,
         .resolver = .{ .identity = &rgb_slots },
     }};
@@ -702,11 +694,11 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             null,
         ),
     );
-    const multi_slots = [_]shaderpipe.Register{
+    const multi_slots = [_]luca.Register{
         .{ .kind = .channel, .index = 0 }, .{ .kind = .channel, .index = 1 },
         .{ .kind = .channel, .index = 2 }, .{ .kind = .channel, .index = 3 },
     };
-    const mixed_pipes = [_]shadertypes.ShaderPipeInput{
+    const mixed_pipes = [_]luca.ShaderPipeInput{
         .{ .stages = &rgb_stages, .resolver = .{ .identity = &rgb_slots } },
         .{ .stages = &multi_stages, .resolver = .{ .identity = &multi_slots } },
     };
@@ -766,14 +758,14 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     }
     try std.testing.expect(found);
 
-    const unused_field = try fieldtypes.Field.initAlloc(
+    const unused_field = try luca.Field.initAlloc(
         aa,
         6,
         prepared.sim_data.coords.mat.rows_num,
         4,
     );
     @memset(unused_field.array.slice, 0.1);
-    const unused_stages = [_]shadertypes.ShaderPipeStageInput{.{ .shader = .{
+    const unused_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = .{ .nodal = .{ .field = unused_field, .scaling = .none } },
         .register_dest = .{ .kind = .channel, .index = 0 },
     } }};
@@ -844,7 +836,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         }
     }
 
-    const expr_stages = [_]shadertypes.ShaderPipeStageInput{
+    const expr_stages = [_]luca.ShaderPipeStageInput{
         rgb_stages[0],
         .{ .shader = .{
             .shader = .{ .func_rgb = .{
@@ -867,7 +859,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             .register_dest = .{ .kind = .field, .index = 0 },
         } },
     };
-    const expression = [_]shaderpipe.ResolverOp{
+    const expression = [_]luca.ResolverOp{
         .{ .load = .{ .kind = .channel, .index = 0 } },
         .{ .load = .{ .kind = .parameter, .index = 0 } },
         .multiply,
@@ -885,7 +877,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         .multiply,
         .{ .store = 0 },
     };
-    const expression_pipe = [_]shadertypes.ShaderPipeInput{.{
+    const expression_pipe = [_]luca.ShaderPipeInput{.{
         .stages = &expr_stages,
         .resolver = .{ .expression = .{
             .operations = &expression,
@@ -914,7 +906,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
 
     // The incompatible foreground mesh must be absent from mono depth and
     // geometry preparation; each mixed-camera image matches its isolated scene.
-    var front_coords = try meshtypes.Coords.initAlloc(aa, prepared.sim_data.coords.mat.rows_num);
+    var front_coords = try luca.Coords.initAlloc(aa, prepared.sim_data.coords.mat.rows_num);
     @memcpy(front_coords.mem, prepared.sim_data.coords.mem);
     for (0..front_coords.mat.rows_num) |nn| {
         for (0..3) |axis| {
@@ -925,13 +917,13 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             front_coords.mat.set(nn, axis, cur_val + offset);
         }
     }
-    const front_rgb_pipe = [_]shadertypes.ShaderPipeInput{mixed_pipes[0]};
+    const front_rgb_pipe = [_]luca.ShaderPipeInput{mixed_pipes[0]};
     var front_rgb_mesh = mixed_mesh;
     front_rgb_mesh.coords = front_coords;
     front_rgb_mesh.shaders = .{ .rgb_pipe = front_rgb_pipe[0] };
     var rear_mono_mesh = mesh;
     rear_mono_mesh.disp = null;
-    const mixed_scene = [_]meshtypes.MeshInput{ front_rgb_mesh, rear_mono_mesh };
+    const mixed_scene = [_]luca.MeshInput{ front_rgb_mesh, rear_mono_mesh };
     const mixed_scene_result = try riley.raster(
         aa,
         io,
@@ -996,7 +988,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     const scaled_only = scaled_only_result orelse return error.NoResult;
     defer aa.free(scaled_only.slice);
 
-    const selected_scene = [_]meshtypes.MeshInput{ front_rgb_mesh, scaled_direct_mesh };
+    const selected_scene = [_]luca.MeshInput{ front_rgb_mesh, scaled_direct_mesh };
     for ([_]rasterconfig.RenderMode{ .offline, .in_order }) |mode| {
         var selected_config = memory_config;
         selected_config.render_mode = mode;
@@ -1029,27 +1021,27 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
 fn runSharedWorldGeometryCase(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh: meshtypes.MeshInput,
-    camera_mono: cameratypes.CameraInput,
+    mesh: luca.MeshInput,
+    camera_mono: luca.CameraInput,
     config: rasterconfig.RasterConfig,
     tolerance: F,
 ) !void {
-    const ref_shader: shadertypes.ShaderMonoInput = .{ .func = .{
+    const ref_shader: luca.ShaderMonoInput = .{ .func = .{
         .coord_mode = .world_reference,
         .builtin = .linear,
         .params = .{ .settings = .{ .linear = .{ .coeffs = .{ 0.5, 20, -10 } } } },
 
         .scaling = .none,
     } };
-    const def_shader: shadertypes.ShaderMonoInput = .{ .func = .{
+    const def_shader: luca.ShaderMonoInput = .{ .func = .{
         .coord_mode = .world_deformed,
         .builtin = .linear,
         .params = .{ .settings = .{ .linear = .{ .coeffs = .{ 0.25, -10, 20 } } } },
 
         .scaling = .none,
     } };
-    const ref_source: shadertypes.PipeSourceInput = .{ .func = ref_shader.func };
-    const def_source: shadertypes.PipeSourceInput = .{ .func = def_shader.func };
+    const ref_source: luca.PipeSourceInput = .{ .func = ref_shader.func };
+    const def_source: luca.PipeSourceInput = .{ .func = def_shader.func };
     var direct_camera = camera_mono;
     direct_camera.render_format = .mono;
     var direct_mesh = mesh;
@@ -1076,7 +1068,7 @@ fn runSharedWorldGeometryCase(
     const def_image = def_result orelse return error.NoResult;
     defer allocator.free(def_image.slice);
 
-    const stages = [_]shadertypes.ShaderPipeStageInput{
+    const stages = [_]luca.ShaderPipeStageInput{
         .{ .shader = .{
             .shader = ref_source,
             .register_dest = .{ .kind = .channel, .index = 0 },
@@ -1090,7 +1082,7 @@ fn runSharedWorldGeometryCase(
             .register_dest = .{ .kind = .channel, .index = 2 },
         } },
     };
-    const registers = [_]shaderpipe.Register{
+    const registers = [_]luca.Register{
         .{ .kind = .channel, .index = 0 },
         .{ .kind = .channel, .index = 1 },
         .{ .kind = .channel, .index = 2 },

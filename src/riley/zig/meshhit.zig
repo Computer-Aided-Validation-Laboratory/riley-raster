@@ -6,15 +6,13 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher)
 // --------------------------------------------------------------------------------------
+const luca = @import("luca");
+
 const geometrykernels = @import("geometrykernels.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const VecSF = buildconfig.VecSF;
 const VecSB = buildconfig.VecSB;
-const shared = @import("luca").meshhit;
-pub const MeshHitField = shared.MeshHitField;
-pub const MeshHitSelection = shared.MeshHitSelection;
-pub const MeshHitGeomPrepared = shared.MeshHitGeomPrepared;
 
 // The data every shader needs to interpolate its own nodal fields or UVs.
 pub fn RasterHit(comptime N: usize) type {

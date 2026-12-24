@@ -6,29 +6,23 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("luca").shaderfunc;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("luca").shadertypes;
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
-const cameraops = @import("luca").cameraframeops;
 const fullcase_hull = @import("../tests/fullcase_hull.zig");
 const fullfixtures = @import("../dev_support/fullfixtures.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("luca").shaderops;
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 const Timestamp = std.Io.Clock.Timestamp;
 
 pub const HullStatusCase = fullcase_hull.HullStatusCase;
@@ -44,7 +38,7 @@ fn runOneElemHullCase(
     allocator: std.mem.Allocator,
     io: std.Io,
     case_name: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     is_offscreen: bool,
     hull_case: HullStatusCase,
     psf_case: HullPsfCase,
@@ -90,7 +84,7 @@ fn runOneElemHullCase(
     };
 
     if (is_offscreen) {
-        const metrics = cameraops.calcPlaneMetrics(cam_inp);
+        const metrics = luca.cameraframeops.calcPlaneMetrics(cam_inp);
         cam_inp.pos_world.set(0, cam_inp.pos_world.get(0) + 0.5 * metrics.roi_plane_size[0]);
         cam_inp.roi_cent_world.set(
             0,
@@ -98,7 +92,7 @@ fn runOneElemHullCase(
         );
     }
 
-    const shader_params = shaderfunc.FuncShaderParams{
+    const shader_params = luca.FuncShaderParams{
         .coord_scale = .{ 4.0, 4.0 },
         .settings = .{ .checker = .{} },
     };
@@ -156,7 +150,7 @@ fn runOneElemHullCase(
 fn runScene2HullCase(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     prep: *const fullfixtures.Scene2Prepared,
     textures: *const fullfixtures.FullTextures,
     hull_case: HullStatusCase,
@@ -219,13 +213,13 @@ pub fn generate(allocator: std.mem.Allocator, io: std.Io) !void {
     var textures = try fullfixtures.FullTextures.init(allocator, io);
     defer textures.deinit(allocator);
 
-    const newton_mesh_types = [_]gk.MeshType{
+    const newton_mesh_types = [_]luca.MeshType{
         .tri6,
         .quad4,
         .quad8,
         .quad9,
     };
-    const midside_mesh_types = [_]gk.MeshType{
+    const midside_mesh_types = [_]luca.MeshType{
         .tri6,
         .quad8,
         .quad9,
@@ -233,7 +227,7 @@ pub fn generate(allocator: std.mem.Allocator, io: std.Io) !void {
 
     const oneelem_cases = [_]struct {
         name: []const u8,
-        mesh_types: []const gk.MeshType,
+        mesh_types: []const luca.MeshType,
         is_offscreen: bool,
     }{
         .{ .name = "distort_rot", .mesh_types = &newton_mesh_types, .is_offscreen = false },

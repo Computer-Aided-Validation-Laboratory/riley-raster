@@ -7,9 +7,9 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const riley = @import("api.zig");
 const checkSceneCounts = @import("riley.zig").checkSceneCounts;
-const speckleconfig = @import("luca").speckleconfig;
 const maths = riley.maths;
 const ops = riley.ops;
 const dataio = riley.dataio;
@@ -54,8 +54,8 @@ pub const RILEY_SPECKLE_DEFAULT_SEED: u32 = 0xa511e9b3;
 pub const RILEY_PERLIN_DEFAULT_TRANSITION_WIDTH: F = 0.12;
 
 comptime {
-    if (RILEY_SPECKLE_DEFAULT_SEED != speckleconfig.default_seed or
-        RILEY_PERLIN_DEFAULT_TRANSITION_WIDTH != speckleconfig.default_perlin_transition_width)
+    if (RILEY_SPECKLE_DEFAULT_SEED != luca.speckleconfig.default_seed or
+        RILEY_PERLIN_DEFAULT_TRANSITION_WIDTH != luca.speckleconfig.default_perlin_transition_width)
     {
         @compileError("Luca speckle defaults differ from the Riley C ABI");
     }

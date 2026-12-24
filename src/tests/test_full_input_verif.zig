@@ -6,31 +6,26 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const rendergroups = @import("luca").rendergroups;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const matslice = @import("luca").lagomath.matslice;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const ndarray = @import("luca").lagomath.ndarraytype;
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const report = @import("../riley/zig/report.zig");
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("luca").shaderops;
 const tcfg = @import("../dev_support/testconfig.zig");
-const valarr = @import("luca").validatearrays;
 const valinp = @import("../riley/zig/validateinput.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
-const RenderGroup = rendergroups.RenderGroup;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
+const RenderGroup = luca.rendergroups.RenderGroup;
 const RasterConfig = rastcfg.RasterConfig;
-const NDArray = ndarray.NDArray(F);
+const NDArray = lm.NDArray(F);
 
 const BaselineFixture = struct {
     prep: common_full.Scene3Prepared,
@@ -1194,7 +1189,7 @@ fn testCrossModeValidation(
     full_config.validation = .full;
     try std.testing.expectError(
         error.InvalidConnectivityIndex,
-        valarr.checkRenderArrs(&mesh_inps),
+        luca.validatearrays.checkRenderArrs(&mesh_inps),
     );
 }
 

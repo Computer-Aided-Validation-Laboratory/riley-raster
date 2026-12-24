@@ -6,21 +6,15 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
-const cam = @import("luca").cameraprojops;
-const csvio = @import("luca").csvio;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
-const matrix = @import("luca").lagomath.mattype;
-const ndarray = @import("luca").lagomath.ndarraytype;
 const newton = @import("../riley/zig/newton.zig");
 const frontend = @import("../riley/zig/rasterfrontend.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
-const shapefun = @import("luca").shapefun;
-const vecstack = @import("luca").lagomath.vectype;
 
 pub const Vec3 = struct {
     x: F,
@@ -72,7 +66,7 @@ pub const ScalarStats = struct {
 };
 
 pub const CaseSummary = struct {
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     geom_case_name: []const u8,
     camera_case_name: []const u8,
     samples_num: usize,
@@ -102,7 +96,7 @@ pub fn fordMapWorld(
     node_y: []const F,
     node_z: []const F,
 ) Vec3 {
-    shapefun.shapeFunc(
+    luca.shapefun.shapeFunc(
         N,
         xi,
         eta,
@@ -130,7 +124,7 @@ pub fn fordMapWorld(
 }
 
 pub fn fordMapWorldForMeshType(
-    comptime mesh_type: gk.MeshType,
+    comptime mesh_type: luca.MeshType,
     xi: F,
     eta: F,
     node_x: []const F,
@@ -155,10 +149,10 @@ pub fn fordMapWorldForMeshType(
 }
 
 fn worldToCamera(
-    camera: *const cam.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     world_point: Vec3,
-) @import("luca").Vec3F {
-    return matrix.Mat44Ops.mulVec3(
+) luca.Vec3F {
+    return lm.Mat44Ops.mulVec3(
         F,
         camera.world_to_cam_mat,
         .{ .vec = .{ world_point.x, world_point.y, world_point.z } },
@@ -166,7 +160,7 @@ fn worldToCamera(
 }
 
 pub fn worldToIdealRaster(
-    camera: *const cam.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     world_point: Vec3,
 ) [2]F {
     const coord_cam = worldToCamera(camera, world_point);
@@ -181,7 +175,7 @@ pub fn worldToIdealRaster(
 }
 
 pub fn idealToObservedRaster(
-    camera: *const cam.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     ideal_xy: [2]F,
 ) ![2]F {
     const focal_px = camera.calcFocalPx();
@@ -189,7 +183,7 @@ pub fn idealToObservedRaster(
     const x_norm = (ideal_xy[0] - offsets.x_off) / focal_px.fx;
     const y_norm = (ideal_xy[1] - offsets.y_off) / focal_px.fy;
 
-    const distorted = cameramodels.fordDistortModelScal(
+    const distorted = luca.cameramodels.fordDistortModelScal(
         camera.distort,
         x_norm,
         y_norm,
@@ -201,7 +195,7 @@ pub fn idealToObservedRaster(
 }
 
 pub fn observedToIdealRaster(
-    camera: *const cam.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     observed_xy: [2]F,
 ) ![2]F {
     const focal_px = camera.calcFocalPx();
@@ -209,7 +203,7 @@ pub fn observedToIdealRaster(
     const x_dist = (observed_xy[0] - offsets.x_off) / focal_px.fx;
     const y_dist = (observed_xy[1] - offsets.y_off) / focal_px.fy;
 
-    const solved = try cameramodels.invDistortModelScal(
+    const solved = try luca.cameramodels.invDistortModelScal(
         camera.distort,
         x_dist,
         y_dist,
@@ -221,8 +215,8 @@ pub fn observedToIdealRaster(
 }
 
 pub fn worldNodesToSolverCoords(
-    comptime mesh_type: gk.MeshType,
-    camera: *const cam.CameraPrepared,
+    comptime mesh_type: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
     node_x: []const F,
     node_y: []const F,
     node_z: []const F,
@@ -276,8 +270,8 @@ pub const SolveResult = struct {
 };
 
 pub fn solveParentFromIdealRaster(
-    comptime mesh_type: gk.MeshType,
-    camera: *const cam.CameraPrepared,
+    comptime mesh_type: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
     solver_nodes: *const ElementNodes(mesh_type.getNodesNum()),
     ideal_x: F,
     ideal_y: F,
@@ -397,7 +391,7 @@ pub fn solveParentFromIdealRaster(
 }
 
 pub fn isInParametricDomain(
-    comptime mesh_type: gk.MeshType,
+    comptime mesh_type: luca.MeshType,
     xi: F,
     eta: F,
 ) bool {
@@ -409,7 +403,7 @@ pub fn isInParametricDomain(
     };
 }
 
-pub fn structuredGridDims(comptime mesh_type: gk.MeshType) struct {
+pub fn structuredGridDims(comptime mesh_type: luca.MeshType) struct {
     rows_num: usize,
     cols_num: usize,
 } {
@@ -418,7 +412,7 @@ pub fn structuredGridDims(comptime mesh_type: gk.MeshType) struct {
 }
 
 pub fn appendStructuredSamples(
-    comptime mesh_type: gk.MeshType,
+    comptime mesh_type: luca.MeshType,
     allocator: std.mem.Allocator,
     list: *std.ArrayList(SamplePoint),
     grid_num: usize,
@@ -656,7 +650,7 @@ pub fn writeScalarMapCsv(
         }
     };
 
-    try csvio.saveScalarGridCSV(
+    try luca.csvio.saveScalarGridCSV(
         io,
         out_dir,
         file_name,
@@ -679,7 +673,7 @@ pub fn writeScalarMapBmp(
     cols_num: usize,
     vals: []const F,
 ) !void {
-    var image = try ndarray.NDArray(F).initFlat(
+    var image = try lm.NDArray(F).initFlat(
         allocator,
         &[_]usize{ 1, rows_num, cols_num },
     );
@@ -694,7 +688,7 @@ pub fn writeScalarMapBmp(
         }
     }
 
-    try iio.saveImage(
+    try luca.imageio.saveImage(
         io,
         out_dir,
         file_name_no_ext,
@@ -718,7 +712,7 @@ pub fn writeBinaryMaskBmp(
     cols_num: usize,
     vals: []const F,
 ) !void {
-    var image = try ndarray.NDArray(F).initFlat(
+    var image = try lm.NDArray(F).initFlat(
         allocator,
         &[_]usize{ 1, rows_num, cols_num },
     );
@@ -733,7 +727,7 @@ pub fn writeBinaryMaskBmp(
         }
     }
 
-    try iio.saveImage(
+    try luca.imageio.saveImage(
         io,
         out_dir,
         file_name_no_ext,

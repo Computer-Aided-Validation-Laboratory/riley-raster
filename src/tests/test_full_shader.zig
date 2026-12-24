@@ -6,29 +6,23 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("luca").shaderfunc;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("luca").shadertypes;
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const common_test = @import("../dev_support/tests.zig");
 const fullcase_shader = @import("fullcase_shader.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const imageops = @import("luca").imageops;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("luca").shaderops;
-const normals = @import("luca").normals;
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 const Timestamp = std.Io.Clock.Timestamp;
 const FullShaderCase = fullcase_shader.FullShaderCase;
 const FullNodalCase = fullcase_shader.FullNodalCase;
@@ -38,7 +32,7 @@ const FullFuncCase = fullcase_shader.FullFuncCase;
 pub fn runFullShaderCaseTest(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     prep: *const common_full.Scene0Prepared,
     textures: *const common_full.FullTextures,
     case: FullShaderCase,
@@ -203,7 +197,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     var textures = try common_full.FullTextures.init(allocator, io);
     defer textures.deinit(allocator);
 
-    const mesh_types = [_]gk.MeshType{
+    const mesh_types = [_]luca.MeshType{
         .tri3,
         .tri6,
         .quad4,
@@ -211,13 +205,13 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
         .quad9,
         .tri3opt,
     };
-    const normal_types = [_]normals.NormalType{
+    const normal_types = [_]luca.NormalType{
         .none,
         .avg,
         .exact,
     };
     const bool_values = [_]bool{ false, true };
-    const builtins = [_]shaderfunc.FuncShaderBuiltin{
+    const builtins = [_]luca.FuncShaderBuiltin{
         .constant,
         .linear,
         .quadratic,
@@ -228,7 +222,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
         .lambertian_normal_z,
         .eggbox,
     };
-    const coord_modes = [_]shaderfunc.FuncCoordMode{
+    const coord_modes = [_]luca.FuncCoordMode{
         .para,
         .uv,
         .world_reference,
@@ -370,7 +364,7 @@ fn runNodalScalingTests(
     var prep = try common_full.prepareScene0(allocator, io, .tri3);
     defer prep.deinit(allocator);
 
-    const scaling_modes = [_]imageops.ScaleStrategy{
+    const scaling_modes = [_]luca.ScaleStrategy{
         .{ .fixed = .{ 0.0, 100.0 } },
         .{ .frac = .{ 0.1, 0.9 } },
     };

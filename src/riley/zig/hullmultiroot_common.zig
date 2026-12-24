@@ -7,21 +7,19 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const elemfacing = @import("elemfacing.zig");
 const bernstein = @import("bernstein.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const cameraprojops = @import("luca").cameraprojops;
-const distortbounds = @import("luca").distortbounds;
 const geometrykernels = @import("geometrykernels.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const hulledge = @import("hulledge.zig");
 const patchcertificate = @import("patchcertificate.zig");
 const rasterconfig = @import("rasterconfig.zig");
 const MultirootPatchCertificate = rasterconfig.MultirootPatchCertificate;
-const shapefun = @import("luca").shapefun;
 const tol = buildconfig.config.tol;
-const vecstack = @import("luca").lagomath.vectype;
 
 pub const Points = struct {
     x: [9]F = undefined,
@@ -44,7 +42,7 @@ pub const Points = struct {
 
 pub fn buildPointsFromClip(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
 ) Points {
     return buildPointsFromControls(bernstein.controlCount(N), camera, .{
@@ -56,12 +54,12 @@ pub fn buildPointsFromClip(
 
 pub fn buildPointsFromControls(
     comptime K: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     controls: rasterfrontend.ElemCoords(K),
 ) Points {
     const offsets = camera.calcRasterOffsets();
 
-    var points: [K]@import("luca").Vec2F = undefined;
+    var points: [K]luca.Vec2F = undefined;
     var all_positive = true;
 
     for (0..K) |nn| {
@@ -70,7 +68,7 @@ pub fn buildPointsFromControls(
             all_positive = false;
             continue;
         }
-        points[nn] = vecstack.initVec2(
+        points[nn] = lm.initVec2(
             F,
             controls.x[nn] / z + offsets.x_off,
             controls.y[nn] / z + offsets.y_off,
@@ -83,7 +81,7 @@ pub fn buildPointsFromControls(
     // vertices of the positive-depth control polytope clipped at the near
     // plane. All control pairs include every actual polytope edge.
     const near_z = tol.culling.projective_z_min;
-    var bounds = distortbounds.DistortBounds.initEmpty();
+    var bounds = luca.distortbounds.DistortBounds.initEmpty();
     var has_point = false;
     for (0..K) |ii| {
         if (controls.z[ii] > near_z) {
@@ -103,7 +101,7 @@ pub fn buildPointsFromControls(
     }
 
     const halo: F = @floatFromInt(camera.prep_psf.halo_px);
-    const sensor: distortbounds.DistortBounds = camera.ideal_sensor_bounds orelse .{
+    const sensor: luca.distortbounds.DistortBounds = camera.ideal_sensor_bounds orelse .{
         .x_min = -halo,
         .x_max = @as(F, @floatFromInt(camera.pixels_num[0])) + halo,
         .y_min = -halo,
@@ -217,16 +215,16 @@ pub fn childMaskOnTheFlyScalar(
     return mask;
 }
 
-fn fromPoints(points_in: []const @import("luca").Vec2F) Points {
-    var points: [9]@import("luca").Vec2F = undefined;
+fn fromPoints(points_in: []const luca.Vec2F) Points {
+    var points: [9]luca.Vec2F = undefined;
     @memcpy(points[0..points_in.len], points_in);
-    std.sort.insertion(@import("luca").Vec2F, points[0..points_in.len], {}, struct {
-        fn lessThan(_: void, a: @import("luca").Vec2F, b: @import("luca").Vec2F) bool {
+    std.sort.insertion(luca.Vec2F, points[0..points_in.len], {}, struct {
+        fn lessThan(_: void, a: luca.Vec2F, b: luca.Vec2F) bool {
             return a.x() < b.x() or (a.x() == b.x() and a.y() < b.y());
         }
     }.lessThan);
 
-    var chain: [18]@import("luca").Vec2F = undefined;
+    var chain: [18]luca.Vec2F = undefined;
     var count: usize = 0;
     for (points[0..points_in.len]) |point| {
         while (count >= 2 and
@@ -282,7 +280,7 @@ fn fromPoints(points_in: []const @import("luca").Vec2F) Points {
     return result;
 }
 
-fn rectHull(bounds: distortbounds.DistortBounds) Points {
+fn rectHull(bounds: luca.distortbounds.DistortBounds) Points {
     return .{
         .x = [_]F{ bounds.x_min, bounds.x_min, bounds.x_max, bounds.x_max } ++
             @as([5]F, @splat(0)),
@@ -386,7 +384,7 @@ pub fn selectSeeds(comptime N: usize, solver: rasterconfig.SolverMode) []const [
 fn contractedCorners(comptime N: usize, comptime contraction: F) [if (N == 6) 3 else 4][2]F {
     const centroid = initialSeeds(N)[0];
     var seeds: [if (N == 6) 3 else 4][2]F = undefined;
-    for (&seeds, geometrykernels.parentNodeCoords(N)[0..seeds.len]) |*seed, node| {
+    for (&seeds, luca.shapefun.parentNodeCoords(N)[0..seeds.len]) |*seed, node| {
         seed.* = .{
             centroid[0] + contraction * (node[0] - centroid[0]),
             centroid[1] + contraction * (node[1] - centroid[1]),
@@ -397,13 +395,13 @@ fn contractedCorners(comptime N: usize, comptime contraction: F) [if (N == 6) 3 
 
 fn prepareChild(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
     parent_scale: ?@Vector(3, f64),
 ) struct { points: Points, injective: bool } {
     @setFloatMode(.strict);
-    const parents = comptime geometrykernels.parentNodeCoords(N);
+    const parents = comptime luca.shapefun.parentNodeCoords(N);
 
     var child: rasterfrontend.ElemCoords(N) = undefined;
 
@@ -413,7 +411,7 @@ fn prepareChild(
         var du: [N]F = undefined;
         var dv: [N]F = undefined;
 
-        shapefun.shapeFunc(N, uv[0], uv[1], &weights, &du, &dv);
+        luca.shapefun.shapeFunc(N, uv[0], uv[1], &weights, &du, &dv);
         child.x[ii] = 0;
         child.y[ii] = 0;
         child.z[ii] = 0;
@@ -484,7 +482,7 @@ fn calcChildBBox(
 fn prepareBezierLeafPreCalc(
     comptime N: usize,
     comptime prepare_edges: PrepareEdgesFn,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
     parent_scale: ?@Vector(3, f64),
@@ -515,7 +513,7 @@ fn prepareBezierLeafPreCalc(
 
 fn prepareBezierLeafOnTheFly(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
     parent_scale: ?@Vector(3, f64),
@@ -559,7 +557,7 @@ fn prepareLeaf(
     comptime N: usize,
     comptime Leaf: type,
     comptime prepare_edges: PrepareEdgesFn,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     region: BezierPatchRegion,
     parent_scale: ?@Vector(3, f64),
@@ -572,7 +570,7 @@ pub fn prepareRefinedPartition(
     comptime N: usize,
     comptime Leaf: type,
     comptime prepare_edges: PrepareEdgesFn,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     refinement: enum { fixed, adaptive },
     leaves: *[16]Leaf,
@@ -626,7 +624,7 @@ pub fn refinedMaskScalar(
 pub fn prepareFourBezierLeavesPreCalc(
     comptime N: usize,
     comptime prepare_edges: PrepareEdgesFn,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
@@ -647,7 +645,7 @@ pub fn prepareFourBezierLeavesPreCalc(
 
 pub fn prepareFourBezierLeavesOnTheFly(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,
@@ -667,7 +665,7 @@ pub fn prepareFourBezierLeavesOnTheFly(
 
 pub fn prepareFourBezierLeavesPreCalcScalar(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafPreCalc,
@@ -684,7 +682,7 @@ pub fn prepareFourBezierLeavesPreCalcScalar(
 
 pub fn prepareFourBezierLeavesOnTheFlyScalar(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: rasterfrontend.ElemCoords(N),
     certificate: MultirootPatchCertificate,
     output: *[4]BezierLeafOnTheFly,

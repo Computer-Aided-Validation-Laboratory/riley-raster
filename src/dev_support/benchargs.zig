@@ -6,11 +6,9 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
-const cam = @import("luca").cameraprojops;
+const luca = @import("luca");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
-const textypes = @import("luca").texturetypes;
 
 pub fn parseHullMode(hull: *rastcfg.SingleRootHullConfig, value: []const u8) !void {
     // Existing paper benchmark commands use the two combined presets.
@@ -40,11 +38,11 @@ pub const BenchArgs = struct {
     geom_scheduling_mode: rastcfg.GeometrySchedulingMode,
     max_raster_workers_per_job: u16,
     hull: rastcfg.SingleRootHullConfig,
-    subpixel_center_map: cameratypes.SubPixelCenterMap,
+    subpixel_center_map: luca.SubPixelCenterMap,
     save_strategy: rastcfg.SaveStrategy,
     disk_save_overlap: bool,
-    sample: ?textypes.TexSamp,
-    sample_mode: ?textypes.TexSampMode,
+    sample: ?luca.TexSamp,
+    sample_mode: ?luca.TexSampMode,
     texture_storage: TextureStorage,
     shader_subset: ShaderSubset,
     mesh_subset: MeshSubset,
@@ -196,7 +194,7 @@ pub fn parseArgsWithDefaults(
                 bench_args.hull.nodal_bbox_padding_fraction = try std.fmt.parseFloat(@TypeOf(bench_args.hull.nodal_bbox_padding_fraction), value);
             } else if (std.mem.eql(u8, arg, "--subpixel-center-map")) {
                 bench_args.subpixel_center_map =
-                    try parseEnum(cameratypes.SubPixelCenterMap, value);
+                    try parseEnum(luca.SubPixelCenterMap, value);
             } else if (std.mem.eql(u8, arg, "--save-strategy")) {
                 bench_args.save_strategy =
                     try parseEnum(rastcfg.SaveStrategy, value);
@@ -206,10 +204,10 @@ pub fn parseArgsWithDefaults(
                 bench_args.image_out_dir = value;
             } else if (std.mem.eql(u8, arg, "--sample")) {
                 bench_args.sample =
-                    try parseEnum(textypes.TexSamp, value);
+                    try parseEnum(luca.TexSamp, value);
             } else if (std.mem.eql(u8, arg, "--sample-mode")) {
                 bench_args.sample_mode =
-                    try parseEnum(textypes.TexSampMode, value);
+                    try parseEnum(luca.TexSampMode, value);
             } else if (std.mem.eql(u8, arg, "--texture-storage")) {
                 bench_args.texture_storage =
                     try parseEnum(TextureStorage, value);
@@ -415,7 +413,7 @@ test "parse bench args named options" {
         bench_args.hull.mode,
     );
     try std.testing.expectEqual(
-        cameratypes.SubPixelCenterMap.per_tile,
+        luca.SubPixelCenterMap.per_tile,
         bench_args.subpixel_center_map,
     );
     try std.testing.expectEqual(
@@ -423,11 +421,11 @@ test "parse bench args named options" {
         bench_args.save_strategy,
     );
     try std.testing.expectEqual(
-        textypes.TexSamp.linear,
+        luca.TexSamp.linear,
         bench_args.sample.?,
     );
     try std.testing.expectEqual(
-        textypes.TexSampMode.direct,
+        luca.TexSampMode.direct,
         bench_args.sample_mode.?,
     );
     try std.testing.expectEqual(

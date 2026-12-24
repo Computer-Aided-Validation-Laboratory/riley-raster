@@ -6,12 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("luca").cameramodels;
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
+
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const elemtilebinning = @import("elemtilebinning.zig");
-const matslice = @import("luca").lagomath.matslice;
-const ndarray = @import("luca").lagomath.ndarraytype;
 const scratchresolve_common = @import("scratchresolve_common.zig");
 const scratchresolve_scalar = @import("scratchresolve_scalar.zig");
 const scratchresolve_simd = @import("scratchresolve_simd.zig");
@@ -39,10 +39,10 @@ pub fn resolveScratchDirect(
     scratch_geom: scratchresolve_common.ScratchTileGeometry,
     spx_tile_size: usize,
     fields_num: u8,
-    spx_image_scratch: *const matslice.MatSlice(F),
+    spx_image_scratch: *const lm.MatSlice(F),
     touched_min_x: []const usize,
     touched_max_x: []const usize,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) void {
     scratchresolve_scalar.resolveScratchDirectCore(
         tile,
@@ -64,10 +64,10 @@ pub fn avgScratch(
     sub_samp: usize,
     spx_tile_size: usize,
     fields_num: u8,
-    spx_image_scratch: *const matslice.MatSlice(F),
+    spx_image_scratch: *const lm.MatSlice(F),
     touched_min_x: []const usize,
     touched_max_x: []const usize,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) void {
     avg_scratch_impl(
         tile,
@@ -90,13 +90,13 @@ pub fn resolveTileWithPSF(
     spx_stride: usize,
     fields_num: u8,
     background_value: F,
-    prep_psf: cameramodels.PreparedPSF,
+    prep_psf: luca.PreparedPSF,
     scratch_geom: scratchresolve_common.ScratchTileGeometry,
-    spx_image_scratch: *matslice.MatSlice(F),
-    filter_tmp: *matslice.MatSlice(F),
+    spx_image_scratch: *lm.MatSlice(F),
+    filter_tmp: *lm.MatSlice(F),
     touched_min_x: []const usize,
     touched_max_x: []const usize,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) void {
     scratchresolve_common.resolveTileWithPSF(
         @TypeOf(scratchresolve_scalar.resolveScratchDirectCore),

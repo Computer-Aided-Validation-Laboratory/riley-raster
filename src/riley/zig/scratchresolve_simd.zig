@@ -6,12 +6,11 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const elemtilebinning = @import("elemtilebinning.zig");
 const scratchresolve_common = @import("scratchresolve_common.zig");
-const matslice = @import("luca").lagomath.matslice;
-const ndarray = @import("luca").lagomath.ndarraytype;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 
@@ -29,12 +28,12 @@ pub fn avgScratchCoreSIMD(
     sub_samp: usize,
     spx_stride: usize,
     fields_num: u8,
-    spx_image_scratch: *const matslice.MatSlice(F),
+    spx_image_scratch: *const lm.MatSlice(F),
     touched_min_x: []const usize,
     touched_max_x: []const usize,
     radius_x: usize,
     radius_y: usize,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) void {
     const core_x_min: usize = @intCast(tile.core_px.x_min);
     const core_y_min: usize = @intCast(tile.core_px.y_min);
@@ -201,13 +200,13 @@ pub fn avgScratchCoreSIMD(
 pub fn filterScratchSeparableSIMD(
     fields_num: u8,
     background_value: F,
-    psf: cameramodels.PreparedPSF,
+    psf: luca.PreparedPSF,
     scratch_geom: scratchresolve_common.ScratchTileGeometry,
     sub_samp: usize,
     spx_stride: usize,
-    src: *const matslice.MatSlice(F),
-    tmp: *matslice.MatSlice(F),
-    dst: *matslice.MatSlice(F),
+    src: *const lm.MatSlice(F),
+    tmp: *lm.MatSlice(F),
+    dst: *lm.MatSlice(F),
     touched_min_x: []const usize,
     touched_max_x: []const usize,
 ) void {
@@ -405,12 +404,12 @@ pub fn filterScratchSeparableSIMD(
 pub fn filterScratchNonSeparableSIMD(
     fields_num: u8,
     background_value: F,
-    psf: cameramodels.PreparedPSF,
+    psf: luca.PreparedPSF,
     scratch_geom: scratchresolve_common.ScratchTileGeometry,
     sub_samp: usize,
     spx_stride: usize,
-    src: *const matslice.MatSlice(F),
-    dst: *matslice.MatSlice(F),
+    src: *const lm.MatSlice(F),
+    dst: *lm.MatSlice(F),
     touched_min_x: []const usize,
     touched_max_x: []const usize,
 ) void {
@@ -539,7 +538,7 @@ pub fn filterScratchNonSeparableSIMD(
 // --------------------------------------------------------------------------------------
 
 inline fn loadScratchRowSIMD(
-    src: *const matslice.MatSlice(F),
+    src: *const lm.MatSlice(F),
     x: isize,
     y: isize,
     scratch_geom: scratchresolve_common.ScratchTileGeometry,
@@ -580,7 +579,7 @@ inline fn loadScratchRowSIMD(
 }
 
 inline fn storeScratchRowSIMD(
-    dst: *matslice.MatSlice(F),
+    dst: *lm.MatSlice(F),
     x: usize,
     y: usize,
     spx_stride: usize,

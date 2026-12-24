@@ -6,14 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const MeshType = @import("luca").MeshType;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 
-const ndarray = @import("luca").lagomath.ndarraytype;
-const cameraprojops = @import("luca").cameraprojops;
-const imageio = @import("luca").imageio;
 const rasterconfig = @import("rasterconfig.zig");
 const report = @import("report.zig");
 
@@ -30,8 +28,8 @@ pub const SaveSlotState = enum {
 
 pub const SaveSlot = struct {
     state: SaveSlotState = .free,
-    frame_arr: ndarray.NDArray(F),
-    camera: ?*const cameraprojops.CameraPrepared = null,
+    frame_arr: lm.NDArray(F),
+    camera: ?*const luca.cameraprojops.CameraPrepared = null,
     camera_idx: usize = 0,
     frame_idx: usize = 0,
     cameras_num: usize = 0,
@@ -86,7 +84,7 @@ pub const SaveCoordinator = struct {
 
 pub const SaveSlotBuff = struct {
     slots: []SaveSlot,
-    frame_pool: ndarray.NDArray(F),
+    frame_pool: lm.NDArray(F),
 };
 
 pub const SaveOverlap = struct {
@@ -101,7 +99,7 @@ pub const SaveOverlap = struct {
     pub fn initMaybe(
         outer_alloc: std.mem.Allocator,
         save_io: std.Io,
-        cameras: []const cameraprojops.CameraPrepared,
+        cameras: []const luca.cameraprojops.CameraPrepared,
         num_fields: u8,
         config: rasterconfig.RasterConfig,
         is_enabled: bool,
@@ -183,7 +181,7 @@ pub const SaveOverlap = struct {
         slot: *SaveSlot,
         meta: RenderedFrameMeta,
         report_storage: *report.FrameReportStorage,
-        mesh_types: []const MeshType,
+        mesh_types: []const luca.MeshType,
     ) !void {
         const coordinator = self.coordinator orelse unreachable;
         try publishRenderedSlot(
@@ -264,7 +262,7 @@ pub const SaveOverlap = struct {
 };
 
 pub const RenderedFrameMeta = struct {
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     camera_idx: usize,
     frame_idx: usize,
     cameras_num: usize,
@@ -282,7 +280,7 @@ pub const RenderedFrameMeta = struct {
 
 pub fn initSaveSlots(
     save_alloc: std.mem.Allocator,
-    cameras: []const cameraprojops.CameraPrepared,
+    cameras: []const luca.cameraprojops.CameraPrepared,
     num_fields: u8,
     slot_count: usize,
 ) !SaveSlotBuff {
@@ -292,7 +290,7 @@ pub fn initSaveSlots(
         max_pixels_num[0] = @max(max_pixels_num[0], camera.pixels_num[0]);
         max_pixels_num[1] = @max(max_pixels_num[1], camera.pixels_num[1]);
     }
-    const frame_pool = try ndarray.NDArray(F).initFlat(
+    const frame_pool = try lm.NDArray(F).initFlat(
         save_alloc,
         &[_]usize{
             slot_count,
@@ -341,7 +339,7 @@ pub fn publishRenderedSlot(
     slot: *SaveSlot,
     meta: RenderedFrameMeta,
     report_storage: *report.FrameReportStorage,
-    mesh_types: []const MeshType,
+    mesh_types: []const luca.MeshType,
 ) !void {
     slot.camera = meta.camera;
     slot.camera_idx = meta.camera_idx;
@@ -380,7 +378,7 @@ pub fn completeSaveSlot(
     std.debug.assert(slot.camera != null);
     std.debug.assert(slot.pixels_num[0] > 0);
     std.debug.assert(slot.pixels_num[1] > 0);
-    try imageio.saveImages(
+    try luca.imageio.saveImages(
         save_io,
         slot.out_dir,
         slot.camera_idx,

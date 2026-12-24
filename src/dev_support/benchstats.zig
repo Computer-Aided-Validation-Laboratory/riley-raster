@@ -7,11 +7,11 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const common = @import("benchcommon.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const textypes = @import("luca").texturetypes;
 
 pub const CaseSamples = struct {
     total_elems_vals: []F,
@@ -139,9 +139,9 @@ pub const CaseSamples = struct {
         self: *const CaseSamples,
         allocator: std.mem.Allocator,
         case_name: []const u8,
-        mesh_type: gk.MeshType,
+        mesh_type: luca.MeshType,
         shader_type: common.ShaderType,
-        samp_cfg: ?textypes.TexSampConfig,
+        samp_cfg: ?luca.TexSampConfig,
         tex_func_case: ?common.TexFuncCase,
     ) !common.BenchStats {
         return .{
@@ -294,9 +294,9 @@ pub const BenchStatsCollector = struct {
         allocator: std.mem.Allocator,
         run_idx: usize,
         case_name: []const u8,
-        mesh_type: gk.MeshType,
+        mesh_type: luca.MeshType,
         shader_type: common.ShaderType,
-        samp_cfg: ?textypes.TexSampConfig,
+        samp_cfg: ?luca.TexSampConfig,
         tex_func_case: ?common.TexFuncCase,
         result: common.BenchResult,
     ) !void {
@@ -317,9 +317,9 @@ pub const BenchStatsCollector = struct {
         self: *BenchStatsCollector,
         allocator: std.mem.Allocator,
         case_name: []const u8,
-        mesh_type: gk.MeshType,
+        mesh_type: luca.MeshType,
         shader_type: common.ShaderType,
-        samp_cfg: ?textypes.TexSampConfig,
+        samp_cfg: ?luca.TexSampConfig,
         tex_func_case: ?common.TexFuncCase,
         case_samples: *const CaseSamples,
     ) !void {

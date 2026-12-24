@@ -7,16 +7,16 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const rasterconfig = @import("rasterconfig.zig");
-const ndarray = @import("luca").lagomath.ndarraytype;
 const scratchresolve_common = @import("scratchresolve_common.zig");
 const meshtypes = @import("meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const F = @import("buildconfig.zig").F;
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const report = @import("report.zig");
 const scalingpolicy = @import("scalingpolicy.zig");
-const parachunkexec = @import("luca").parachunkexec;
 const rasterreport = @import("rasterreport.zig");
 const rasterengine_common = @import("rasterengine_common.zig");
 const cfg = @import("buildconfig.zig").config;
@@ -58,7 +58,7 @@ pub fn rasterSceneTileLoc(
     tiling: elemtilebinning.TileElemOverlaps,
     meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) !void {
     try rasterSceneTileLocImpl(
         SelectedRasterBackend,
@@ -86,7 +86,7 @@ fn rasterSceneTileLocImpl(
     tiling: elemtilebinning.TileElemOverlaps,
     meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) !void {
     const WorkerState = comptime ThreadState(RasterBackend, report_mode);
 
@@ -133,7 +133,7 @@ fn rasterSceneTileLocImpl(
         tiling.active_tiles.len,
     );
     const workers_num_u16: u16 = @intCast(workers_num);
-    var chunk_exec = parachunkexec.ParaChunkExecutor.init(io, workers_num_u16);
+    var chunk_exec = luca.parachunkexec.ParaChunkExecutor.init(io, workers_num_u16);
 
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
     defer arena.deinit();
@@ -199,7 +199,7 @@ fn rasterTileLoc(
     overlaps_all: []const elemtilebinning.OverlapBBox,
     meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
     subpx_scratch: *RasterBackend.SubpxScratchBuffs,
     fields_num: u8,
     subpx_tile_size: usize,
@@ -298,7 +298,7 @@ fn TileRangeContext(
         tiling: elemtilebinning.TileElemOverlaps,
         meshes: []const ?meshtypes.MeshPrepared,
         mesh_hulls: meshtypes.MeshHulls,
-        image_out_arr: *ndarray.NDArray(F),
+        image_out_arr: *lm.NDArray(F),
         worker_states: []WorkerState,
         fields_num: u8,
         subpx_tile_size: usize,

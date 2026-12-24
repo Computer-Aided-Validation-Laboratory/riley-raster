@@ -6,27 +6,23 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const rendergroups = @import("luca").rendergroups;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
 const common = @import("../dev_support/tests.zig");
 const gengold_zoo = @import("../gengold/gen_gold_featurezoo.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
-const textypes = @import("luca").texturetypes;
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 const Timestamp = std.Io.Clock.Timestamp;
 
 pub const ZooThreadingCase = struct {
@@ -45,8 +41,8 @@ pub const ZooColorMode = enum {
 };
 
 pub const ZooInput = union(ZooColorMode) {
-    mono: textypes.TexDataFix(u8, 1),
-    rgb: textypes.TexDataFix(u8, 3),
+    mono: luca.TexDataFix(u8, 1),
+    rgb: luca.TexDataFix(u8, 3),
 };
 
 pub const zoo_threading_cases = [_]ZooThreadingCase{
@@ -177,7 +173,7 @@ pub fn runZooCase(
     else
         .serial;
 
-    var render_groups_buf: [8]rendergroups.RenderGroup = undefined;
+    var render_groups_buf: [8]luca.rendergroups.RenderGroup = undefined;
     for (case.workers_per_group, 0..) |workers_count, ii| {
         render_groups_buf[ii] = .{ .io = io, .workers = workers_count };
     }
@@ -271,7 +267,7 @@ pub fn runZooCase(
 pub fn runZooMonoTest(
     allocator: std.mem.Allocator,
     io: std.Io,
-    texture_grey: textypes.TexDataFix(u8, 1),
+    texture_grey: luca.TexDataFix(u8, 1),
     gold_dir_root: []const u8,
     config: rastcfg.RasterConfig,
 ) !void {
@@ -283,7 +279,7 @@ pub fn runZooMonoTest(
 pub fn runZooRgbTest(
     allocator: std.mem.Allocator,
     io: std.Io,
-    texture_rgb: textypes.TexDataFix(u8, 3),
+    texture_rgb: luca.TexDataFix(u8, 3),
     gold_dir_root: []const u8,
     config: rastcfg.RasterConfig,
 ) !void {
@@ -296,7 +292,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     const config = tcfg.getRasterConfig(.testing);
     const gold_dir_root = policy.goldRoot(.basic);
 
-    const texture_grey = try iio.loadImage(
+    const texture_grey = try luca.imageio.loadImage(
         u8,
         1,
         allocator,
@@ -306,7 +302,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     );
     defer texture_grey.deinit(allocator);
 
-    const texture_rgb = try iio.loadImage(
+    const texture_rgb = try luca.imageio.loadImage(
         u8,
         3,
         allocator,

@@ -6,14 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("luca").cameramodels;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const cameraprojops = @import("luca").cameraprojops;
-const ndarray = @import("luca").lagomath.ndarraytype;
 const subpxframe_globbuff = @import("subpxframe_globbuff.zig");
-const parachunkexec = @import("luca").parachunkexec;
 
 const S = buildconfig.SimdWidth;
 const VecSF = buildconfig.VecSF;
@@ -24,9 +22,9 @@ const VecSF = buildconfig.VecSF;
 
 pub fn resolveGlobBuff(
     target: *const subpxframe_globbuff.SubpxTarget,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     background_value: F,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) void {
     resolveRowsGlobBuff(
         target,
@@ -40,9 +38,9 @@ pub fn resolveGlobBuff(
 
 pub fn resolveRowsGlobBuff(
     target: *const subpxframe_globbuff.SubpxTarget,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     background_value: F,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
     image_y_min: usize,
     image_y_max: usize,
 ) void {
@@ -93,9 +91,9 @@ pub fn resolveParallelGlobBuff(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     target: *const subpxframe_globbuff.SubpxTarget,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     background_value: F,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
     image_y_min: usize,
     image_y_max: usize,
     requested_workers: u16,
@@ -136,9 +134,9 @@ fn workersForRowsGlobBuff(requested_workers: u16, rows: usize) usize {
 fn resolveDirectParallelGlobBuff(
     io: std.Io,
     target: *const subpxframe_globbuff.SubpxTarget,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     background_value: F,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
     image_y_min: usize,
     image_y_max: usize,
     requested_workers: u16,
@@ -146,9 +144,9 @@ fn resolveDirectParallelGlobBuff(
     const workers_num = workersForRowsGlobBuff(requested_workers, image_y_max - image_y_min);
     const Ctx = struct {
         target: *const subpxframe_globbuff.SubpxTarget,
-        camera: *const cameraprojops.CameraPrepared,
+        camera: *const luca.cameraprojops.CameraPrepared,
         background_value: F,
-        image_out_arr: *ndarray.NDArray(F),
+        image_out_arr: *lm.NDArray(F),
         image_y_min: usize,
     };
     const Adapter = struct {
@@ -166,7 +164,7 @@ fn resolveDirectParallelGlobBuff(
             );
         }
     };
-    var exec = parachunkexec.ParaChunkExecutor.init(io, @intCast(workers_num));
+    var exec = luca.parachunkexec.ParaChunkExecutor.init(io, @intCast(workers_num));
     var ctx = Ctx{
         .target = target,
         .camera = camera,
@@ -183,8 +181,8 @@ fn resolveSeparableParallelGlobBuff(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     target: *const subpxframe_globbuff.SubpxTarget,
-    camera: *const cameraprojops.CameraPrepared,
-    image_out_arr: *ndarray.NDArray(F),
+    camera: *const luca.cameraprojops.CameraPrepared,
+    image_out_arr: *lm.NDArray(F),
     image_y_min: usize,
     image_y_max: usize,
     requested_workers: u16,
@@ -199,7 +197,7 @@ fn resolveSeparableParallelGlobBuff(
 
     const HorizontalCtx = struct {
         target: *const subpxframe_globbuff.SubpxTarget,
-        camera: *const cameraprojops.CameraPrepared,
+        camera: *const luca.cameraprojops.CameraPrepared,
         horizontal: []F,
         image_w_px: usize,
         storage_h: usize,
@@ -212,7 +210,7 @@ fn resolveSeparableParallelGlobBuff(
     };
 
     const horizontal_workers = workersForRowsGlobBuff(requested_workers, storage_h);
-    var horizontal_exec = parachunkexec.ParaChunkExecutor.init(io, @intCast(horizontal_workers));
+    var horizontal_exec = luca.parachunkexec.ParaChunkExecutor.init(io, @intCast(horizontal_workers));
     var horizontal_ctx = HorizontalCtx{
         .target = target,
         .camera = camera,
@@ -224,9 +222,9 @@ fn resolveSeparableParallelGlobBuff(
 
     const VerticalCtx = struct {
         target: *const subpxframe_globbuff.SubpxTarget,
-        camera: *const cameraprojops.CameraPrepared,
+        camera: *const luca.cameraprojops.CameraPrepared,
         horizontal: []const F,
-        image_out_arr: *ndarray.NDArray(F),
+        image_out_arr: *lm.NDArray(F),
         image_w_px: usize,
         storage_h: usize,
         image_y_min: usize,
@@ -244,7 +242,7 @@ fn resolveSeparableParallelGlobBuff(
     };
 
     const vertical_workers = workersForRowsGlobBuff(requested_workers, image_y_max - image_y_min);
-    var vertical_exec = parachunkexec.ParaChunkExecutor.init(io, @intCast(vertical_workers));
+    var vertical_exec = luca.parachunkexec.ParaChunkExecutor.init(io, @intCast(vertical_workers));
     var vertical_ctx = VerticalCtx{
         .target = target,
         .camera = camera,
@@ -370,7 +368,7 @@ fn verticalRowsGlobBuff(
 
 fn sampleFilteredGlobBuff(
     target: *const subpxframe_globbuff.SubpxTarget,
-    prep_psf: cameramodels.PreparedPSF,
+    prep_psf: luca.PreparedPSF,
     background_value: F,
     global_subx: i32,
     global_suby: i32,
@@ -405,7 +403,7 @@ fn sampleFilteredGlobBuff(
 
 fn sampleSeparableGlobBuff(
     target: *const subpxframe_globbuff.SubpxTarget,
-    prep_psf: cameramodels.PreparedPSF,
+    prep_psf: luca.PreparedPSF,
     background_value: F,
     global_subx: i32,
     global_suby: i32,
@@ -432,7 +430,7 @@ fn sampleSeparableGlobBuff(
 
 fn sampleNonSeparableGlobBuff(
     target: *const subpxframe_globbuff.SubpxTarget,
-    prep_psf: cameramodels.PreparedPSF,
+    prep_psf: luca.PreparedPSF,
     background_value: F,
     global_subx: i32,
     global_suby: i32,

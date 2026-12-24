@@ -6,16 +6,16 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
+const luca = @import("luca");
+
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const RenderMode = rastcfg.RenderMode;
 const HullMode = rastcfg.SingleRootHullMode;
 
-const ImageSaveOpts = @import("luca").imageio.ImageSaveOpts;
-
-pub const GOLD_BMP: ImageSaveOpts = .{ .format = .bmp, .file_bits = 8, .scaling = .none };
-pub const GOLD_OUTPUT_FILES: []const ImageSaveOpts = &.{
+pub const GOLD_BMP: luca.ImageSaveOpts = .{ .format = .bmp, .file_bits = 8, .scaling = .none };
+pub const GOLD_OUTPUT_FILES: []const luca.ImageSaveOpts = &.{
     .{ .format = .fimg, .file_bits = null },
     GOLD_BMP,
 };

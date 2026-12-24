@@ -8,10 +8,10 @@
 // --------------------------------------------------------------------------------------
 //! Render a physical speckle pattern on a flat, front-facing plane.
 const std = @import("std");
+const luca = @import("luca");
 
 const cli = @import("dev_support/proceduralcli.zig");
 const riley = @import("riley/zig/api.zig");
-const imageio = @import("luca").imageio;
 const maths = riley.maths;
 
 const usage =
@@ -42,7 +42,7 @@ pub fn run(init: std.process.Init, args: []const []const u8) !void {
     const out_dir = options.out_dir;
 
     const file_bits = 8;
-    _ = imageio.bmpDataSize(pixels_num[0], pixels_num[1], file_bits) catch
+    _ = luca.imageio.bmpDataSize(pixels_num[0], pixels_num[1], file_bits) catch
         cli.reject(io, usage, "--width/--height", "dimensions exceed BMP size limits");
 
     // 1. Set the pattern in physical plane units, independently of image resolution.

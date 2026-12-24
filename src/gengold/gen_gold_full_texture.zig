@@ -7,14 +7,12 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
 const fullcase_tex = @import("../tests/fullcase_texture.zig");
 const fullfixtures = @import("../dev_support/fullfixtures.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
@@ -24,8 +22,8 @@ const tcfg = @import("../dev_support/testconfig.zig");
 const tests = @import("../dev_support/tests.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const FullTexSamplingCase = fullcase_tex.FullTexSamplingCase;
 pub const all_tex_samp_configs = fullcase_tex.all_tex_samp_configs;
@@ -33,7 +31,7 @@ pub const all_tex_samp_configs = fullcase_tex.all_tex_samp_configs;
 pub fn generateFullTexCase(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     prep: *const fullfixtures.Scene0Prepared,
     textures: *const fullfixtures.FullTextures,
     case: FullTexSamplingCase,
@@ -96,7 +94,7 @@ pub fn generateAllFullTextureCases(
     var textures = try fullfixtures.FullTextures.init(allocator, io);
     defer textures.deinit(allocator);
 
-    const mesh_types = [_]gk.MeshType{
+    const mesh_types = [_]luca.MeshType{
         .tri3,
         .tri6,
         .quad4,

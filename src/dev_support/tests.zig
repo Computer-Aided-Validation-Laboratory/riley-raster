@@ -8,29 +8,22 @@
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const Timestamp = std.Io.Clock.Timestamp;
 
 const orch = @import("orchestration.zig");
-const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
-const MatSlice = @import("luca").lagomath.matslice.MatSlice;
-
-const meshio = @import("luca").meshio;
-const CameraPrepared = @import("luca").cameraprojops.CameraPrepared;
-const CameraInput = @import("luca").cameratypes.CameraInput;
 
 const gk = @import("../riley/zig/geometrykernels.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const MeshType = gk.MeshType;
-const MeshInput = meshtypes.MeshInput;
+const MeshType = luca.MeshType;
+const MeshInput = luca.MeshInput;
 
 const riley = @import("../riley/zig/riley.zig");
-const iio = @import("luca").imageio;
-const textypes = @import("luca").texturetypes;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const cfg = buildconfig.config;
-const csvio = @import("luca").csvio;
 const policy = @import("testpolicy.zig");
 const tcfg = @import("testconfig.zig");
 const testsuites = @import("testsuites.zig");
@@ -89,7 +82,7 @@ pub fn isApproxEqual(v1: F, v2: F, rel_tol: F, abs_tol: F) bool {
     return (diff / largest) <= rel_tol;
 }
 
-pub fn calculateMaxAbsDifference(arr_a: *const NDArray(F), arr_b: *const NDArray(F)) !F {
+pub fn calculateMaxAbsDifference(arr_a: *const lm.NDArray(F), arr_b: *const lm.NDArray(F)) !F {
     if (arr_a.slice.len != arr_b.slice.len) return error.ArrayDimensionMismatch;
     if (arr_a.dims.len != arr_b.dims.len) return error.ArrayDimensionMismatch;
     for (arr_a.dims, arr_b.dims) |dim_a, dim_b| {
@@ -107,8 +100,8 @@ pub fn calculateMaxAbsDifference(arr_a: *const NDArray(F), arr_b: *const NDArray
 }
 
 pub fn expectImagesEquivalent(
-    arr_a: *const NDArray(F),
-    arr_b: *const NDArray(F),
+    arr_a: *const lm.NDArray(F),
+    arr_b: *const lm.NDArray(F),
     rel_tol: F,
     abs_tol: F,
 ) !void {
@@ -132,8 +125,8 @@ pub fn expectImagesEquivalent(
 }
 
 pub fn expectImagesDifferent(
-    arr_a: *const NDArray(F),
-    arr_b: *const NDArray(F),
+    arr_a: *const lm.NDArray(F),
+    arr_b: *const lm.NDArray(F),
     min_abs_diff: F,
 ) !void {
     if (arr_a.slice.len != arr_b.slice.len) return error.ArrayDimensionMismatch;
@@ -162,10 +155,10 @@ pub fn expectImagesDifferent(
 pub fn renderMemoryCase(
     allocator: std.mem.Allocator,
     io: std.Io,
-    cam_inps: []const CameraInput,
+    cam_inps: []const luca.CameraInput,
     mesh_inps: []const MeshInput,
     config: rastcfg.RasterConfig,
-) !NDArray(F) {
+) !lm.NDArray(F) {
     var mem_config = config;
     mem_config.save_strategy = .memory;
 
@@ -182,7 +175,7 @@ pub fn renderMemoryCase(
 }
 
 fn getGoldValue(
-    gold: *const NDArray(F),
+    gold: *const lm.NDArray(F),
     path_is_fimg: bool,
     channels: usize,
     ch: usize,
@@ -199,7 +192,7 @@ fn getGoldValue(
 }
 
 fn getActualValue(
-    array: *const NDArray(F),
+    array: *const lm.NDArray(F),
     camera_idx: usize,
     frame: usize,
     field_start: usize,
@@ -223,7 +216,7 @@ fn getActualValue(
 pub fn compareNDArrayToGold(
     allocator: std.mem.Allocator,
     io: std.Io,
-    array: *const NDArray(F),
+    array: *const lm.NDArray(F),
     camera_idx: usize,
     frame: usize,
     field_start: usize,
@@ -234,12 +227,12 @@ pub fn compareNDArrayToGold(
 ) !void {
     const path_is_fimg = std.mem.endsWith(u8, path, ".fimg");
     var gold = if (std.mem.endsWith(u8, path, ".fimg")) blk: {
-        const gold_array = try iio.loadFIMG(allocator, io, path);
+        const gold_array = try luca.imageio.loadFIMG(allocator, io, path);
         break :blk gold_array;
     } else if (channels == 1)
-        try csvio.loadScalarCsv2D(allocator, io, path)
+        try luca.csvio.loadScalarCsv2D(allocator, io, path)
     else
-        try csvio.loadPackedCsv2D(allocator, io, path, channels);
+        try luca.csvio.loadPackedCsv2D(allocator, io, path, channels);
 
     defer {
         allocator.free(gold.slice);
@@ -361,7 +354,7 @@ fn saveResultToFails(
     allocator: std.mem.Allocator,
     io: std.Io,
     fails_root: []const u8,
-    array: *const NDArray(F),
+    array: *const lm.NDArray(F),
     dir_name: []const u8,
 ) !void {
     var out_dir = try openFailsSubDir(allocator, io, fails_root, dir_name);
@@ -386,23 +379,23 @@ fn saveResultToFails(
                     }, 2)
                 else
                     array.getSlice(&[_]usize{ frame_idx, field_idx, 0, 0 }, 1);
-                const mat = MatSlice(F).init(slice, rows, cols);
+                const mat = lm.MatSlice(F).init(slice, rows, cols);
                 var name_buff: [128]u8 = undefined;
-                const name = try iio.formatFrameFieldBaseName(
+                const name = try luca.imageio.formatFrameFieldBaseName(
                     name_buff[0..],
                     camera_idx,
                     frame_idx,
                     field_idx,
                     rastcfg.RasterConfig.default_output_name_format,
                 );
-                try iio.saveMatAsImage(
+                try luca.imageio.saveMatAsImage(
                     io,
                     out_dir,
                     name,
                     &mat,
                     .{ .format = .csv, .file_bits = null, .scaling = .none },
                 );
-                try iio.saveMatAsImage(
+                try luca.imageio.saveMatAsImage(
                     io,
                     out_dir,
                     name,
@@ -418,7 +411,7 @@ pub fn savePlanarRgbGold(
     allocator: std.mem.Allocator,
     io: std.Io,
     path: []const u8,
-    images: *const NDArray(F),
+    images: *const lm.NDArray(F),
 ) !void {
     std.debug.assert(images.dims.len == 5 and images.dims[2] == 3);
     var dir = try std.Io.Dir.cwd().openDir(io, path, .{});
@@ -427,7 +420,7 @@ pub fn savePlanarRgbGold(
         for (0..images.dims[1]) |frame_idx| {
             var frame = try images.fixedPrefixView(allocator, &.{ camera_idx, frame_idx });
             defer frame.deinit(allocator);
-            try iio.saveImages(
+            try luca.imageio.saveImages(
                 io,
                 dir,
                 camera_idx,
@@ -444,12 +437,12 @@ pub fn savePlanarRgbGold(
 
 pub fn extractFrameImage(
     allocator: std.mem.Allocator,
-    array: *const NDArray(F),
+    array: *const lm.NDArray(F),
     camera_idx: usize,
     frame: usize,
     field_start: usize,
     channels: usize,
-) !NDArray(F) {
+) !lm.NDArray(F) {
     const dims = array.dims;
     const rows = switch (dims.len) {
         5 => dims[3],
@@ -475,14 +468,14 @@ pub fn extractFrameImage(
 
 pub fn extractFrameImageCropped(
     outer_alloc: std.mem.Allocator,
-    array: *const NDArray(F),
+    array: *const lm.NDArray(F),
     camera_idx: usize,
     frame: usize,
     field_start: usize,
     channels: usize,
     image_rows: usize,
     image_cols: usize,
-) !NDArray(F) {
+) !lm.NDArray(F) {
     const dims = array.dims;
     const rows = switch (dims.len) {
         5 => dims[3],
@@ -497,7 +490,7 @@ pub fn extractFrameImageCropped(
     if (image_rows > rows or image_cols > cols) {
         return error.ArrayDimensionMismatch;
     }
-    var image = try NDArray(F).initFlat(
+    var image = try lm.NDArray(F).initFlat(
         outer_alloc,
         &[_]usize{ image_rows, image_cols, channels },
     );
@@ -526,7 +519,7 @@ pub fn extractFrameImageCropped(
 
 test "extract frame image crops a padded camera batch" {
     const alloc = std.testing.allocator;
-    var padded = try NDArray(F).initFlat(alloc, &.{ 2, 1, 1, 4, 4 });
+    var padded = try lm.NDArray(F).initFlat(alloc, &.{ 2, 1, 1, 4, 4 });
     defer {
         alloc.free(padded.slice);
         padded.deinit(alloc);
@@ -632,9 +625,9 @@ fn loadNDArrayFromGold(
     io: std.Io,
     path: []const u8,
     channels: usize,
-) !NDArray(F) {
+) !lm.NDArray(F) {
     if (std.mem.endsWith(u8, path, ".fimg")) {
-        var array = try iio.loadFIMG(allocator, io, path);
+        var array = try luca.imageio.loadFIMG(allocator, io, path);
         errdefer {
             allocator.free(array.slice);
             array.deinit(allocator);
@@ -646,7 +639,7 @@ fn loadNDArrayFromGold(
 
         const rows = array.dims[1];
         const cols = array.dims[2];
-        var image_packed = try NDArray(F).initFlat(
+        var image_packed = try lm.NDArray(F).initFlat(
             allocator,
             &[_]usize{ rows, cols, channels },
         );
@@ -666,19 +659,19 @@ fn loadNDArrayFromGold(
         array.deinit(allocator);
         return image_packed;
     }
-    return csvio.loadPackedCsv2D(allocator, io, path, channels);
+    return luca.csvio.loadPackedCsv2D(allocator, io, path, channels);
 }
 
 pub fn calculateDiffImage(
     allocator: std.mem.Allocator,
-    actual: *const NDArray(F),
-    gold: *const NDArray(F),
-) !NDArray(F) {
+    actual: *const lm.NDArray(F),
+    gold: *const lm.NDArray(F),
+) !lm.NDArray(F) {
     if (actual.dims.len != gold.dims.len) return error.ArrayDimensionMismatch;
     for (actual.dims, gold.dims) |actual_dim, gold_dim| {
         if (actual_dim != gold_dim) return error.ArrayDimensionMismatch;
     }
-    var diff = try NDArray(F).initFlat(allocator, actual.dims);
+    var diff = try lm.NDArray(F).initFlat(allocator, actual.dims);
     for (0..actual.slice.len) |ii| {
         diff.slice[ii] = @abs(actual.slice[ii] - gold.slice[ii]);
     }
@@ -689,7 +682,7 @@ fn saveImageCSV(
     io: std.Io,
     dir: std.Io.Dir,
     path: []const u8,
-    image: *const NDArray(F),
+    image: *const lm.NDArray(F),
 ) !void {
     const rows = image.dims[0];
     const cols = image.dims[1];
@@ -697,7 +690,7 @@ fn saveImageCSV(
 
     const SaveCtx = struct {
         fn getVal(
-            ctx: *const NDArray(F),
+            ctx: *const lm.NDArray(F),
             row: usize,
             col: usize,
             ch: usize,
@@ -706,7 +699,7 @@ fn saveImageCSV(
         }
     };
 
-    try csvio.savePackedGridCSV(
+    try luca.csvio.savePackedGridCSV(
         io,
         dir,
         path,
@@ -720,12 +713,12 @@ fn saveImageCSV(
 
 fn makeBMPImageArray(
     allocator: std.mem.Allocator,
-    image: *const NDArray(F),
-) !NDArray(F) {
+    image: *const lm.NDArray(F),
+) !lm.NDArray(F) {
     const rows = image.dims[0];
     const cols = image.dims[1];
     const channels = image.dims[2];
-    var bmp_image = try NDArray(F).initFlat(
+    var bmp_image = try lm.NDArray(F).initFlat(
         allocator,
         &[_]usize{ channels, rows, cols },
     );
@@ -749,7 +742,7 @@ fn saveImageArtifacts(
     io: std.Io,
     dir: std.Io.Dir,
     base_name: []const u8,
-    image: *const NDArray(F),
+    image: *const lm.NDArray(F),
 ) !void {
     const csv_name = try std.fmt.allocPrint(allocator, "{s}.csv", .{base_name});
     defer allocator.free(csv_name);
@@ -760,7 +753,7 @@ fn saveImageArtifacts(
         allocator.free(bmp_image.slice);
         bmp_image.deinit(allocator);
     }
-    try iio.saveImage(io, dir, base_name, &bmp_image, 0, .{
+    try luca.imageio.saveImage(io, dir, base_name, &bmp_image, 0, .{
         .format = .bmp,
         .file_bits = 8,
         .scaling = .auto,
@@ -772,7 +765,7 @@ pub fn saveComparisonArtifactsFromResult(
     io: std.Io,
     fails_root: []const u8,
     dir_name: []const u8,
-    result: *const NDArray(F),
+    result: *const lm.NDArray(F),
     camera_idx: usize,
     frame: usize,
     field_start: usize,
@@ -845,8 +838,8 @@ pub fn saveComparisonArtifactsFromImages(
     io: std.Io,
     fails_root: []const u8,
     dir_name: []const u8,
-    actual: *const NDArray(F),
-    gold: *const NDArray(F),
+    actual: *const lm.NDArray(F),
+    gold: *const lm.NDArray(F),
 ) !void {
     const prec_str = if (F == f32) "f32" else "f64";
     const simd_str = if (buildconfig.config.simd == .on) "simdon" else "simdoff";
@@ -887,11 +880,11 @@ pub fn runSingleMeshSuiteDriver(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     test_type: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     fov_scale: F,
-    texture: textypes.TexDataFix(u8, 1),
+    texture: luca.TexDataFix(u8, 1),
     pixel_num: [2]u32,
-    samp_cfgs: []const textypes.TexSampConfig,
+    samp_cfgs: []const luca.TexSampConfig,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     config: rastcfg.RasterConfig,
@@ -952,7 +945,7 @@ pub fn runSingleMeshSuiteDriver(
                 out_dir.close(io);
             }
 
-            const camera_input = CameraInput{
+            const camera_input = luca.CameraInput{
                 .pixels_num = prepared.camera.pixels_num,
                 .pixels_size = prepared.camera.pixels_size,
                 .pos_world = prepared.camera.pos_world,
@@ -970,7 +963,7 @@ pub fn runSingleMeshSuiteDriver(
             const result = try riley.raster(
                 aa,
                 io,
-                &[_]CameraInput{camera_input},
+                &[_]luca.CameraInput{camera_input},
                 &[_]MeshInput{mesh_input},
                 run_config,
                 if (mode == .generate) nodal_dir else null,
@@ -1098,7 +1091,7 @@ pub fn runSingleMeshSuiteDriver(
                     out_dir.close(io);
                 }
 
-                const camera_input = CameraInput{
+                const camera_input = luca.CameraInput{
                     .pixels_num = prepared.camera.pixels_num,
                     .pixels_size = prepared.camera.pixels_size,
                     .pos_world = prepared.camera.pos_world,
@@ -1116,7 +1109,7 @@ pub fn runSingleMeshSuiteDriver(
                 const result = try riley.raster(
                     aa,
                     io,
-                    &[_]CameraInput{camera_input},
+                    &[_]luca.CameraInput{camera_input},
                     &[_]MeshInput{mesh_input},
                     run_config,
                     if (mode == .generate) tex_dir else null,
@@ -1210,9 +1203,9 @@ pub fn runTestInternal(
     test_type: []const u8,
     mesh_type: MeshType,
     fov_scale: F,
-    texture: textypes.TexDataFix(u8, 1),
+    texture: luca.TexDataFix(u8, 1),
     pixel_num: [2]u32,
-    samp_cfgs: []const textypes.TexSampConfig,
+    samp_cfgs: []const luca.TexSampConfig,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     rel_tol: F,
@@ -1244,11 +1237,11 @@ pub fn runMeshTypesSuite(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     test_types: []const []const u8,
-    mesh_types: []const gk.MeshType,
+    mesh_types: []const luca.MeshType,
     fov_scale: F,
-    texture: textypes.TexDataFix(u8, 1),
+    texture: luca.TexDataFix(u8, 1),
     pixel_num: [2]u32,
-    samp_cfgs: []const textypes.TexSampConfig,
+    samp_cfgs: []const luca.TexSampConfig,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     rel_tol: F,
@@ -1334,7 +1327,7 @@ pub fn runMultimeshTestExt(
         config.advanced.raster.buffer_mode = buffer_mode;
         config.save_strategy = .memory;
 
-        const camera_input = CameraInput{
+        const camera_input = luca.CameraInput{
             .pixels_num = camera.pixels_num,
             .pixels_size = camera.pixels_size,
             .pos_world = camera.pos_world,
@@ -1356,7 +1349,7 @@ pub fn runMultimeshTestExt(
         const result = (try riley.raster(
             aa,
             io,
-            &[_]CameraInput{camera_input},
+            &[_]luca.CameraInput{camera_input},
             mesh_inputs,
             config,
             null,
@@ -1459,7 +1452,7 @@ pub fn runMultimeshMixedTestExt(
     defer arena.deinit();
     const aa = arena.allocator();
 
-    const texture = try iio.loadImage(
+    const texture = try luca.imageio.loadImage(
         u8,
         1,
         aa,
@@ -1487,7 +1480,7 @@ pub fn runMultimeshMixedTestExt(
     var config = tcfg.getRasterConfig(.testing);
     config.advanced.raster.buffer_mode = buffer_mode;
     config.save_strategy = .memory;
-    const camera_input = CameraInput{
+    const camera_input = luca.CameraInput{
         .pixels_num = camera.pixels_num,
         .pixels_size = camera.pixels_size,
         .pos_world = camera.pos_world,
@@ -1502,7 +1495,7 @@ pub fn runMultimeshMixedTestExt(
     const result = (try riley.raster(
         aa,
         io,
-        &[_]CameraInput{camera_input},
+        &[_]luca.CameraInput{camera_input},
         mesh_inputs,
         config,
         null,
@@ -1591,7 +1584,7 @@ pub fn runMultimeshMixedRGBTestExt(
     defer arena.deinit();
     const aa = arena.allocator();
 
-    const texture = try iio.loadImage(
+    const texture = try luca.imageio.loadImage(
         u8,
         3,
         aa,
@@ -1620,7 +1613,7 @@ pub fn runMultimeshMixedRGBTestExt(
     config_rgb.advanced.raster.buffer_mode = buffer_mode;
     config_rgb.save_strategy = .memory;
 
-    const camera_input = CameraInput{
+    const camera_input = luca.CameraInput{
         .pixels_num = camera.pixels_num,
         .pixels_size = camera.pixels_size,
         .pos_world = camera.pos_world,
@@ -1635,7 +1628,7 @@ pub fn runMultimeshMixedRGBTestExt(
     const result = (try riley.raster(
         aa,
         io,
-        &[_]CameraInput{camera_input},
+        &[_]luca.CameraInput{camera_input},
         mesh_inputs,
         config_rgb,
         null,
@@ -1693,14 +1686,14 @@ pub fn runMultimeshMixedRGBTestExt(
     }
 }
 
-fn supportsMidsideDistortMesh(mesh_type: gk.MeshType) bool {
+fn supportsMidsideDistortMesh(mesh_type: luca.MeshType) bool {
     return switch (mesh_type) {
         .tri6, .quad8, .quad9 => true,
         else => false,
     };
 }
 
-fn supportsAnyDistortMesh(mesh_type: gk.MeshType) bool {
+fn supportsAnyDistortMesh(mesh_type: luca.MeshType) bool {
     return switch (mesh_type) {
         .tri3, .tri6, .quad4, .quad8, .quad9 => true,
         .tri3opt => false,
@@ -1712,7 +1705,7 @@ pub fn runEdgeTexFuncConstantSuiteDriver(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     test_type: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
@@ -1776,7 +1769,7 @@ pub fn runEdgeTexFuncConstantSuiteDriver(
         out_dir.close(io);
     }
 
-    const camera_input = CameraInput{
+    const camera_input = luca.CameraInput{
         .pixels_num = prepared.camera.pixels_num,
         .pixels_size = prepared.camera.pixels_size,
         .pos_world = prepared.camera.pos_world,
@@ -1794,7 +1787,7 @@ pub fn runEdgeTexFuncConstantSuiteDriver(
     const result = try riley.raster(
         aa,
         io,
-        &[_]CameraInput{camera_input},
+        &[_]luca.CameraInput{camera_input},
         &[_]MeshInput{mesh_input},
         run_config,
         if (mode == .generate) gold_dir else null,
@@ -1886,7 +1879,7 @@ pub fn runEdgeTexFuncConstantSuiteDriver(
 pub fn runDistortEdgeTexFuncTest(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
@@ -1905,7 +1898,7 @@ pub fn runDistortEdgeTexFuncTest(
 pub fn runDistortEdgeTexFuncTestForHullMode(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
@@ -1925,7 +1918,7 @@ pub fn runDistortEdgeTexFuncTestForHullMode(
 fn runDistortEdgeTexFuncTestForHullModeExt(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
@@ -1933,7 +1926,7 @@ fn runDistortEdgeTexFuncTestForHullModeExt(
 ) !void {
     const distort_cases = [_]struct {
         name: []const u8,
-        supports: *const fn (gk.MeshType) bool,
+        supports: *const fn (luca.MeshType) bool,
     }{
         .{ .name = "distort_bulge", .supports = supportsMidsideDistortMesh },
         .{ .name = "distort_tan", .supports = supportsMidsideDistortMesh },
@@ -1961,7 +1954,7 @@ pub fn runEdgeTexFuncConstantCaseForHullMode(
     allocator: std.mem.Allocator,
     io: std.Io,
     test_type: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,
@@ -1983,7 +1976,7 @@ fn runEdgeTexFuncConstantCaseForHullModeExt(
     allocator: std.mem.Allocator,
     io: std.Io,
     test_type: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     pixel_num: [2]u32,

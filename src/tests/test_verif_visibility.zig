@@ -7,24 +7,23 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const geometrykernels = @import("../riley/zig/geometrykernels.zig");
-const meshio = @import("luca").meshio;
-const sceneops = @import("luca").sceneops;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const fixture = @import("test_verif_render.zig");
 
 fn makeMesh(
-    element: geometrykernels.MeshType,
+    element: luca.MeshType,
     coords: []f64,
     connectivity: []usize,
     value: f64,
-) meshtypes.MeshInput {
+) luca.MeshInput {
     const count = element.getNodesNum();
     return .{
         .mesh_type = element,
-        .coords = meshtypes.Coords.init(coords, coords.len / 3),
-        .connect = meshtypes.Connect.init(connectivity, connectivity.len / count, count),
+        .coords = luca.Coords.init(coords, coords.len / 3),
+        .connect = luca.Connect.init(connectivity, connectivity.len / count, count),
         .disp = null,
         .shaders = .{ .mono_direct = .{ .func = .{
             .builtin = .constant,
@@ -40,14 +39,14 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
 }
 
 fn loadRabbit(
-    comptime element: geometrykernels.MeshType,
+    comptime element: luca.MeshType,
     comptime model: []const u8,
     alloc: std.mem.Allocator,
     io: std.Io,
     value: f64,
-) !meshtypes.MeshInput {
+) !luca.MeshInput {
     const directory = "data/rabbits/" ++ model ++ "_" ++ @tagName(element) ++ "/";
-    const data = try meshio.loadSimData(
+    const data = try luca.meshio.loadSimData(
         alloc,
         io,
         directory ++ "coords.csv",
@@ -67,15 +66,15 @@ fn loadRabbit(
     };
 }
 
-fn checkRabbitPair(comptime other: geometrykernels.MeshType, allocator: std.mem.Allocator, io: std.Io) !void {
+fn checkRabbitPair(comptime other: luca.MeshType, allocator: std.mem.Allocator, io: std.Io) !void {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
     const a = try loadRabbit(.tri3, "riley", alloc, io, 1);
     const b = try loadRabbit(other, "feebs", alloc, io, 0.5);
-    const bounds = sceneops.boundsForCoords(&a.coords);
+    const bounds = luca.sceneops.boundsForCoords(&a.coords);
     const extent = @max(bounds.extent[0], bounds.extent[1]);
-    for ([_]meshtypes.MeshInput{ a, b }, [_]f64{ 1, -1 }) |rabbit, side| {
+    for ([_]luca.MeshInput{ a, b }, [_]f64{ 1, -1 }) |rabbit, side| {
         for (0..rabbit.coords.mat.rows_num) |i| {
             const x = rabbit.coords.mat.get(i, 0);
             const y = rabbit.coords.mat.get(i, 1);

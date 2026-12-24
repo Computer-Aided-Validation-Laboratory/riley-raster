@@ -6,9 +6,10 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("luca").lagomath.matslice;
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
+
 const geometrykernels = @import("geometrykernels.zig");
-const shadertypes = @import("luca").shadertypes;
 
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
@@ -19,12 +20,9 @@ const VecSB = buildconfig.VecSB;
 const VecSF = buildconfig.VecSF;
 
 const shaderkernels_common = @import("shaderkernels_common.zig");
-const shaderops = @import("luca").shaderops;
 const shaderfill = @import("shaderfill.zig");
 const meshhit = @import("meshhit.zig");
 const shaderfill_simd = @import("shaderfill_simd.zig");
-const speckleops = @import("luca").speckleops;
-const texturetypes = @import("luca").texturetypes;
 
 // --------------------------------------------------------------------------------------
 // Nodal Interp Shader
@@ -32,16 +30,16 @@ const texturetypes = @import("luca").texturetypes;
 
 pub fn NodalKernel(comptime N: usize) type {
     return struct {
-        pub const LocalBuff = shadertypes.LocalShaderBuff(N);
+        pub const LocalBuff = luca.shadertypes.LocalShaderBuff(N);
         pub const Hit = meshhit.RasterHit(N);
 
         pub inline fn shade(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             interp: meshhit.RasterHit(N),
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.NodalPrepared,
-            spx_image_scratch: *matslice.MatSlice(F),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.NodalPrepared,
+            spx_image_scratch: *lm.MatSlice(F),
         ) void {
             shaderkernels_common.shadeNodalScalComm(
                 N,
@@ -56,15 +54,15 @@ pub fn NodalKernel(comptime N: usize) type {
 
         pub inline fn shadeSIMDTo(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
             v_eta: VecSF,
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.NodalPrepared,
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.NodalPrepared,
             sink: anytype,
         ) void {
             _ = v_xi;
@@ -98,16 +96,16 @@ pub fn NodalKernel(comptime N: usize) type {
 
         pub inline fn shadeSIMD(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
             v_eta: VecSF,
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.NodalPrepared,
-            spx_image_scratch: *matslice.MatSlice(F),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.NodalPrepared,
+            spx_image_scratch: *lm.MatSlice(F),
         ) void {
             var sink = shaderfill.ImageSink{ .ctx = ctx_shade, .scratch = spx_image_scratch };
 
@@ -138,16 +136,16 @@ pub fn TexKernel(
     comptime C: usize,
 ) type {
     return struct {
-        pub const LocalBuff = shadertypes.LocalShaderBuff(N);
+        pub const LocalBuff = luca.shadertypes.LocalShaderBuff(N);
         pub const Hit = meshhit.RasterHit(N);
 
         pub inline fn shade(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             interp: meshhit.RasterHit(N),
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.TexPrepared(T, C),
-            spx_img_scratch: *matslice.MatSlice(F),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.TexPrepared(T, C),
+            spx_img_scratch: *lm.MatSlice(F),
         ) void {
             shaderkernels_common.shadeTexScalComm(
                 N,
@@ -164,15 +162,15 @@ pub fn TexKernel(
 
         pub inline fn shadeSIMDTo(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
             v_eta: VecSF,
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.TexPrepared(T, C),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.TexPrepared(T, C),
             sink: anytype,
         ) void {
             shadeTexSIMD(
@@ -195,16 +193,16 @@ pub fn TexKernel(
 
         pub inline fn shadeSIMD(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
             v_eta: VecSF,
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.TexPrepared(T, C),
-            spx_img_scratch: *matslice.MatSlice(F),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.TexPrepared(T, C),
+            spx_img_scratch: *lm.MatSlice(F),
         ) void {
             var sink = shaderfill.ImageSink{ .ctx = ctx_shade, .scratch = spx_img_scratch };
             shadeSIMDTo(
@@ -226,20 +224,20 @@ pub fn TexKernel(
 
 pub fn TexMultiKernel(comptime N: usize, comptime T: type) type {
     return struct {
-        pub const LocalBuff = shadertypes.LocalShaderBuff(N);
+        pub const LocalBuff = luca.shadertypes.LocalShaderBuff(N);
         pub const Hit = meshhit.RasterHit(N);
 
         pub inline fn shade(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             interp: meshhit.RasterHit(N),
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.TexMultiPrepared(T),
-            spx_image_scratch: *matslice.MatSlice(F),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.TexMultiPrepared(T),
+            spx_image_scratch: *lm.MatSlice(F),
         ) void {
             inline for (1..max_channels + 1) |C| {
                 if (shader.tex.array.dims[0] == C) {
-                    const concrete = shadertypes.concreteTexture(T, C, shader);
+                    const concrete = luca.shadertypes.concreteTexture(T, C, shader);
                     TexKernel(N, T, C).shade(
                         coord_space,
                         ctx_shade,
@@ -257,20 +255,20 @@ pub fn TexMultiKernel(comptime N: usize, comptime T: type) type {
 
         pub inline fn shadeSIMDTo(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
             v_eta: VecSF,
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.TexMultiPrepared(T),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.TexMultiPrepared(T),
             sink: anytype,
         ) void {
             inline for (1..max_channels + 1) |C| {
                 if (shader.tex.array.dims[0] == C) {
-                    const concrete = shadertypes.concreteTexture(T, C, shader);
+                    const concrete = luca.shadertypes.concreteTexture(T, C, shader);
                     TexKernel(N, T, C).shadeSIMDTo(
                         coord_space,
                         ctx_shade,
@@ -293,16 +291,16 @@ pub fn TexMultiKernel(comptime N: usize, comptime T: type) type {
 
         pub inline fn shadeSIMD(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
             v_eta: VecSF,
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.TexMultiPrepared(T),
-            spx_img_scratch: *matslice.MatSlice(F),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.TexMultiPrepared(T),
+            spx_img_scratch: *lm.MatSlice(F),
         ) void {
             var sink = shaderfill.ImageSink{ .ctx = ctx_shade, .scratch = spx_img_scratch };
             shadeSIMDTo(
@@ -327,15 +325,15 @@ fn shadeTexSIMD(
     comptime T: type,
     comptime C: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     v_mask_active: VecSB,
     v_weights: [N]VecSF,
     v_xi: VecSF,
     v_eta: VecSF,
     v_nodes_inv_z: [N]VecSF,
     v_subpx_z: VecSF,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
     sink: anytype,
 ) void {
     _ = v_xi;
@@ -363,14 +361,14 @@ inline fn shadeTexSIMDDispatchSample(
     comptime T: type,
     comptime C: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    samp_cfg: texturetypes.TexSampConfig,
-    ctx_shade: shadertypes.ShadeContext,
+    samp_cfg: luca.TexSampConfig,
+    ctx_shade: luca.shadertypes.ShadeContext,
     v_mask_active: VecSB,
     v_weights: [N]VecSF,
     v_nodes_inv_z: [N]VecSF,
     v_subpx_z: VecSF,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
     sink: anytype,
 ) void {
     @setEvalBranchQuota(eval_branch_quota);
@@ -399,20 +397,20 @@ inline fn shadeTexSIMDDispatchMode(
     comptime T: type,
     comptime C: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    comptime samp_type: texturetypes.TexSamp,
-    mode: texturetypes.TexSampMode,
-    ctx_shade: shadertypes.ShadeContext,
+    comptime samp_type: luca.TexSamp,
+    mode: luca.TexSampMode,
+    ctx_shade: luca.shadertypes.ShadeContext,
     v_mask_active: VecSB,
     v_weights: [N]VecSF,
     v_nodes_inv_z: [N]VecSF,
     v_subpx_z: VecSF,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
     sink: anytype,
 ) void {
     switch (mode) {
         inline else => |mode_type| {
-            const samp_cfg = comptime (texturetypes.TexSampConfig{
+            const samp_cfg = comptime (luca.TexSampConfig{
                 .sample = samp_type,
                 .mode = mode_type,
             }).sanitise();
@@ -461,16 +459,16 @@ pub fn FuncKernel(
     comptime C: usize,
 ) type {
     return struct {
-        pub const LocalBuff = shadertypes.LocalShaderBuff(N);
+        pub const LocalBuff = luca.shadertypes.LocalShaderBuff(N);
         pub const Hit = meshhit.MeshHit(N);
 
         pub inline fn shade(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             interp: meshhit.MeshHit(N),
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.FuncPrepared,
-            spx_image_scratch: *matslice.MatSlice(F),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.FuncPrepared,
+            spx_image_scratch: *lm.MatSlice(F),
         ) void {
             const hit = shaderkernels_common.completeFuncHit(N, coord_space, interp, shader_buf, shader);
             shaderkernels_common.shadeFuncScalComm(
@@ -487,15 +485,15 @@ pub fn FuncKernel(
 
         pub inline fn shadeSIMDTo(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
             v_eta: VecSF,
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.FuncPrepared,
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.FuncPrepared,
             sink: anytype,
         ) void {
             const hit = shaderkernels_common.completeFuncHitSIMD(
@@ -526,7 +524,7 @@ pub fn FuncKernel(
 
         pub inline fn shadeSIMDToHit(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
@@ -534,8 +532,8 @@ pub fn FuncKernel(
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
             hit: meshhit.MeshHitGeomSIMD,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.FuncPrepared,
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.FuncPrepared,
             sink: anytype,
         ) void {
             if (comptime coord_space == geometrykernels.CoordSpace.raster) {
@@ -575,16 +573,16 @@ pub fn FuncKernel(
 
         pub inline fn shadeSIMD(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
             v_eta: VecSF,
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
-            shader_buf: *const shadertypes.LocalShaderBuff(N),
-            shader: *const shadertypes.FuncPrepared,
-            spx_image_scratch: *matslice.MatSlice(F),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.FuncPrepared,
+            spx_image_scratch: *lm.MatSlice(F),
         ) void {
             var sink = shaderfill.ImageSink{ .ctx = ctx_shade, .scratch = spx_image_scratch };
             shadeSIMDTo(
@@ -613,7 +611,7 @@ pub fn SpeckleKernel(comptime N: usize, comptime kernel_index: usize) type {
 
         pub inline fn shadeSIMD(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx: shadertypes.ShadeContext,
+            ctx: luca.shadertypes.ShadeContext,
             active: VecSB,
             weights: [N]VecSF,
             _: VecSF,
@@ -621,8 +619,8 @@ pub fn SpeckleKernel(comptime N: usize, comptime kernel_index: usize) type {
             nodes_inv_z: [N]VecSF,
             subpx_z: VecSF,
             buf: *const LocalBuff,
-            shader: *const shadertypes.SpecklePrepared,
-            scratch: *matslice.MatSlice(F),
+            shader: *const luca.shadertypes.SpecklePrepared,
+            scratch: *lm.MatSlice(F),
         ) void {
             const value = shaderfill_simd.evalSpeckleSIMD(
                 N,
@@ -633,7 +631,7 @@ pub fn SpeckleKernel(comptime N: usize, comptime kernel_index: usize) type {
                 subpx_z,
                 buf,
                 shader,
-                speckleops.Kernel(kernel_index).sampleSIMD,
+                luca.speckleops.Kernel(kernel_index).sampleSIMD,
             );
             var sink = shaderfill.ImageSink{ .ctx = ctx, .scratch = scratch };
             sink.store(0, active, value);

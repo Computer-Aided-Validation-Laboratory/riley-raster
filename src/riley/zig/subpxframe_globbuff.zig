@@ -6,8 +6,8 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("luca").lagomath.matslice;
 const std = @import("std");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 
@@ -62,7 +62,7 @@ pub const SubpxFrameDomain = struct {
 
 pub const SubpxTarget = struct {
     domain: SubpxFrameDomain,
-    image: matslice.MatSlice(F),
+    image: lm.MatSlice(F),
     global_subx_min: i32,
     global_suby_min: i32,
 
@@ -89,7 +89,7 @@ pub const SubpxTarget = struct {
 
         return .{
             .domain = domain,
-            .image = matslice.MatSlice(F).init(
+            .image = lm.MatSlice(F).init(
                 image_mem,
                 domain.fields_num,
                 samples_num,

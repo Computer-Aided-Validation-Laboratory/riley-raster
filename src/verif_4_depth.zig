@@ -6,28 +6,22 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("luca").cameratypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 
 const benchcommon = @import("dev_support/benchcommon.zig");
 const orch = @import("dev_support/orchestration.zig");
 const tcfg = @import("dev_support/testconfig.zig");
-const cammod = @import("luca").cameraprojops;
-const cameraops = @import("luca").cameraframeops;
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
 const mo = @import("riley/zig/meshpipeline.zig");
-const meshio = @import("luca").meshio;
 const riley = @import("riley/zig/riley.zig");
-const Rotation = @import("luca").rotation.Rotation;
-const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
-const sceneops = @import("luca").sceneops;
 
-const CameraPrepared = cammod.CameraPrepared;
-const MeshInput = meshtypes.MeshInput;
+const CameraPrepared = luca.cameraprojops.CameraPrepared;
+const MeshInput = luca.MeshInput;
 
 const Separation = enum {
     far,
@@ -45,7 +39,7 @@ const pixel_num: [2]u32 = if (paper_smoke) .{ 240, 120 } else .{ 1200, 600 };
 const fov_scale: F = 1.01;
 const out_root = "verif/verif_4";
 
-const mesh_types = [_]gk.MeshType{
+const mesh_types = [_]luca.MeshType{
     .tri3,
     .tri6,
     .quad4,
@@ -55,16 +49,16 @@ const mesh_types = [_]gk.MeshType{
 
 const DataCase = struct {
     case_name: []const u8,
-    front_mesh_type: gk.MeshType,
-    back_mesh_type: gk.MeshType,
+    front_mesh_type: luca.MeshType,
+    back_mesh_type: luca.MeshType,
     front_data_dir: []const u8,
     back_data_dir: []const u8,
     front_connect_name: []const u8,
     back_connect_name: []const u8,
-    rot: Rotation,
+    rot: luca.Rotation,
 };
 
-fn pairedBackMeshType(front_mesh_type: gk.MeshType) gk.MeshType {
+fn pairedBackMeshType(front_mesh_type: luca.MeshType) luca.MeshType {
     return switch (front_mesh_type) {
         .tri3, .tri3opt => .tri6,
         .tri6 => .tri3,
@@ -73,7 +67,7 @@ fn pairedBackMeshType(front_mesh_type: gk.MeshType) gk.MeshType {
     };
 }
 
-fn translateCoords(coords: *meshtypes.Coords, translation: [3]F) void {
+fn translateCoords(coords: *luca.Coords, translation: [3]F) void {
     for (0..coords.mat.rows_num) |nn| {
         coords.mat.set(nn, 0, coords.mat.get(nn, 0) + translation[0]);
         coords.mat.set(nn, 1, coords.mat.get(nn, 1) + translation[1]);
@@ -86,7 +80,7 @@ fn loadStaticMesh(
     io: std.Io,
     data_dir: []const u8,
     connect_name: []const u8,
-) !meshio.SimData {
+) !luca.SimData {
     const coords_path = try std.fmt.allocPrint(
         allocator,
         "{s}/coords.csv",
@@ -97,7 +91,7 @@ fn loadStaticMesh(
         "{s}/{s}",
         .{ data_dir, connect_name },
     );
-    return try meshio.loadSimData(
+    return try luca.meshio.loadSimData(
         allocator,
         io,
         coords_path,
@@ -111,9 +105,9 @@ fn saveImageArtifacts(
     io: std.Io,
     out_dir: std.Io.Dir,
     base_name: []const u8,
-    image: *const NDArray(F),
+    image: *const lm.NDArray(F),
 ) !void {
-    try iio.saveImage(
+    try luca.imageio.saveImage(
         io,
         out_dir,
         base_name,
@@ -126,7 +120,7 @@ fn saveImageArtifacts(
         },
         image.dims[0],
     );
-    try iio.saveImage(
+    try luca.imageio.saveImage(
         io,
         out_dir,
         base_name,
@@ -143,10 +137,10 @@ fn saveImageArtifacts(
 
 fn calcDiffImage(
     allocator: std.mem.Allocator,
-    both_image: *const NDArray(F),
-    frontonly_image: *const NDArray(F),
-) !NDArray(F) {
-    var diff = try NDArray(F).initFlat(allocator, both_image.dims);
+    both_image: *const lm.NDArray(F),
+    frontonly_image: *const lm.NDArray(F),
+) !lm.NDArray(F) {
+    var diff = try lm.NDArray(F).initFlat(allocator, both_image.dims);
     for (0..both_image.slice.len) |ii| {
         diff.slice[ii] = both_image.slice[ii] - frontonly_image.slice[ii];
     }
@@ -156,16 +150,16 @@ fn calcDiffImage(
 fn renderSingle(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
-    camera_input: cameratypes.CameraInput,
+    camera_input: luca.CameraInput,
     meshes: []const MeshInput,
-) !NDArray(F) {
+) !lm.NDArray(F) {
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
     defer arena.deinit();
     const local_alloc = arena.allocator();
     const mesh_copies = try local_alloc.alloc(MeshInput, meshes.len);
     for (meshes, mesh_copies) |mesh, *mesh_copy| {
         mesh_copy.* = mesh;
-        mesh_copy.coords = try sceneops.duplicateCoords(local_alloc, mesh.coords);
+        mesh_copy.coords = try luca.sceneops.duplicateCoords(local_alloc, mesh.coords);
     }
 
     var config = tcfg.getRasterConfig(.preview);
@@ -174,7 +168,7 @@ fn renderSingle(
     const result = (try riley.raster(
         local_alloc,
         io,
-        &[_]cameratypes.CameraInput{camera_input},
+        &[_]luca.CameraInput{camera_input},
         mesh_copies,
         config,
         null,
@@ -184,7 +178,7 @@ fn renderSingle(
 
 fn buildCaseSpec(
     case_name: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
 ) !DataCase {
     const is_rabbit = std.mem.eql(u8, case_name, "rabbit");
     const back_mesh_type = pairedBackMeshType(mesh_type);
@@ -205,7 +199,7 @@ fn buildCaseSpec(
             ),
             .front_connect_name = "connectivity.csv",
             .back_connect_name = "connectivity.csv",
-            .rot = Rotation.init(0.0, 0.0, 0.0),
+            .rot = luca.Rotation.init(0.0, 0.0, 0.0),
         };
     }
 
@@ -227,7 +221,7 @@ fn buildCaseSpec(
         ),
         .front_connect_name = "connect.csv",
         .back_connect_name = "connect.csv",
-        .rot = Rotation.init(0.0, 0.0, 0.0),
+        .rot = luca.Rotation.init(0.0, 0.0, 0.0),
     };
 }
 
@@ -258,7 +252,7 @@ fn runCase(
     const front_coords = try orch.copyCoords(aa, front_sim_data.coords);
     const back_coords = try orch.copyCoords(aa, back_sim_data.coords);
 
-    const bounds = sceneops.boundsForCoords(&front_coords);
+    const bounds = luca.sceneops.boundsForCoords(&front_coords);
     const width = bounds.extent[0];
     const height = bounds.extent[1];
     const x_sep = width * (1.0 - OVERLAP_X);
@@ -307,8 +301,8 @@ fn runCase(
     };
 
     const temp_meshes = [_]MeshInput{ front_mesh, back_mesh };
-    const roi_pos = sceneops.boundsCenterOverMeshes(&temp_meshes);
-    const cam_pos = cameraops.posFillFrameFromRotOverMeshes(
+    const roi_pos = luca.sceneops.boundsCenterOverMeshes(&temp_meshes);
+    const cam_pos = luca.cameraframeops.posFillFrameFromRotOverMeshes(
         &temp_meshes,
         pixel_num,
         orch.default_pixel_size,
@@ -329,7 +323,7 @@ fn runCase(
         },
     );
     defer camera.deinit(aa);
-    const camera_input = cameratypes.CameraInput{
+    const camera_input = luca.CameraInput{
         .pixels_num = camera.pixels_num,
         .pixels_size = camera.pixels_size,
         .pos_world = camera.pos_world,
@@ -340,7 +334,7 @@ fn runCase(
         .distort = camera.distort.paramsFromModel(),
     };
 
-    const front_centroid = sceneops.boundsForCoords(&front_mesh.coords).center;
+    const front_centroid = luca.sceneops.boundsForCoords(&front_mesh.coords).center;
     const cam_axis = [3]F{
         camera_input.pos_world.vec[0] - camera_input.roi_cent_world.vec[0],
         camera_input.pos_world.vec[1] - camera_input.roi_cent_world.vec[1],
@@ -538,7 +532,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 pub fn runFocusedTests(allocator: std.mem.Allocator, io: std.Io) !void {
-    const focused_mesh_types = [_]gk.MeshType{ .tri3, .tri6, .quad4, .quad8, .quad9 };
+    const focused_mesh_types = [_]luca.MeshType{ .tri3, .tri6, .quad4, .quad8, .quad9 };
     const separations = [_]Separation{ .far, .close, .very_close, .twice_tol };
     for (focused_mesh_types) |mesh_type| {
         const case_spec = try buildCaseSpec("rabbit", mesh_type);

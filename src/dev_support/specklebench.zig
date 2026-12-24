@@ -12,6 +12,8 @@
 //! UV interpolation and normal depth rejection/updates. Tile depth is reset inside
 //! every frame's evaluation. There are no sampled UV, colour or resolved-image buffers.
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const build = @import("../riley/zig/buildconfig.zig");
 const F = build.F;
 const S = build.SimdWidth;
@@ -19,21 +21,15 @@ const VecSF = build.VecSF;
 const VecSB = build.VecSB;
 const VecBits = @Vector(S, @Int(.unsigned, @bitSizeOf(F)));
 const VecSum = @Vector(S, u64);
-const cameraprojops = @import("luca").cameraprojops;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const meshhit = @import("../riley/zig/meshhit.zig");
-const ndarray = @import("luca").lagomath.ndarraytype;
 const frontend = @import("../riley/zig/rasterfrontend.zig");
 const elemtilebin = @import("../riley/zig/elemtilebinning.zig");
 const meshpipe = @import("../riley/zig/meshpipeline.zig");
 const HullAdaptive = @import("../riley/zig/hulladaptive.zig").HullAdaptive;
 const HullMultiRoot = @import("../riley/zig/hullmultiroot.zig").HullMultiRoot;
 const geom = @import("../riley/zig/geometrykernels.zig");
-const shadertypes = @import("luca").shadertypes;
-const texturetypes = @import("luca").texturetypes;
-const speckle = @import("luca").speckleops;
 const policy = @import("../riley/zig/scalingpolicy.zig");
-const pce = @import("luca").parachunkexec;
 const report = @import("../riley/zig/report.zig");
 const config = @import("../riley/zig/rasterconfig.zig");
 const simd = @import("../riley/zig/rasterengine_simd.zig");
@@ -143,40 +139,39 @@ const Scratch = struct {
 
 /// The only shader difference is the output sink. UV interpolation uses the
 /// same scalar helper and SIMD multiply/add order as the production UV shader.
-const texops = @import("luca").textureops;
-const TextureShader = shadertypes.TexPrepared(u8, 1);
+const TextureShader = luca.shadertypes.TexPrepared(u8, 1);
 
-fn SinkKernel(comptime kernel_index: ?usize, comptime filter: texturetypes.TexSampConfig) type {
-    const Shader = if (kernel_index != null) shadertypes.SpecklePrepared else TextureShader;
+fn SinkKernel(comptime kernel_index: ?usize, comptime filter: luca.TexSampConfig) type {
+    const Shader = if (kernel_index != null) luca.shadertypes.SpecklePrepared else TextureShader;
     return struct {
-        pub const LocalBuff = shadertypes.LocalShaderBuff(N);
+        pub const LocalBuff = luca.shadertypes.LocalShaderBuff(N);
         pub const Hit = meshhit.RasterHit(N);
 
         pub inline fn shade(
             comptime coord_space: geom.CoordSpace,
-            _: shadertypes.ShadeContext,
+            _: luca.shadertypes.ShadeContext,
             interp: meshhit.RasterHit(N),
-            buf: *const shadertypes.LocalShaderBuff(N),
+            buf: *const luca.shadertypes.LocalShaderBuff(N),
             shader: *const Shader,
             sink: *Accumulator,
         ) void {
             if (comptime coord_space != .clip_px_leng) @compileError("Benchmark requires tri6 clip coordinates");
             const u = buf.interpFuncCoord(0, interp.weights);
             const v = buf.interpFuncCoord(1, interp.weights);
-            const value = if (kernel_index) |index| speckle.Kernel(index).sampleScal(u, v, shader.resources) else texops.sampScal(1, filter, &shader.tex, u, v)[0];
+            const value = if (kernel_index) |index| luca.speckleops.Kernel(index).sampleScal(u, v, shader.resources) else luca.textureops.sampScal(1, filter, &shader.tex, u, v)[0];
             sink.consumeScal(value);
         }
 
         pub inline fn shadeSIMD(
             comptime coord_space: geom.CoordSpace,
-            _: shadertypes.ShadeContext,
+            _: luca.shadertypes.ShadeContext,
             active: VecSB,
             weights: [N]VecSF,
             _: VecSF,
             _: VecSF,
             _: [N]VecSF,
             _: VecSF,
-            buf: *const shadertypes.LocalShaderBuff(N),
+            buf: *const luca.shadertypes.LocalShaderBuff(N),
             shader: *const Shader,
             sink: *Accumulator,
         ) void {
@@ -187,16 +182,16 @@ fn SinkKernel(comptime kernel_index: ?usize, comptime filter: texturetypes.TexSa
                 u += weights[nn] * @as(VecSF, @splat(buf.func_coords[nn]));
                 v += weights[nn] * @as(VecSF, @splat(buf.func_coords[N + nn]));
             }
-            const values = if (kernel_index) |index| speckle.Kernel(index).sampleSIMD(u, v, active, shader.resources) else texops.sampWide(1, filter, &shader.tex, u, v)[0];
+            const values = if (kernel_index) |index| luca.speckleops.Kernel(index).sampleSIMD(u, v, active, shader.resources) else luca.textureops.sampWide(1, filter, &shader.tex, u, v)[0];
             sink.consumeSIMD(values, active);
         }
     };
 }
 
 pub const Geometry = struct {
-    coords: ndarray.NDArray(F),
-    uvs: ndarray.NDArray(F),
-    raster_hulls: ndarray.NDArray(F),
+    coords: lm.NDArray(F),
+    uvs: lm.NDArray(F),
+    raster_hulls: lm.NDArray(F),
     tiling: elemtilebin.TileElemOverlaps,
     multiroot_hulls: ?meshtypes.MultiRootHulls,
     tile_size: u16,
@@ -207,22 +202,22 @@ pub const Geometry = struct {
     pub fn prepare(
         alloc: std.mem.Allocator,
         io: std.Io,
-        cam: *const cameraprojops.CameraPrepared,
-        coords_world: meshtypes.Coords,
-        connect: meshtypes.Connect,
-        uvs_nodes: ndarray.NDArray(F),
+        cam: *const luca.cameraprojops.CameraPrepared,
+        coords_world: luca.Coords,
+        connect: luca.Connect,
+        uvs_nodes: lm.NDArray(F),
         raster_config: config.RasterConfig,
         requested_workers: u16,
     ) !Geometry {
-        if (cam.sub_sample != 1 or cam.prep_psf.halo_px != 0 or !cameraprojops.isNoDistort(cam.distort)) return error.UnsupportedBenchmarkCamera;
+        if (cam.sub_sample != 1 or cam.prep_psf.halo_px != 0 or !luca.cameraprojops.isNoDistort(cam.distort)) return error.UnsupportedBenchmarkCamera;
         if (connect.getNodesPerElem() != N) return error.BenchmarkRequiresTri6;
-        var coords_nodes = try meshtypes.Coords.initAlloc(alloc, coords_world.mat.rows_num);
+        var coords_nodes = try luca.Coords.initAlloc(alloc, coords_world.mat.rows_num);
         @memcpy(coords_nodes.mat.slice, coords_world.mat.slice);
         frontend.nodesToClipPxLengRangeInPlace(cam, &coords_nodes, 0, coords_nodes.mat.rows_num);
         const elems = connect.getElemsNum();
-        var coords = try ndarray.NDArray(F).initFlat(alloc, &.{ elems, 3, N });
-        var uvs = try ndarray.NDArray(F).initFlat(alloc, &.{ elems, 2, N });
-        var raster_hulls = try ndarray.NDArray(F).initFlat(alloc, &.{ elems, 2, NH });
+        var coords = try lm.NDArray(F).initFlat(alloc, &.{ elems, 3, N });
+        var uvs = try lm.NDArray(F).initFlat(alloc, &.{ elems, 2, N });
+        var raster_hulls = try lm.NDArray(F).initFlat(alloc, &.{ elems, 2, NH });
         const bboxes = try alloc.alloc(frontend.ElemBBox, elems);
         const root_classes = try alloc.alloc(frontend.ElemRootClass, elems);
         var has_multiroot = false;
@@ -265,7 +260,7 @@ pub const Geometry = struct {
             }
         }
         const tile_size = policy.tileSize(raster_config.advanced.raster.tile_size_override, raster_config.advanced.raster.tile_size_min, raster_config.advanced.raster.tile_size_max, cam.pixels_num, 1, 0);
-        var exec = pce.ParaChunkExecutor.init(io, requested_workers);
+        var exec = luca.parachunkexec.ParaChunkExecutor.init(io, requested_workers);
         const tiling = try elemtilebin.binElemsInSceneTileLoc(
             alloc,
             &exec,
@@ -315,7 +310,7 @@ pub const Geometry = struct {
                 for (frame.frame_workspace.vis_orig_elem_inds, 0..) |original_idx, visible_idx| {
                     slots[original_idx] = prepared.slot_by_visible_elem.get(visible_idx);
                 }
-                remapped.slot_by_visible_elem = @import("luca").lagomath.vecslice.VecSlice(u32).init(slots);
+                remapped.slot_by_visible_elem = lm.VecSlice(u32).init(slots);
                 multiroot_hulls = remapped;
             }
         }
@@ -329,31 +324,31 @@ const Worker = struct {
 };
 
 pub const Evaluation = struct {
-    cam: *const cameraprojops.CameraPrepared,
+    cam: *const luca.cameraprojops.CameraPrepared,
     geometry: *const Geometry,
     raster_config: config.RasterConfig,
     workers: []Worker,
-    exec: pce.ParaChunkExecutor,
+    exec: luca.parachunkexec.ParaChunkExecutor,
 
     /// Worker allocations and setup are outside both measured intervals.
-    pub fn init(alloc: std.mem.Allocator, io: std.Io, cam: *const cameraprojops.CameraPrepared, geometry: *const Geometry, raster_config: config.RasterConfig, requested_workers: u16) !Evaluation {
+    pub fn init(alloc: std.mem.Allocator, io: std.Io, cam: *const luca.cameraprojops.CameraPrepared, geometry: *const Geometry, raster_config: config.RasterConfig, requested_workers: u16) !Evaluation {
         const workers_num = policy.rasterWorkers(requested_workers, geometry.tiling.active_tiles.len);
         const workers = try alloc.alloc(Worker, workers_num);
         for (workers) |*worker| worker.* = .{ .scratch = try Scratch.init(alloc, geometry.tile_size) };
-        return .{ .cam = cam, .geometry = geometry, .raster_config = raster_config, .workers = workers, .exec = pce.ParaChunkExecutor.init(io, @intCast(workers_num)) };
+        return .{ .cam = cam, .geometry = geometry, .raster_config = raster_config, .workers = workers, .exec = luca.parachunkexec.ParaChunkExecutor.init(io, @intCast(workers_num)) };
     }
 
     /// One invocation is one fresh measurement, with all frames inside the timer.
-    pub fn evaluate(self: *Evaluation, resources: *const speckle.Resources, frames: usize) !void {
+    pub fn evaluate(self: *Evaluation, resources: *const luca.speckleops.Resources, frames: usize) !void {
         const index = resources.kernel_index orelse return error.MissingPreparedSpeckleKernel;
-        inline for (speckle.kernel_configs, 0..) |_, ii| {
-            if (index == ii) return self.evaluateKernel(ii, .{ .sample = .linear }, shadertypes.SpecklePrepared{ .elem_uvs = self.geometry.uvs, .resources = resources, .bits = null }, frames);
+        inline for (luca.speckleops.kernel_configs, 0..) |_, ii| {
+            if (index == ii) return self.evaluateKernel(ii, .{ .sample = .linear }, luca.shadertypes.SpecklePrepared{ .elem_uvs = self.geometry.uvs, .resources = resources, .bits = null }, frames);
         }
         return error.UnsupportedBenchmarkEvaluator;
     }
 
     pub fn evaluateTexture(self: *Evaluation, shader: TextureShader, frames: usize) !void {
-        if (shader.samp_cfg.mode != texturetypes.TexSampMode.direct) return error.UnsupportedBenchmarkTextureMode;
+        if (shader.samp_cfg.mode != luca.TexSampMode.direct) return error.UnsupportedBenchmarkTextureMode;
         switch (shader.samp_cfg.sample) {
             .nearest => try self.evaluateKernel(null, .{ .sample = .nearest }, shader, frames),
             .linear => try self.evaluateKernel(null, .{ .sample = .linear }, shader, frames),
@@ -362,7 +357,7 @@ pub const Evaluation = struct {
         }
     }
 
-    fn evaluateKernel(self: *Evaluation, comptime index: ?usize, comptime filter: texturetypes.TexSampConfig, shader: anytype, frames: usize) !void {
+    fn evaluateKernel(self: *Evaluation, comptime index: ?usize, comptime filter: luca.TexSampConfig, shader: anytype, frames: usize) !void {
         for (self.workers) |*worker| {
             worker.scratch.image = .{};
             worker.backface_rejections = 0;
@@ -401,7 +396,7 @@ pub const Evaluation = struct {
                                 worker.backface_rejections += 1;
                                 continue;
                             }
-                            var buf: shadertypes.LocalShaderBuff(N) = .{};
+                            var buf: luca.shadertypes.LocalShaderBuff(N) = .{};
                             buf.loadFuncCoords(geometry.uvs, overlap.elem_idx * 2 * N, 2);
                             const hulls = if (comptime root_class == .multi_root)
                                 if (geometry.multiroot_hulls) |*prepared| prepared else return error.MissingMultiRootData
@@ -449,22 +444,21 @@ test "speckle benchmark accumulator masks lanes and reduces deterministically" {
 }
 
 test "speckle benchmark sink UV interpolation matches production grayscale shader" {
-    const MatSlice = @import("luca").lagomath.matslice.MatSlice;
     // Test this benchmark's interpolation/output boundary, not the evaluator accuracy matrix.
-    const params: speckle.GridParams = .{ .pattern = .gaussian, .cells_per_uv = .{ 3.25, 2.75 } };
+    const params: luca.speckleops.GridParams = .{ .pattern = .gaussian, .cells_per_uv = .{ 3.25, 2.75 } };
     const default_config = comptime params.resolve() catch unreachable;
-    inline for (speckle.kernel_configs, 0..) |cfg, index| {
+    inline for (luca.speckleops.kernel_configs, 0..) |cfg, index| {
         if (comptime std.meta.eql(cfg, default_config)) {
-            var resources = try speckle.Resources.init(std.testing.allocator, params);
+            var resources = try luca.speckleops.Resources.init(std.testing.allocator, params);
             defer resources.deinit(std.testing.allocator);
-            const shader: shadertypes.SpecklePrepared = .{ .elem_uvs = undefined, .resources = &resources, .bits = null };
-            var buf: shadertypes.LocalShaderBuff(N) = .{};
+            const shader: luca.shadertypes.SpecklePrepared = .{ .elem_uvs = undefined, .resources = &resources, .bits = null };
+            var buf: luca.shadertypes.LocalShaderBuff(N) = .{};
             buf.func_coords = .{ 0, 1, 0, 0.5, 0.5, 0, 0, 0, 1, 0, 0.5, 0.5, 0, 0, 0, 0, 0, 0 };
             const weights = [N]F{ 0.1, 0.2, 0.3, 0.1, 0.1, 0.2 };
-            const ctx: shadertypes.ShadeContext = .{ .frame_idx = 0, .elem_idx = 0, .fields_num = 1, .actual_fields = 1, .scratch_idx = 0, .global_subx = 0, .global_suby = 0 };
+            const ctx: luca.shadertypes.ShadeContext = .{ .frame_idx = 0, .elem_idx = 0, .fields_num = 1, .actual_fields = 1, .scratch_idx = 0, .global_subx = 0, .global_suby = 0 };
             const interp: meshhit.RasterHit(N) = .{ .weights = weights, .nodes_inv_z = @splat(1), .sub_pixel_z = 1, .xi = 0.2, .eta = 0.3 };
             var storage: [S]F = @splat(-1);
-            var image = MatSlice(F).init(&storage, 1, S);
+            var image = lm.MatSlice(F).init(&storage, 1, S);
             var expected: Accumulator = .{};
             var sink: Accumulator = .{};
             @import("../riley/zig/shaderkernels_scalar.zig").SpeckleKernel(N, index).shade(.clip_px_leng, ctx, interp, &buf, &shader, &image);

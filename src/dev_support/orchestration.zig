@@ -6,29 +6,18 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const fieldtypes = @import("luca").fieldtypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 
-const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
-const iio = @import("luca").imageio;
-const meshio = @import("luca").meshio;
 const mo = @import("../riley/zig/meshpipeline.zig");
-const sceneops = @import("luca").sceneops;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const textypes = @import("luca").texturetypes;
-const uvio = @import("luca").uvio;
-const shaderops = @import("luca").shaderops;
-const shaderpipe = @import("luca").shaderpipe;
-const CameraPrepared = @import("luca").cameraprojops.CameraPrepared;
-const cameraops = @import("luca").cameraframeops;
-const Rotation = @import("luca").rotation.Rotation;
 const policy = @import("testpolicy.zig");
 
-pub const default_multimesh_mesh_types = [_]gk.MeshType{
+pub const default_multimesh_mesh_types = [_]luca.MeshType{
     .tri3,
     .tri6,
     .quad4,
@@ -47,15 +36,15 @@ pub const default_multimesh_dir_paths = [_][]const u8{
 pub const default_pixel_size = [_]F{ 5.3e-6, 5.3e-6 };
 pub const default_focal_length: F = 50.0e-3;
 
-pub fn defaultRotation() Rotation {
-    return Rotation.init(0, 0, 0);
+pub fn defaultRotation() luca.Rotation {
+    return luca.Rotation.init(0, 0, 0);
 }
 
 pub fn loadData(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     path: []const u8,
-) !meshio.SimData {
+) !luca.SimData {
     const coords_path = try std.fmt.allocPrint(
         outer_alloc,
         "{s}/coords.csv",
@@ -71,7 +60,7 @@ pub fn loadData(
         try std.fmt.allocPrint(outer_alloc, "{s}/field_disp_y.csv", .{path}),
         try std.fmt.allocPrint(outer_alloc, "{s}/field_disp_z.csv", .{path}),
     };
-    return try meshio.loadSimData(
+    return try luca.meshio.loadSimData(
         outer_alloc,
         io,
         coords_path,
@@ -81,7 +70,7 @@ pub fn loadData(
     );
 }
 
-pub fn meshDataName(mesh_type: gk.MeshType) []const u8 {
+pub fn meshDataName(mesh_type: luca.MeshType) []const u8 {
     return policy.meshName(.fixture_case, mesh_type);
 }
 
@@ -93,27 +82,27 @@ pub fn testTypeSuffix(test_type: []const u8) []const u8 {
 }
 
 pub const SingleMeshPrepared = struct {
-    sim_data: meshio.SimData,
-    uvs: uvio.UVMap,
-    camera: CameraPrepared,
+    sim_data: luca.SimData,
+    uvs: luca.UVMap,
+    camera: luca.cameraprojops.CameraPrepared,
 };
 
 fn initCameraForSimDataAllFrames(
     allocator: std.mem.Allocator,
-    sim_data: *const meshio.SimData,
-    mesh_type: gk.MeshType,
+    sim_data: *const luca.SimData,
+    mesh_type: luca.MeshType,
     pixel_num: [2]u32,
     fov_scale: F,
-) !CameraPrepared {
+) !luca.cameraprojops.CameraPrepared {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const aa = arena.allocator();
 
     const time_steps = if (sim_data.field) |field| field.getTimeN() else 1;
-    var mesh_inputs = try aa.alloc(meshtypes.MeshInput, time_steps);
+    var mesh_inputs = try aa.alloc(luca.MeshInput, time_steps);
 
     for (0..time_steps) |tt| {
-        var frame_coords = try meshtypes.Coords.initAlloc(aa, sim_data.coords.mat.rows_num);
+        var frame_coords = try luca.Coords.initAlloc(aa, sim_data.coords.mat.rows_num);
 
         for (0..sim_data.coords.mat.rows_num) |nn| {
             frame_coords.mat.set(nn, 0, sim_data.coords.x(nn));
@@ -166,7 +155,7 @@ pub fn prepareSingleMeshCase(
     allocator: std.mem.Allocator,
     io: std.Io,
     test_type: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     pixel_num: [2]u32,
     fov_scale: F,
     data_dir_root: []const u8,
@@ -186,7 +175,7 @@ pub fn prepareSingleMeshCase(
 
     const sim_data = try loadData(allocator, io, data_path);
     const uv_path = try std.fmt.allocPrint(allocator, "{s}/uvs.csv", .{data_path});
-    const uvs = try uvio.loadUVMap(allocator, io, uv_path);
+    const uvs = try luca.uvio.loadUVMap(allocator, io, uv_path);
     const camera = if (std.mem.startsWith(u8, test_type, "distort_"))
         try initCameraForSimDataAllFrames(
             allocator,
@@ -212,10 +201,10 @@ pub fn prepareSingleMeshCase(
 
 pub fn initCameraForCoords(
     allocator: std.mem.Allocator,
-    coords: *const meshtypes.Coords,
+    coords: *const luca.Coords,
     pixel_num: [2]u32,
     fov_scale: F,
-) !CameraPrepared {
+) !luca.cameraprojops.CameraPrepared {
     return try initCameraForCoordsWithRotation(
         allocator,
         coords,
@@ -227,12 +216,12 @@ pub fn initCameraForCoords(
 
 pub fn initCameraForCoordsWithRotation(
     allocator: std.mem.Allocator,
-    coords: *const meshtypes.Coords,
+    coords: *const luca.Coords,
     pixel_num: [2]u32,
     fov_scale: F,
-    rot: Rotation,
-) !CameraPrepared {
-    const cam_pos = cameraops.posFillFrameFromRot(
+    rot: luca.Rotation,
+) !luca.cameraprojops.CameraPrepared {
+    const cam_pos = luca.cameraframeops.posFillFrameFromRot(
         coords,
         pixel_num,
         default_pixel_size,
@@ -240,14 +229,14 @@ pub fn initCameraForCoordsWithRotation(
         rot,
         fov_scale,
     );
-    return try CameraPrepared.init(
+    return try luca.cameraprojops.CameraPrepared.init(
         allocator,
         .{
             .pixels_num = pixel_num,
             .pixels_size = default_pixel_size,
             .pos_world = cam_pos,
             .rot_world = rot,
-            .roi_cent_world = sceneops.boundsCenter(coords),
+            .roi_cent_world = luca.sceneops.boundsCenter(coords),
             .focal_length = default_focal_length,
             .sub_sample = 2,
         },
@@ -256,11 +245,11 @@ pub fn initCameraForCoordsWithRotation(
 
 pub fn initStereoCamerasForCoords(
     allocator: std.mem.Allocator,
-    coords: *const meshtypes.Coords,
+    coords: *const luca.Coords,
     pixel_num: [2]u32,
     fov_scale: F,
     half_angle_deg: F,
-) ![2]CameraPrepared {
+) ![2]luca.cameraprojops.CameraPrepared {
     const half_angle_rad = half_angle_deg * std.math.pi / 180.0;
     return .{
         try initCameraForCoordsWithRotation(
@@ -268,27 +257,27 @@ pub fn initStereoCamerasForCoords(
             coords,
             pixel_num,
             fov_scale,
-            Rotation.init(0.0, -half_angle_rad, 0.0),
+            luca.Rotation.init(0.0, -half_angle_rad, 0.0),
         ),
         try initCameraForCoordsWithRotation(
             allocator,
             coords,
             pixel_num,
             fov_scale,
-            Rotation.init(0.0, half_angle_rad, 0.0),
+            luca.Rotation.init(0.0, half_angle_rad, 0.0),
         ),
     };
 }
 
 pub fn initCameraForMeshes(
     allocator: std.mem.Allocator,
-    mesh_inputs: []meshtypes.MeshInput,
+    mesh_inputs: []luca.MeshInput,
     pixel_num: [2]u32,
     fov_scale: F,
-) !CameraPrepared {
+) !luca.cameraprojops.CameraPrepared {
     const rot = defaultRotation();
-    const roi_pos = sceneops.boundsCenterOverMeshes(mesh_inputs);
-    const cam_pos = cameraops.posFillFrameFromRotOverMeshes(
+    const roi_pos = luca.sceneops.boundsCenterOverMeshes(mesh_inputs);
+    const cam_pos = luca.cameraframeops.posFillFrameFromRotOverMeshes(
         mesh_inputs,
         pixel_num,
         default_pixel_size,
@@ -296,7 +285,7 @@ pub fn initCameraForMeshes(
         rot,
         fov_scale,
     );
-    return try CameraPrepared.init(
+    return try luca.cameraprojops.CameraPrepared.init(
         allocator,
         .{
             .pixels_num = pixel_num,
@@ -317,8 +306,8 @@ pub fn buildMultimeshInputs(
     io: std.Io,
     dir_paths: []const []const u8,
     shader_mode: MultimeshShaderMode,
-) ![]meshtypes.MeshInput {
-    const sim_datas = try meshio.loadMultiSimData(allocator, io, dir_paths, .{});
+) ![]luca.MeshInput {
+    const sim_datas = try luca.meshio.loadMultiSimData(allocator, io, dir_paths, .{});
     const mesh_inputs = switch (shader_mode) {
         .nodal => try mo.meshInputFromSimDataSlice(
             allocator,
@@ -341,7 +330,7 @@ pub fn buildMultimeshInputs(
             null,
         ),
     };
-    sceneops.arrangeMeshesGrid(mesh_inputs, .{
+    luca.sceneops.arrangeMeshesGrid(mesh_inputs, .{
         .gap = .{ 0.1, 0.1, 0.0 },
         .max_divs = .{ 3, 2, 1 },
     });
@@ -350,18 +339,18 @@ pub fn buildMultimeshInputs(
 
 pub fn copyCoords(
     allocator: std.mem.Allocator,
-    coords: meshtypes.Coords,
-) !meshtypes.Coords {
-    return sceneops.duplicateCoords(allocator, coords);
+    coords: luca.Coords,
+) !luca.Coords {
+    return luca.sceneops.duplicateCoords(allocator, coords);
 }
 
 fn buildGradientRgbField(
     allocator: std.mem.Allocator,
-    coords: meshtypes.Coords,
-    field: fieldtypes.Field,
-) !fieldtypes.Field {
+    coords: luca.Coords,
+    field: luca.Field,
+) !luca.Field {
     const num_coords = coords.mat.rows_num;
-    var rgb_field_arr = try NDArray(F).initFlat(
+    var rgb_field_arr = try lm.NDArray(F).initFlat(
         allocator,
         &[_]usize{ field.array.dims[0], num_coords, 3 },
     );
@@ -410,10 +399,10 @@ pub fn buildMixedMeshInputs(
     allocator: std.mem.Allocator,
     io: std.Io,
     dir_paths: []const []const u8,
-    texture: textypes.TexDataFix(u8, 1),
-) ![]meshtypes.MeshInput {
-    const sim_datas = try meshio.loadMultiSimData(allocator, io, dir_paths, .{});
-    var mesh_inputs = try allocator.alloc(meshtypes.MeshInput, 10);
+    texture: luca.TexDataFix(u8, 1),
+) ![]luca.MeshInput {
+    const sim_datas = try luca.meshio.loadMultiSimData(allocator, io, dir_paths, .{});
+    var mesh_inputs = try allocator.alloc(luca.MeshInput, 10);
 
     for (0..default_multimesh_mesh_types.len) |ii| {
         mesh_inputs[ii] = .{
@@ -436,7 +425,7 @@ pub fn buildMixedMeshInputs(
             "{s}uvs.csv",
             .{dir_paths[ii]},
         );
-        const uvs = try uvio.loadUVMap(allocator, io, uv_path);
+        const uvs = try luca.uvio.loadUVMap(allocator, io, uv_path);
 
         mesh_inputs[ii + default_multimesh_mesh_types.len] = .{
             .mesh_type = default_multimesh_mesh_types[ii],
@@ -456,7 +445,7 @@ pub fn buildMixedMeshInputs(
         };
     }
 
-    sceneops.arrangeMeshesGrid(mesh_inputs, .{
+    luca.sceneops.arrangeMeshesGrid(mesh_inputs, .{
         .gap = .{ 0.15, 0.15, 0.0 },
         .max_divs = .{ 5, 2, 1 },
     });
@@ -467,10 +456,10 @@ pub fn buildMixedRgbMeshInputs(
     allocator: std.mem.Allocator,
     io: std.Io,
     dir_paths: []const []const u8,
-    texture: textypes.TexDataFix(u8, 3),
-) ![]meshtypes.MeshInput {
-    const sim_datas = try meshio.loadMultiSimData(allocator, io, dir_paths, .{});
-    var mesh_inputs = try allocator.alloc(meshtypes.MeshInput, 10);
+    texture: luca.TexDataFix(u8, 3),
+) ![]luca.MeshInput {
+    const sim_datas = try luca.meshio.loadMultiSimData(allocator, io, dir_paths, .{});
+    var mesh_inputs = try allocator.alloc(luca.MeshInput, 10);
 
     for (0..default_multimesh_mesh_types.len) |ii| {
         const uv_path = try std.fmt.allocPrint(
@@ -478,10 +467,10 @@ pub fn buildMixedRgbMeshInputs(
             "{s}uvs.csv",
             .{dir_paths[ii]},
         );
-        const uvs = try uvio.loadUVMap(allocator, io, uv_path);
+        const uvs = try luca.uvio.loadUVMap(allocator, io, uv_path);
 
-        const stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        stages[0] = shaderops.stageSource(.{ .tex_rgb_u8 = .{
+        const stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        stages[0] = luca.shaderops.stageSource(.{ .tex_rgb_u8 = .{
             .uvs = uvs.array,
             .tex = texture,
             .samp_cfg = .{
@@ -498,7 +487,7 @@ pub fn buildMixedRgbMeshInputs(
             .disp = sim_datas[ii].field,
             .shaders = .{ .rgb_pipe = .{
                 .stages = stages,
-                .resolver = .{ .identity = shaderpipe.identity_channels_3 },
+                .resolver = .{ .identity = luca.shaderpipe.identity_channels_3 },
             } },
         };
     }
@@ -510,8 +499,8 @@ pub fn buildMixedRgbMeshInputs(
             sim_datas[ii].field.?,
         );
 
-        const stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        stages[0] = shaderops.stageSource(.{ .nodal = .{
+        const stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        stages[0] = luca.shaderops.stageSource(.{ .nodal = .{
             .field = rgb_field,
             .output_gain = 255.0,
             .scaling = .auto,
@@ -525,12 +514,12 @@ pub fn buildMixedRgbMeshInputs(
             .disp = sim_datas[ii].field,
             .shaders = .{ .rgb_pipe = .{
                 .stages = stages,
-                .resolver = .{ .identity = shaderpipe.identity_channels_3 },
+                .resolver = .{ .identity = luca.shaderpipe.identity_channels_3 },
             } },
         };
     }
 
-    sceneops.arrangeMeshesGrid(mesh_inputs, .{
+    luca.sceneops.arrangeMeshesGrid(mesh_inputs, .{
         .gap = .{ 0.15, 0.15, 0.0 },
         .max_divs = .{ 5, 2, 1 },
     });

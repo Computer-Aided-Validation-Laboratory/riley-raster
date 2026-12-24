@@ -6,26 +6,21 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("luca").shaderfunc;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("luca").shadertypes;
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("luca").shaderops;
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 const pixel_num_oneelem = [_]u32{ 128, 128 };
 
@@ -33,7 +28,7 @@ pub fn generateOneElemCase(
     allocator: std.mem.Allocator,
     io: std.Io,
     case_name: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     gold_dir_root: []const u8,
     data_dir_root: []const u8,
     config: rastcfg.RasterConfig,
@@ -67,7 +62,7 @@ pub fn generateOneElemCase(
     var out_dir = try orch.openDirEnsured(io, gold_dir);
     out_dir.close(io);
 
-    const shader_params = shaderfunc.FuncShaderParams{
+    const shader_params = luca.FuncShaderParams{
         .coord_scale = .{ 4.0, 4.0 },
         .settings = .{ .checker = .{} },
     };
@@ -128,8 +123,8 @@ pub fn generateAllOneElemCases(
     data_dir_root: []const u8,
     config: rastcfg.RasterConfig,
 ) !void {
-    const midside_mesh_types = [_]gk.MeshType{ .tri6, .quad8, .quad9 };
-    const full_mesh_types = [_]gk.MeshType{
+    const midside_mesh_types = [_]luca.MeshType{ .tri6, .quad8, .quad9 };
+    const full_mesh_types = [_]luca.MeshType{
         .tri3,
         .tri6,
         .quad4,
@@ -139,7 +134,7 @@ pub fn generateAllOneElemCases(
 
     const cases = [_]struct {
         name: []const u8,
-        mesh_types: []const gk.MeshType,
+        mesh_types: []const luca.MeshType,
     }{
         .{ .name = "distort_rot", .mesh_types = &full_mesh_types },
         .{ .name = "distort_shear", .mesh_types = &full_mesh_types },

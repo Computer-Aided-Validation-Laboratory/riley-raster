@@ -7,12 +7,12 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const gen_zoo = @import("gengold/gen_gold_featurezoo.zig");
 const gen_oneelem = @import("gengold/gen_gold_oneelem.zig");
 const gen_twoshapes = @import("gengold/gen_gold_twoshapes.zig");
 const gen_shaderpipe = @import("tests/test_basic_shaderpipe.zig");
-const iio = @import("luca").imageio;
 const policy = @import("dev_support/testpolicy.zig");
 const tcfg = @import("dev_support/testconfig.zig");
 
@@ -23,7 +23,7 @@ pub fn main(init: std.process.Init) !void {
     defer arena.deinit();
     const aa = arena.allocator();
 
-    const texture_u8_grey = try iio.loadImage(
+    const texture_u8_grey = try luca.imageio.loadImage(
         u8,
         1,
         aa,
@@ -31,7 +31,7 @@ pub fn main(init: std.process.Init) !void {
         "texture/speck128_mono_u8.bmp",
         .bmp,
     );
-    const texture_u8_rgb = try iio.loadImage(
+    const texture_u8_rgb = try luca.imageio.loadImage(
         u8,
         3,
         aa,
@@ -39,7 +39,7 @@ pub fn main(init: std.process.Init) !void {
         "texture/speck128_rgb_u8.bmp",
         .bmp,
     );
-    const texture_u16_grey = try iio.loadImage(
+    const texture_u16_grey = try luca.imageio.loadImage(
         u16,
         1,
         aa,

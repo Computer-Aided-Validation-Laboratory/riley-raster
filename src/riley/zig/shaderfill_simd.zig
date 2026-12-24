@@ -6,11 +6,10 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("luca").lagomath.matslice;
-const shaderfunc = @import("luca").shaderfunc;
 const geometrykernels = @import("geometrykernels.zig");
-const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 
 const buildconfig = @import("buildconfig.zig");
 const cfg = @import("buildconfig.zig").config;
@@ -20,11 +19,7 @@ const VecSB = buildconfig.VecSB;
 const VecSI = buildconfig.VecSI;
 const VecSF = buildconfig.VecSF;
 
-const maths_simd = @import("luca").lagomath.maths_simd;
-const textureops = @import("luca").textureops;
-const texturetypes = @import("luca").texturetypes;
 const meshhit = @import("meshhit.zig");
-const simdops = @import("luca").simdops;
 
 // --------------------------------------------------------------------------------------
 // Nodal Interp Shader
@@ -33,12 +28,12 @@ const simdops = @import("luca").simdops;
 inline fn storeShadeSIMD(
     subpx_vals: []F,
     start_u: usize,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     v_mask_active: VecSB,
     v_vals: VecSF,
 ) void {
     if (ctx_shade.simd_full_vector_store_safe) {
-        simdops.storeMaskedVecSF(
+        luca.simdops.storeMaskedVecSF(
             subpx_vals,
             start_u,
             v_mask_active,
@@ -57,8 +52,8 @@ inline fn storeShadeSIMD(
 }
 
 pub const ImageSink = struct {
-    ctx: shadertypes.ShadeContext,
-    scratch: *matslice.MatSlice(F),
+    ctx: luca.shadertypes.ShadeContext,
+    scratch: *lm.MatSlice(F),
 
     pub inline fn store(self: *@This(), channel: usize, mask: VecSB, value: VecSF) void {
         const index = channel * self.scratch.cols_num + self.ctx.scratch_idx;
@@ -79,10 +74,10 @@ pub fn VectorSink(comptime C: usize) type {
 
 pub inline fn fillNodalClipSIMD(
     comptime N: usize,
-    ctx_shade: shadertypes.ShadeContext,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
+    ctx_shade: luca.shadertypes.ShadeContext,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
     v_weights: [N]VecSF,
-    shader: *const shadertypes.NodalPrepared,
+    shader: *const luca.shadertypes.NodalPrepared,
     sink: anytype,
 ) void {
     const v_splat_mul: VecSF = @splat(shader.scale_mul);
@@ -105,12 +100,12 @@ pub inline fn fillNodalClipSIMD(
 
 pub inline fn fillNodalPerspSIMD(
     comptime N: usize,
-    ctx_shade: shadertypes.ShadeContext,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
+    ctx_shade: luca.shadertypes.ShadeContext,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
     v_weights: [N]VecSF,
     v_nodes_inv_z: [N]VecSF,
     v_subpx_z: VecSF,
-    shader: *const shadertypes.NodalPrepared,
+    shader: *const luca.shadertypes.NodalPrepared,
     sink: anytype,
 ) void {
     const v_splat_mul: VecSF = @splat(shader.scale_mul);
@@ -137,7 +132,7 @@ pub inline fn fillNodalPerspSIMD(
 
 fn texSimdInterpMode(
     comptime C: comptime_int,
-    comptime samp_cfg: texturetypes.TexSampConfig,
+    comptime samp_cfg: luca.TexSampConfig,
 ) buildconfig.SimdTexInterpMode {
     return buildconfig.TexSIMDPolicy.resolve(
         C,
@@ -150,12 +145,12 @@ pub inline fn fillTexClipSIMD(
     comptime N: usize,
     comptime T: type,
     comptime C: usize,
-    comptime samp_cfg: texturetypes.TexSampConfig,
-    ctx_shade: shadertypes.ShadeContext,
+    comptime samp_cfg: luca.TexSampConfig,
+    ctx_shade: luca.shadertypes.ShadeContext,
     v_mask_active: VecSB,
     v_weights: [N]VecSF,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
     sink: anytype,
 ) void {
     _ = ctx_shade;
@@ -167,7 +162,7 @@ pub inline fn fillTexClipSIMD(
     }
 
     const sampled_vecs = switch (comptime texSimdInterpMode(C, samp_cfg)) {
-        .inner => textureops.sampLanes(
+        .inner => luca.textureops.sampLanes(
             C,
             samp_cfg,
             v_mask_active,
@@ -175,7 +170,7 @@ pub inline fn fillTexClipSIMD(
             v_tex_u,
             v_tex_v,
         ),
-        .over_pixels => textureops.sampWide(
+        .over_pixels => luca.textureops.sampWide(
             C,
             samp_cfg,
             shader.tex,
@@ -197,14 +192,14 @@ pub inline fn fillTexPerspSIMD(
     comptime N: usize,
     comptime T: type,
     comptime C: usize,
-    comptime samp_cfg: texturetypes.TexSampConfig,
-    ctx_shade: shadertypes.ShadeContext,
+    comptime samp_cfg: luca.TexSampConfig,
+    ctx_shade: luca.shadertypes.ShadeContext,
     v_mask_active: VecSB,
     v_weights: [N]VecSF,
     v_nodes_inv_z: [N]VecSF,
     v_subpx_z: VecSF,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
     sink: anytype,
 ) void {
     _ = ctx_shade;
@@ -229,7 +224,7 @@ pub inline fn fillTexPerspSIMD(
         samp_cfg,
     )) {
         .inner => if (comptime N == 3)
-            textureops.sampLanesTri3(
+            luca.textureops.sampLanesTri3(
                 C,
                 samp_cfg,
                 v_mask_active,
@@ -238,7 +233,7 @@ pub inline fn fillTexPerspSIMD(
                 v_tex_v,
             )
         else
-            textureops.sampLanes(
+            luca.textureops.sampLanes(
                 C,
                 samp_cfg,
                 v_mask_active,
@@ -246,7 +241,7 @@ pub inline fn fillTexPerspSIMD(
                 v_tex_u,
                 v_tex_v,
             ),
-        .over_pixels => textureops.sampWide(
+        .over_pixels => luca.textureops.sampWide(
             C,
             samp_cfg,
             shader.tex,
@@ -268,7 +263,7 @@ pub inline fn fillTexPerspSIMD(
 fn calcNormalLaneVecs(
     comptime N: usize,
     has_normals: bool,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
     v_weights: [N]VecSF,
 ) [3]VecSF {
     var normal_vecs = [3]VecSF{ @splat(0.0), @splat(0.0), @splat(0.0) };
@@ -294,7 +289,7 @@ fn calcNormalLaneVecs(
 inline fn interpFuncCoordsClipSIMD(
     comptime N: usize,
     weights: [N]VecSF,
-    buf: *const shadertypes.LocalShaderBuff(N),
+    buf: *const luca.shadertypes.LocalShaderBuff(N),
 ) [2]VecSF {
     var u: VecSF = @splat(0);
     var v: VecSF = @splat(0);
@@ -312,7 +307,7 @@ inline fn interpFuncCoordsPerspSIMD(
     weights: [N]VecSF,
     nodes_inv_z: [N]VecSF,
     subpx_z: VecSF,
-    buf: *const shadertypes.LocalShaderBuff(N),
+    buf: *const luca.shadertypes.LocalShaderBuff(N),
 ) [2]VecSF {
     var u: VecSF = @splat(0);
     var v: VecSF = @splat(0);
@@ -328,14 +323,14 @@ inline fn interpFuncCoordsPerspSIMD(
 pub inline fn fillFuncClipSIMD(
     comptime N: usize,
     comptime C: usize,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     v_mask_active: VecSB,
     v_weights: [N]VecSF,
     v_xi: VecSF,
     v_eta: VecSF,
     hit: meshhit.MeshHitGeomSIMD,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
     sink: anytype,
 ) void {
     _ = ctx_shade;
@@ -367,7 +362,7 @@ pub inline fn fillFuncClipSIMD(
             v_weights,
         );
 
-    const coord = shaderfunc.FuncCoordSIMD{
+    const coord = luca.shaderfunc.FuncCoordSIMD{
         .coord_0 = v_coord_0,
         .coord_1 = v_coord_1,
         .normal_x = normal_vecs[0],
@@ -378,7 +373,7 @@ pub inline fn fillFuncClipSIMD(
 
     if (comptime C == 0) {
         for (shader.channels, 0..) |channel, ch| {
-            const v_eval = shaderfunc.evalFuncShaderGreyNormSIMD(
+            const v_eval = luca.shaderfunc.evalFuncShaderGreyNormSIMD(
                 channel.builtin,
                 coord,
                 channel.params,
@@ -389,7 +384,7 @@ pub inline fn fillFuncClipSIMD(
         }
         return;
     } else if (comptime C == 1) {
-        const v_eval = shaderfunc.evalFuncShaderGreyNormSIMD(shader.builtin, coord, params);
+        const v_eval = luca.shaderfunc.evalFuncShaderGreyNormSIMD(shader.builtin, coord, params);
         const v_mul = @as(VecSF, @splat(shader.scale_mul));
         const v_add = @as(VecSF, @splat(shader.scale_add));
         const v_final = v_eval * v_mul + v_add;
@@ -398,7 +393,7 @@ pub inline fn fillFuncClipSIMD(
         return;
     }
 
-    const v_vals = shaderfunc.evalFuncShaderRGBNormSIMD(
+    const v_vals = luca.shaderfunc.evalFuncShaderRGBNormSIMD(
         shader.builtin,
         coord,
         params,
@@ -415,7 +410,7 @@ pub inline fn fillFuncClipSIMD(
 pub inline fn fillFuncPerspSIMD(
     comptime N: usize,
     comptime C: usize,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     v_mask_active: VecSB,
     v_weights: [N]VecSF,
     v_xi: VecSF,
@@ -423,8 +418,8 @@ pub inline fn fillFuncPerspSIMD(
     v_nodes_inv_z: [N]VecSF,
     v_subpx_z: VecSF,
     hit: meshhit.MeshHitGeomSIMD,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
     sink: anytype,
 ) void {
     _ = ctx_shade;
@@ -462,7 +457,7 @@ pub inline fn fillFuncPerspSIMD(
             v_weights,
         );
 
-    const coord = shaderfunc.FuncCoordSIMD{
+    const coord = luca.shaderfunc.FuncCoordSIMD{
         .coord_0 = v_coord_0,
         .coord_1 = v_coord_1,
         .normal_x = normal_vecs[0],
@@ -473,7 +468,7 @@ pub inline fn fillFuncPerspSIMD(
 
     if (comptime C == 0) {
         for (shader.channels, 0..) |channel, ch| {
-            const v_eval = shaderfunc.evalFuncShaderGreyNormSIMD(
+            const v_eval = luca.shaderfunc.evalFuncShaderGreyNormSIMD(
                 channel.builtin,
                 coord,
                 channel.params,
@@ -484,7 +479,7 @@ pub inline fn fillFuncPerspSIMD(
         }
         return;
     } else if (comptime C == 1) {
-        const v_eval = shaderfunc.evalFuncShaderGreyNormSIMD(shader.builtin, coord, params);
+        const v_eval = luca.shaderfunc.evalFuncShaderGreyNormSIMD(shader.builtin, coord, params);
         const v_mul = @as(VecSF, @splat(shader.scale_mul));
         const v_add = @as(VecSF, @splat(shader.scale_add));
         const v_final = v_eval * v_mul + v_add;
@@ -493,7 +488,7 @@ pub inline fn fillFuncPerspSIMD(
         return;
     }
 
-    const v_vals = shaderfunc.evalFuncShaderRGBNormSIMD(
+    const v_vals = luca.shaderfunc.evalFuncShaderRGBNormSIMD(
         shader.builtin,
         coord,
         params,
@@ -514,8 +509,8 @@ pub inline fn evalSpeckleSIMD(
     weights: [N]VecSF,
     nodes_inv_z: [N]VecSF,
     subpx_z: VecSF,
-    buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.SpecklePrepared,
+    buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.SpecklePrepared,
     sample: anytype,
 ) VecSF {
     const u, const v = switch (comptime coord_space) {

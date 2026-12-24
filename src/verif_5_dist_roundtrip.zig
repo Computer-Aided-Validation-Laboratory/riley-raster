@@ -6,13 +6,11 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("luca").cameramodels;
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const paper_smoke = @import("root").build_options.paper_smoke;
-const cam = @import("luca").cameraprojops;
 const orch = @import("dev_support/orchestration.zig");
 const verif = @import("dev_support/verif.zig");
 const vconst = @import("dev_support/verifconstants.zig");
@@ -78,7 +76,7 @@ fn invDistortWithIters(
     var y_guess = y_dist;
 
     for (0..max_iters) |ii| {
-        const fwd = if (Evaluator == cameramodels.BrownConExt)
+        const fwd = if (Evaluator == luca.cameramodels.BrownConExt)
             distort.fordWithJac(x_guess, y_guess)
         else
             Evaluator.fordWithJac(distort, x_guess, y_guess);
@@ -122,7 +120,7 @@ fn invDistortWithIters(
 }
 
 fn observedToIdealRasterWithIters(
-    camera: *const cam.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     observed_xy: [2]F,
 ) !DistortInvResult {
     const focal_px = camera.calcFocalPx();
@@ -138,7 +136,7 @@ fn observedToIdealRasterWithIters(
         },
         .brown_con => |distort| blk: {
             const solved = try invDistortWithIters(
-                cameramodels.BrownCon,
+                luca.cameramodels.BrownCon,
                 distort,
                 x_dist,
                 y_dist,
@@ -151,7 +149,7 @@ fn observedToIdealRasterWithIters(
         },
         .brown_con_ext => |distort| blk: {
             const solved = try invDistortWithIters(
-                cameramodels.BrownConExt,
+                luca.cameramodels.BrownConExt,
                 distort,
                 x_dist,
                 y_dist,
@@ -166,7 +164,7 @@ fn observedToIdealRasterWithIters(
         .brown_con_poly,
         .brown_con_ext_poly,
         => blk: {
-            const solved = try cameramodels.invDistortModelScal(
+            const solved = try luca.cameramodels.invDistortModelScal(
                 camera.distort,
                 x_dist,
                 y_dist,
@@ -182,7 +180,7 @@ fn observedToIdealRasterWithIters(
 
 fn buildPixelSampleGrid(
     allocator: std.mem.Allocator,
-    camera_input: cameratypes.CameraInput,
+    camera_input: luca.CameraInput,
 ) !std.ArrayList(PixelSample) {
     var sample_list: std.ArrayList(PixelSample) = .empty;
     try sample_list.ensureTotalCapacity(
@@ -221,7 +219,7 @@ fn buildPixelSampleGrid(
 }
 
 fn isInSensorBounds(
-    camera_input: cameratypes.CameraInput,
+    camera_input: luca.CameraInput,
     ideal_x: F,
     ideal_y: F,
 ) bool {
@@ -232,8 +230,8 @@ fn isInSensorBounds(
 }
 
 pub fn evalPixelSample(
-    camera: *const cam.CameraPrepared,
-    camera_input: cameratypes.CameraInput,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    camera_input: luca.CameraInput,
     sample: PixelSample,
 ) DistortRoundTripRecord {
     const nan = std.math.nan(F);
@@ -470,7 +468,7 @@ fn runDistortCase(
         case_spec.camera_input,
         distort_case,
     );
-    const camera = try cam.CameraPrepared.init(aa, camera_input);
+    const camera = try luca.cameraprojops.CameraPrepared.init(aa, camera_input);
     var sample_list = try buildPixelSampleGrid(aa, camera_input);
     defer sample_list.deinit(aa);
 

@@ -7,26 +7,23 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("luca").cameratypes;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameraprojops;
 const common_full = @import("../dev_support/fullfixtures.zig");
 const common_test = @import("../dev_support/tests.zig");
 const fullcase_tex = @import("fullcase_texture.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const ndarray = @import("luca").lagomath.ndarraytype;
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
-const texops = @import("luca").textureops;
-const textypes = @import("luca").texturetypes;
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 const Timestamp = std.Io.Clock.Timestamp;
 const FullTexSamplingCase = fullcase_tex.FullTexSamplingCase;
 const all_tex_samp_configs = fullcase_tex.all_tex_samp_configs;
@@ -34,7 +31,7 @@ const all_tex_samp_configs = fullcase_tex.all_tex_samp_configs;
 pub fn runFullTexCaseTest(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     prep: *const common_full.Scene0Prepared,
     textures: *const common_full.FullTextures,
     case: FullTexSamplingCase,
@@ -180,7 +177,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     var textures = try common_full.FullTextures.init(allocator, io);
     defer textures.deinit(allocator);
 
-    const mesh_types = [_]gk.MeshType{
+    const mesh_types = [_]luca.MeshType{
         .tri3,
         .tri6,
         .quad4,
@@ -227,7 +224,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
 }
 
 fn runTexSampConfigContractTests() !void {
-    const invalid_configs = [_]textypes.TexSampConfig{
+    const invalid_configs = [_]luca.TexSampConfig{
         .{ .sample = .nearest, .mode = .lut },
         .{ .sample = .nearest, .mode = .lut_lerp },
         .{ .sample = .linear, .mode = .lut },
@@ -238,11 +235,11 @@ fn runTexSampConfigContractTests() !void {
         try std.testing.expect(!cfg_invalid.isValid());
         const sanitised = cfg_invalid.sanitise();
         try std.testing.expect(sanitised.isValid());
-        try std.testing.expectEqual(textypes.TexSampMode.direct, sanitised.mode);
+        try std.testing.expectEqual(luca.TexSampMode.direct, sanitised.mode);
         try std.testing.expectEqual(cfg_invalid.sample, sanitised.sample);
     }
 
-    const valid_configs = [_]textypes.TexSampConfig{
+    const valid_configs = [_]luca.TexSampConfig{
         .{ .sample = .nearest, .mode = .direct },
         .{ .sample = .linear, .mode = .direct },
         .{ .sample = .cubic_catmull_rom, .mode = .direct },
@@ -262,7 +259,7 @@ fn runTexSampConfigContractTests() !void {
 fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
     @setEvalBranchQuota(buildconfig.comptime_eval_branch_quota);
 
-    var tex_u8 = try textypes.TexDataFix(u8, 1).init(allocator, 4, 4);
+    var tex_u8 = try luca.TexDataFix(u8, 1).init(allocator, 4, 4);
     defer tex_u8.deinit(allocator);
     for (0..4) |rr| {
         for (0..4) |cc| {
@@ -271,7 +268,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
         }
     }
 
-    var tex_f64 = try textypes.TexDataFix(F, 3).init(allocator, 4, 4);
+    var tex_f64 = try luca.TexDataFix(F, 3).init(allocator, 4, 4);
     defer tex_f64.deinit(allocator);
     for (0..4) |rr| {
         for (0..4) |cc| {
@@ -314,7 +311,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
 
     inline for (all_tex_samp_configs) |samp_cfg| {
         for (exact_uvs) |uv_coord| {
-            const sample_mono = texops.sampScal(
+            const sample_mono = luca.textureops.sampScal(
                 1,
                 samp_cfg,
                 tex_u8,
@@ -324,7 +321,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
             try std.testing.expect(std.math.isFinite(sample_mono[0]));
             try std.testing.expect(sample_mono[0] >= 0.0 and sample_mono[0] <= 255.0);
 
-            const sample_rgb = texops.sampScal(
+            const sample_rgb = luca.textureops.sampScal(
                 3,
                 samp_cfg,
                 tex_f64,
@@ -337,7 +334,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
         }
 
         for (near_uvs) |uv_coord| {
-            const sample_mono = texops.sampScal(
+            const sample_mono = luca.textureops.sampScal(
                 1,
                 samp_cfg,
                 tex_u8,
@@ -346,7 +343,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
             );
             try std.testing.expect(std.math.isFinite(sample_mono[0]));
 
-            const sample_rgb = texops.sampScal(
+            const sample_rgb = luca.textureops.sampScal(
                 3,
                 samp_cfg,
                 tex_f64,
@@ -359,7 +356,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
         }
 
         for (edge_support_uvs) |uv_coord| {
-            const sample_mono = texops.sampScal(
+            const sample_mono = luca.textureops.sampScal(
                 1,
                 samp_cfg,
                 tex_u8,
@@ -368,7 +365,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
             );
             try std.testing.expect(std.math.isFinite(sample_mono[0]));
 
-            const sample_rgb = texops.sampScal(
+            const sample_rgb = luca.textureops.sampScal(
                 3,
                 samp_cfg,
                 tex_f64,
@@ -381,7 +378,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
         }
 
         for (out_of_range_uvs) |uv_coord| {
-            const sample_mono = texops.sampScal(
+            const sample_mono = luca.textureops.sampScal(
                 1,
                 samp_cfg,
                 tex_u8,
@@ -393,7 +390,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
                 sample_mono[0] >= 0.0 and sample_mono[0] <= 255.0,
             );
 
-            const sample_rgb = texops.sampScal(
+            const sample_rgb = luca.textureops.sampScal(
                 3,
                 samp_cfg,
                 tex_f64,
@@ -405,7 +402,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
             }
         }
 
-        const sample_far_top_left = texops.sampScal(
+        const sample_far_top_left = luca.textureops.sampScal(
             1,
             samp_cfg,
             tex_u8,
@@ -418,7 +415,7 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
             1.0e-3,
         );
 
-        const sample_far_bottom_right = texops.sampScal(
+        const sample_far_bottom_right = luca.textureops.sampScal(
             1,
             samp_cfg,
             tex_u8,
@@ -436,18 +433,18 @@ fn runUVBoundaryDirectSamplingTests(allocator: std.mem.Allocator) !void {
 fn runSmallTextureFilterSupportTests(allocator: std.mem.Allocator) !void {
     @setEvalBranchQuota(buildconfig.comptime_eval_branch_quota);
 
-    var tex_1x1 = try textypes.TexDataFix(u8, 1).init(allocator, 1, 1);
+    var tex_1x1 = try luca.TexDataFix(u8, 1).init(allocator, 1, 1);
     defer tex_1x1.deinit(allocator);
     tex_1x1.setVal(0, 0, 0, 180);
 
-    var tex_2x2 = try textypes.TexDataFix(u16, 1).init(allocator, 2, 2);
+    var tex_2x2 = try luca.TexDataFix(u16, 1).init(allocator, 2, 2);
     defer tex_2x2.deinit(allocator);
     tex_2x2.setVal(0, 0, 0, 1000);
     tex_2x2.setVal(0, 0, 1, 2000);
     tex_2x2.setVal(0, 1, 0, 3000);
     tex_2x2.setVal(0, 1, 1, 4000);
 
-    var tex_3x3 = try textypes.TexDataFix(F, 1).init(allocator, 3, 3);
+    var tex_3x3 = try luca.TexDataFix(F, 1).init(allocator, 3, 3);
     defer tex_3x3.deinit(allocator);
     for (0..3) |rr| {
         for (0..3) |cc| {
@@ -466,7 +463,7 @@ fn runSmallTextureFilterSupportTests(allocator: std.mem.Allocator) !void {
 
     inline for (all_tex_samp_configs) |samp_cfg| {
         for (uv_eval_points) |uv_coord| {
-            const sample_1x1 = texops.sampScal(
+            const sample_1x1 = luca.textureops.sampScal(
                 1,
                 samp_cfg,
                 tex_1x1,
@@ -476,7 +473,7 @@ fn runSmallTextureFilterSupportTests(allocator: std.mem.Allocator) !void {
             try std.testing.expect(std.math.isFinite(sample_1x1[0]));
             try std.testing.expectApproxEqAbs(@as(F, 180.0), sample_1x1[0], 1.0e-3);
 
-            const sample_2x2 = texops.sampScal(
+            const sample_2x2 = luca.textureops.sampScal(
                 1,
                 samp_cfg,
                 tex_2x2,
@@ -485,7 +482,7 @@ fn runSmallTextureFilterSupportTests(allocator: std.mem.Allocator) !void {
             );
             try std.testing.expect(std.math.isFinite(sample_2x2[0]));
 
-            const sample_3x3 = texops.sampScal(
+            const sample_3x3 = luca.textureops.sampScal(
                 1,
                 samp_cfg,
                 tex_3x3,
@@ -516,19 +513,19 @@ fn runUVBoundaryRasterPipelineTests(
         out_of_range_uv_buff[node_idx * 2 + 0] = u_base * 2.0 - 0.5;
         out_of_range_uv_buff[node_idx * 2 + 1] = v_base * 2.0 - 0.5;
     }
-    const out_of_range_uvs = try ndarray.NDArray(F).init(
+    const out_of_range_uvs = try lm.NDArray(F).init(
         aa,
         out_of_range_uv_buff,
         &[_]usize{ nodes_num, 2 },
     );
 
-    var tex_small = try textypes.TexDataFix(u8, 1).init(aa, 2, 2);
+    var tex_small = try luca.TexDataFix(u8, 1).init(aa, 2, 2);
     tex_small.setVal(0, 0, 0, 50);
     tex_small.setVal(0, 0, 1, 120);
     tex_small.setVal(0, 1, 0, 180);
     tex_small.setVal(0, 1, 1, 240);
 
-    const test_configs = [_]textypes.TexSampConfig{
+    const test_configs = [_]luca.TexSampConfig{
         .{ .sample = .cubic_catmull_rom, .mode = .direct },
         .{ .sample = .lanczos3, .mode = .lut },
         .{ .sample = .quintic_bspline, .mode = .lut_lerp },

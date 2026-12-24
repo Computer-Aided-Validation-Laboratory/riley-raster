@@ -6,19 +6,17 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("luca").lagomath.matslice;
-const ndarray = @import("luca").lagomath.ndarraytype;
 const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const rasterconfig = @import("rasterconfig.zig");
 const meshtypes = @import("meshtypes.zig");
-const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const tol = buildconfig.config.tol;
-const cameraprojops = @import("luca").cameraprojops;
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const report = @import("report.zig");
@@ -36,8 +34,8 @@ pub const SubpxScratchBuffs = struct {
 
     stride_subpx: usize,
     inv_z: []F,
-    image: matslice.MatSlice(F),
-    filter_tmp: matslice.MatSlice(F),
+    image: lm.MatSlice(F),
+    filter_tmp: lm.MatSlice(F),
     touched_min_x: []usize,
     touched_max_x: []usize,
     ideal_pix_cent: []F,
@@ -73,7 +71,7 @@ pub fn initSubpxScratch(
         F,
         subpx_tile_total * @as(usize, fields_num),
     );
-    const subpx_image_scratch = matslice.MatSlice(F).init(
+    const subpx_image_scratch = lm.MatSlice(F).init(
         subpx_img_mem,
         @as(usize, fields_num),
         subpx_tile_total,
@@ -82,7 +80,7 @@ pub fn initSubpxScratch(
         F,
         subpx_tile_total * @as(usize, fields_num),
     );
-    const filter_tmp = matslice.MatSlice(F).init(
+    const filter_tmp = lm.MatSlice(F).init(
         filter_tmp_mem,
         @as(usize, fields_num),
         subpx_tile_total,
@@ -128,7 +126,7 @@ pub fn RasterEngine(
         pub const HullType = if (root_class == .multi_root)
             *const meshtypes.MultiRootHulls
         else
-            ?*const ndarray.NDArray(F);
+            ?*const lm.NDArray(F);
 
         pub fn rasterElemInTile(
             comptime report_mode: rasterconfig.ReportMode,
@@ -136,7 +134,7 @@ pub fn RasterEngine(
             ctx_report: report.ReportContext(report_mode),
             tile: elemtilebinning.ActiveTile,
             overlap: elemtilebinning.OverlapBBox,
-            coords: *const ndarray.NDArray(F),
+            coords: *const lm.NDArray(F),
             hull: HullType,
             shader: *const ShaderData,
             shader_buf: *const ShaderKern.LocalBuff,
@@ -314,10 +312,10 @@ pub fn rasterDirectScalComm(
         GeomKern.getInvElemArea(nodes_coords)
     else {};
 
-    const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
+    const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
-    const ideal_y_plane = cameraprojops.getIdealYPlaneScratch(
+    const ideal_y_plane = luca.cameraprojops.getIdealYPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
 
@@ -386,7 +384,7 @@ pub fn rasterDirectScalComm(
 
             ShaderKern.shade(
                 GeomKern.coord_space,
-                shadertypes.ShadeContext{
+                luca.shadertypes.ShadeContext{
                     .frame_idx = ctx_rast.frame_idx,
                     .elem_idx = overlap.elem_idx,
                     .fields_num = fields_num,
@@ -428,7 +426,7 @@ fn rasterDirectImpl(
     ctx_report: report.ReportContext(report_mode),
     tile: elemtilebinning.ActiveTile,
     overlap: elemtilebinning.OverlapBBox,
-    _: ?*const ndarray.NDArray(F),
+    _: ?*const lm.NDArray(F),
     subpx_dom: rasterengine_common.SubpxDom,
     rast_bounds: rasterengine_common.RasterBounds,
     nodes_coords: rasterfrontend.Vec3Slices(F),
@@ -469,7 +467,7 @@ fn rasterNewtonImpl(
     ctx_report: report.ReportContext(report_mode),
     tile: elemtilebinning.ActiveTile,
     overlap: elemtilebinning.OverlapBBox,
-    hull_adaptive: ?*const ndarray.NDArray(F),
+    hull_adaptive: ?*const lm.NDArray(F),
     subpx_dom: rasterengine_common.SubpxDom,
     rast_bounds: rasterengine_common.RasterBounds,
     nodes_coords: rasterfrontend.Vec3Slices(F),
@@ -518,10 +516,10 @@ fn rasterNewtonImpl(
     }
 
     var seed_state = newton.NewtonSeedState{};
-    const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
+    const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
-    const ideal_y_plane = cameraprojops.getIdealYPlaneScratch(
+    const ideal_y_plane = luca.cameraprojops.getIdealYPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
 
@@ -632,7 +630,7 @@ fn rasterNewtonImpl(
             const subpx_z = 1.0 / inv_z;
             shaded_px += 1;
 
-            const ctx_shade = shadertypes.ShadeContext{
+            const ctx_shade = luca.shadertypes.ShadeContext{
                 .frame_idx = ctx_rast.frame_idx,
                 .elem_idx = overlap.elem_idx,
                 .fields_num = fields_num,
@@ -765,8 +763,8 @@ fn rasterNewtonMultiImpl(
 
     const sub_samp: usize = @intCast(ctx_rast.camera.sub_sample);
     const fields_num: u8 = @intCast(subpx_scratch.image.rows_num);
-    const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(subpx_scratch.ideal_pix_cent);
-    const ideal_y_plane = cameraprojops.getIdealYPlaneScratch(subpx_scratch.ideal_pix_cent);
+    const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(subpx_scratch.ideal_pix_cent);
+    const ideal_y_plane = luca.cameraprojops.getIdealYPlaneScratch(subpx_scratch.ideal_pix_cent);
     var nodes_inv_z: [N]F = undefined;
     inline for (0..N) |nn| nodes_inv_z[nn] = 1.0 / nodes_coords.z[nn];
     var shaded_px: u64 = 0;
@@ -852,7 +850,7 @@ fn rasterNewtonMultiImpl(
                 @max(subpx_scratch.touched_max_x[scratch_y], scratch_x);
             shaded_px += 1;
 
-            const ctx_shade = shadertypes.ShadeContext{
+            const ctx_shade = luca.shadertypes.ShadeContext{
                 .frame_idx = ctx_rast.frame_idx,
                 .elem_idx = overlap.elem_idx,
                 .fields_num = fields_num,
@@ -897,7 +895,7 @@ fn rasterSteppedScal(
     ctx_report: report.ReportContext(report_mode),
     tile: elemtilebinning.ActiveTile,
     overlap: elemtilebinning.OverlapBBox,
-    hull_adaptive: ?*const ndarray.NDArray(F),
+    hull_adaptive: ?*const lm.NDArray(F),
     subpx_dom: rasterengine_common.SubpxDom,
     rast_bounds: rasterengine_common.RasterBounds,
     nodes_coords: rasterfrontend.Vec3Slices(F),
@@ -976,7 +974,7 @@ fn rasterSteppedScalFixP(
     ctx_report: report.ReportContext(report_mode),
     tile: elemtilebinning.ActiveTile,
     overlap: elemtilebinning.OverlapBBox,
-    _: ?*const ndarray.NDArray(F),
+    _: ?*const lm.NDArray(F),
     subpx_dom: rasterengine_common.SubpxDom,
     rast_bounds: rasterengine_common.RasterBounds,
     nodes_coords: rasterfrontend.Vec3Slices(F),
@@ -1075,7 +1073,7 @@ fn rasterSteppedScalFixP(
                     else
                         @mulAdd(F, weights[2], inv_z_node[2], 0.0) / inv_z;
 
-                    const ctx_shade = shadertypes.ShadeContext{
+                    const ctx_shade = luca.shadertypes.ShadeContext{
                         .frame_idx = ctx_rast.frame_idx,
                         .elem_idx = overlap.elem_idx,
                         .fields_num = fields_num,
@@ -1127,7 +1125,7 @@ fn rasterSteppedScalFloat(
     ctx_report: report.ReportContext(report_mode),
     tile: elemtilebinning.ActiveTile,
     overlap: elemtilebinning.OverlapBBox,
-    _: ?*const ndarray.NDArray(F),
+    _: ?*const lm.NDArray(F),
     subpx_dom: rasterengine_common.SubpxDom,
     rast_bounds: rasterengine_common.RasterBounds,
     nodes_coords: rasterfrontend.Vec3Slices(F),
@@ -1272,7 +1270,7 @@ fn rasterSteppedScalFloat(
                     else
                         @mulAdd(F, weights[2], inv_z_node[2], 0.0) / inv_z;
 
-                    const ctx_shade = shadertypes.ShadeContext{
+                    const ctx_shade = luca.shadertypes.ShadeContext{
                         .frame_idx = ctx_rast.frame_idx,
                         .elem_idx = overlap.elem_idx,
                         .fields_num = fields_num,

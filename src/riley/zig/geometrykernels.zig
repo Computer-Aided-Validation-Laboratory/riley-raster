@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
@@ -30,9 +31,7 @@ pub const TRI_CENTROID_ETA: F = 1.0 / 3.0;
 pub const QUAD_CENTROID_XI: F = 0.0;
 pub const QUAD_CENTROID_ETA: F = 0.0;
 
-pub const MeshType = @import("luca").MeshType;
-
-pub fn getNumHullPoints(mesh_type: MeshType) usize {
+pub fn getNumHullPoints(mesh_type: luca.MeshType) usize {
     return switch (mesh_type) {
         .tri3, .tri3opt => 0,
         .tri6 => 6,
@@ -104,8 +103,6 @@ pub const NewtonParams = struct {
     w_const: F,
 };
 
-pub const parentNodeCoords = @import("luca").shapefun.parentNodeCoords;
-
 pub fn multiRootSeedCount(comptime N: usize) usize {
     return switch (N) {
         4, 6, 8 => 2 * N + 1,
@@ -117,7 +114,7 @@ pub fn multiRootSeedCount(comptime N: usize) usize {
 pub fn multiRootSeedCoords(comptime N: usize, index: u8) [2]F {
     std.debug.assert(index < multiRootSeedCount(N));
 
-    const parents = comptime parentNodeCoords(N);
+    const parents = comptime luca.shapefun.parentNodeCoords(N);
 
     const center: F = if (N == 6) 1.0 / 3.0 else 0;
 

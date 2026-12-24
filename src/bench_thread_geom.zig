@@ -6,11 +6,10 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const fieldtypes = @import("luca").fieldtypes;
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const cameratypes = @import("luca").cameratypes;
-const shadertypes = @import("luca").shadertypes;
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const benchargs = @import("dev_support/benchargs.zig");
 const common = @import("dev_support/benchcommon.zig");
 const tcfg = @import("dev_support/testconfig.zig");
@@ -18,18 +17,9 @@ const buildconfig = @import("riley/zig/buildconfig.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const riley = @import("riley/zig/riley.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("luca").imageio;
-const texops = @import("luca").textureops;
-const Rotation = @import("luca").rotation.Rotation;
-const meshio = @import("luca").meshio;
 const mo = @import("riley/zig/meshpipeline.zig");
-const cam = @import("luca").cameraprojops;
-const cameraops = @import("luca").cameraframeops;
-const sceneops = @import("luca").sceneops;
 const report = @import("riley/zig/report.zig");
-const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
 const orch = @import("dev_support/orchestration.zig");
-const shaderops = @import("luca").shaderops;
 const Timestamp = std.Io.Clock.Timestamp;
 const F = buildconfig.F;
 
@@ -45,9 +35,9 @@ const DEFAULT_PIXELS_SIZE = [2]F{
 const DEFAULT_FOV_SCALE: F = 1.0;
 const DEFAULT_TEX_GREY_PATH = "texture/speckle_mono.bmp";
 const DEFAULT_TEX_RGB_PATH = "texture/speckle_rgb.bmp";
-const DEFAULT_ROT = Rotation.init(0, 0, 0);
+const DEFAULT_ROT = luca.Rotation.init(0, 0, 0);
 
-const EVAL_ELEMENTS = [_]gk.MeshType{
+const EVAL_ELEMENTS = [_]luca.MeshType{
     .tri3,
     .tri6,
     .quad4,
@@ -72,16 +62,16 @@ const RunTiming = struct {
 
 fn duplicateMeshInput(
     allocator: std.mem.Allocator,
-    base_mesh: meshtypes.MeshInput,
+    base_mesh: luca.MeshInput,
     copies_num: usize,
-    out_mesh: *meshtypes.MeshInput,
+    out_mesh: *luca.MeshInput,
 ) !void {
     const base_coords_num = base_mesh.coords.mat.rows_num;
     const new_coords_num = base_coords_num * copies_num;
     const new_coords_mem = try allocator.alloc(F, new_coords_num * 3);
     errdefer allocator.free(new_coords_mem);
 
-    var new_coords = meshtypes.Coords.init(new_coords_mem, new_coords_num);
+    var new_coords = luca.Coords.init(new_coords_mem, new_coords_num);
 
     var jj: usize = 0;
     while (jj < copies_num) : (jj += 1) {
@@ -108,7 +98,7 @@ fn duplicateMeshInput(
     );
     errdefer allocator.free(new_connect_mem);
 
-    var new_connect = meshtypes.Connect.init(
+    var new_connect = luca.Connect.init(
         new_connect_mem,
         new_elems_num,
         nodes_per_elem,
@@ -128,17 +118,17 @@ fn duplicateMeshInput(
         }
     }
 
-    var new_shader: shadertypes.ShaderMonoInput = undefined;
+    var new_shader: luca.ShaderMonoInput = undefined;
     switch (base_mesh.shaders.mono_direct.?) {
         .func => |base_func| {
-            var new_uvs: ?NDArray(F) = null;
+            var new_uvs: ?lm.NDArray(F) = null;
             if (base_func.uvs) |base_uvs| {
                 const base_dims = base_uvs.dims;
                 const new_dims = [_]usize{
                     base_dims[0] * copies_num,
                     base_dims[1],
                 };
-                new_uvs = try NDArray(F).initFlat(allocator, &new_dims);
+                new_uvs = try lm.NDArray(F).initFlat(allocator, &new_dims);
                 const base_copy_size = base_uvs.slice.len;
                 jj = 0;
                 while (jj < copies_num) : (jj += 1) {
@@ -196,12 +186,12 @@ fn getSweepValues(
 fn runAndRecord(
     allocator: std.mem.Allocator,
     io: std.Io,
-    etype: gk.MeshType,
+    etype: luca.MeshType,
     size_str: []const u8,
     copies_num: usize,
     config: rastcfg.RasterConfig,
-    base_mesh: meshtypes.MeshInput,
-    base_camera: cameratypes.CameraInput,
+    base_mesh: luca.MeshInput,
+    base_camera: luca.CameraInput,
     out_timing: *RunTiming,
     runs: usize,
     smoke: bool,
@@ -216,14 +206,14 @@ fn runAndRecord(
         defer run_arena.deinit();
         const ra = run_arena.allocator();
 
-        var duplicated_mesh: meshtypes.MeshInput = undefined;
+        var duplicated_mesh: luca.MeshInput = undefined;
         try duplicateMeshInput(ra, base_mesh, copies_num, &duplicated_mesh);
 
         const num_coords = duplicated_mesh.coords.mat.rows_num;
-        const disp_field = try fieldtypes.Field.initAlloc(ra, frames_num, num_coords, 3);
+        const disp_field = try luca.Field.initAlloc(ra, frames_num, num_coords, 3);
         duplicated_mesh.disp = disp_field;
 
-        const camera_inputs = [_]cameratypes.CameraInput{base_camera};
+        const camera_inputs = [_]luca.CameraInput{base_camera};
 
         const bench_capture = try ra.alloc(report.FrameBenchCapture, frames_num);
         for (bench_capture, 0..) |*bc, ii| {
@@ -246,7 +236,7 @@ fn runAndRecord(
             ra,
             io,
             &camera_inputs,
-            &[_]meshtypes.MeshInput{duplicated_mesh},
+            &[_]luca.MeshInput{duplicated_mesh},
             config,
             out_path,
             .{ .bench_capture = bench_capture },
@@ -286,7 +276,7 @@ pub fn main(init: std.process.Init) !void {
     defer filtered_args.deinit(outer_alloc);
     try filtered_args.append(outer_alloc, args[0]);
 
-    var element_filter: ?gk.MeshType = null;
+    var element_filter: ?luca.MeshType = null;
     var size_filter: ?[]const u8 = null;
     var skip_arg = false;
 
@@ -359,7 +349,7 @@ pub fn main(init: std.process.Init) !void {
         .rot = DEFAULT_ROT,
     };
 
-    const texture_grey = try iio.loadImage(
+    const texture_grey = try luca.imageio.loadImage(
         u8,
         1,
         outer_alloc,
@@ -368,7 +358,7 @@ pub fn main(init: std.process.Init) !void {
         .bmp,
     );
     defer texture_grey.deinit(outer_alloc);
-    const texture_rgb = try iio.loadImage(
+    const texture_rgb = try luca.imageio.loadImage(
         u8,
         3,
         outer_alloc,
@@ -460,8 +450,8 @@ pub fn main(init: std.process.Init) !void {
                     texture_rgb,
                 );
 
-                const roi_pos = sceneops.boundsCenter(&base_mesh.coords);
-                const cam_pos = cameraops.posFillFrameFromRot(
+                const roi_pos = luca.sceneops.boundsCenter(&base_mesh.coords);
+                const cam_pos = luca.cameraframeops.posFillFrameFromRot(
                     &base_mesh.coords,
                     render_defaults.pixels_num,
                     render_defaults.pixels_size,
@@ -469,7 +459,7 @@ pub fn main(init: std.process.Init) !void {
                     render_defaults.rot,
                     render_defaults.fov_scale,
                 );
-                const camera = try cam.CameraPrepared.init(
+                const camera = try luca.cameraprojops.CameraPrepared.init(
                     aa,
                     .{
                         .pixels_num = render_defaults.pixels_num,
@@ -481,7 +471,7 @@ pub fn main(init: std.process.Init) !void {
                         .sub_sample = render_defaults.sub_sample,
                     },
                 );
-                const base_camera = cameratypes.CameraInput{
+                const base_camera = luca.CameraInput{
                     .pixels_num = camera.pixels_num,
                     .pixels_size = camera.pixels_size,
                     .pos_world = camera.pos_world,

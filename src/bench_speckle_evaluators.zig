@@ -13,28 +13,17 @@
 //! UV gathering/calibration, output allocation, frame geometry and assembly.
 //! The full-render image hash is computed after timing.
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const builtin = @import("builtin");
-const cameratypes = @import("luca").cameratypes;
-const cameraprojops = @import("luca").cameraprojops;
-const cameraframeops = @import("luca").cameraframeops;
-const meshio = @import("luca").meshio;
 const riley = @import("riley/zig/riley.zig");
-const sceneops = @import("luca").sceneops;
-const uvio = @import("luca").uvio;
-const policy = @import("luca").speckleconfig;
-const speckle = @import("luca").speckleops;
 const bench = @import("dev_support/specklebench.zig");
 const build = @import("riley/zig/buildconfig.zig");
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const fieldtypes = @import("luca").fieldtypes;
-const shadertypes = @import("luca").shadertypes;
-const texturetypes = @import("luca").texturetypes;
 const rasterconfig = @import("riley/zig/rasterconfig.zig");
-const imageio = @import("luca").imageio;
-const physical = @import("luca").speckleparams;
 
 const F = build.F;
-const grid_defaults: speckle.GridParams = .{};
+const grid_defaults: luca.speckleops.GridParams = .{};
 
 // Use resolved feature bits, not the model's defaults: -mcpu can add/remove features.
 // Names follow the target's feature enum order, which is deterministic.
@@ -98,14 +87,14 @@ const workload_modes = .{ .evaluation = bench.workload_mode, .@"full-render" = "
 
 const Options = struct {
     mode: enum { evaluation, @"full-render" } = .evaluation,
-    evaluator: ?policy.Evaluator = null,
+    evaluator: ?luca.speckleconfig.Evaluator = null,
     texture_material: bool = false,
     threads: u16 = 1,
     plate: bool = true,
-    pattern: policy.Pattern = .disk,
+    pattern: luca.speckleconfig.Pattern = .disk,
     jitter: ?F = null,
     occupancy: ?F = null,
-    neighbors: ?policy.Neighborhood = null,
+    neighbors: ?luca.speckleconfig.Neighborhood = null,
     frames: usize = 16,
     width: u32 = 3840,
     height: u32 = 2160,
@@ -120,7 +109,7 @@ const Options = struct {
     perlin_transition: F = grid_defaults.perlin_coverage_transition_width,
     seed: u32 = grid_defaults.seed,
     texture: []const u8 = "texture/speckle_mono.bmp",
-    texture_filter: texturetypes.TexSamp = .cubic_catmull_rom,
+    texture_filter: luca.TexSamp = .cubic_catmull_rom,
 
     fn parse(args: []const []const u8) !Options {
         var out: Options = .{};
@@ -136,17 +125,17 @@ const Options = struct {
                 out.mode = std.meta.stringToEnum(@TypeOf(out.mode), value) orelse return error.InvalidMode;
             } else if (std.mem.eql(u8, key, "--evaluator")) {
                 out.texture_material = std.mem.eql(u8, value, "texture");
-                out.evaluator = if (out.texture_material or std.mem.eql(u8, value, "auto")) null else policy.parseEvaluator(value) orelse return error.InvalidEvaluator;
+                out.evaluator = if (out.texture_material or std.mem.eql(u8, value, "auto")) null else luca.speckleconfig.parseEvaluator(value) orelse return error.InvalidEvaluator;
             } else if (std.mem.eql(u8, key, "--scene")) {
                 out.plate = std.mem.eql(u8, value, "plate");
                 if (!out.plate and !std.mem.eql(u8, value, "sphere")) return error.InvalidScene;
             } else if (std.mem.eql(u8, key, "--pattern")) {
                 out.soft = std.mem.eql(u8, value, "soft");
-                out.pattern = if (out.soft or std.mem.eql(u8, value, "hard")) .disk else policy.parsePattern(value) orelse return error.InvalidPattern;
+                out.pattern = if (out.soft or std.mem.eql(u8, value, "hard")) .disk else luca.speckleconfig.parsePattern(value) orelse return error.InvalidPattern;
             } else if (std.mem.eql(u8, key, "--texture")) {
                 out.texture = value;
             } else if (std.mem.eql(u8, key, "--texture-filter")) {
-                out.texture_filter = std.meta.stringToEnum(texturetypes.TexSamp, value) orelse return error.InvalidTextureFilter;
+                out.texture_filter = std.meta.stringToEnum(luca.TexSamp, value) orelse return error.InvalidTextureFilter;
                 if (out.texture_filter != .nearest and out.texture_filter != .linear and out.texture_filter != .cubic_catmull_rom) return error.InvalidTextureFilter;
             } else if (std.mem.eql(u8, key, "--threads")) {
                 out.threads = try std.fmt.parseInt(u16, value, 10);
@@ -158,7 +147,7 @@ const Options = struct {
                 out.height = try std.fmt.parseInt(u32, value, 10);
             } else if (std.mem.eql(u8, key, "--neighbors")) {
                 const count = try std.fmt.parseInt(u8, value, 10);
-                out.neighbors = std.enums.fromInt(policy.Neighborhood, count) orelse return error.InvalidSpeckleNeighborCount;
+                out.neighbors = std.enums.fromInt(luca.speckleconfig.Neighborhood, count) orelse return error.InvalidSpeckleNeighborCount;
             } else if (std.mem.eql(u8, key, "--seed")) {
                 explicit_seed = true;
                 out.seed = try std.fmt.parseInt(u32, value, 0);
@@ -222,7 +211,7 @@ const Options = struct {
     fn pixels(self: Options) [2]u32 {
         return .{ self.width, self.height };
     }
-    fn params(self: Options) speckle.GridParams {
+    fn params(self: Options) luca.speckleops.GridParams {
         // Fallbacks for direct CLI runs and tests; the A/B runner sends explicit case values.
         return .{
             .evaluator = self.evaluator,
@@ -241,7 +230,7 @@ const Options = struct {
             .seed = self.seed,
         };
     }
-    fn friendlyParams(self: Options) !physical.SpeckleParams {
+    fn friendlyParams(self: Options) !luca.SpeckleParams {
         return switch (self.pattern) {
             .disk => .{ .disk = .{
                 .coverage = self.coverage orelse return error.MissingPhysicalSpeckleInputs,
@@ -266,7 +255,7 @@ const Options = struct {
             } },
         };
     }
-    fn textureConfig(self: Options) texturetypes.TexSampConfig {
+    fn textureConfig(self: Options) luca.TexSampConfig {
         return .{ .sample = self.texture_filter, .mode = .direct };
     }
     fn rasterConfig(self: Options) rasterconfig.RasterConfig {
@@ -288,11 +277,11 @@ const GenerationRecord = struct {
     sampling_index: u8,
 };
 const EvaluatorCatalogue = struct {
-    evaluators: [std.enums.values(policy.Evaluator).len + 1][]const u8,
+    evaluators: [std.enums.values(luca.speckleconfig.Evaluator).len + 1][]const u8,
     overrides_enabled: bool,
-    configs: [policy.generationConfigs(build.enable_all_evaluators).len]GenerationRecord,
+    configs: [luca.speckleconfig.generationConfigs(build.enable_all_evaluators).len]GenerationRecord,
     production_configs: [4]EvaluatorRecord,
-    sampling_configs: [speckle.kernel_configs.len]EvaluatorRecord,
+    sampling_configs: [luca.speckleops.kernel_configs.len]EvaluatorRecord,
     build_identity: @TypeOf(buildIdentity()),
     workload_modes: @TypeOf(workload_modes),
     defaults: struct {
@@ -302,9 +291,9 @@ const EvaluatorCatalogue = struct {
     },
 };
 
-fn evaluatorRecord(cfg: policy.Config) EvaluatorRecord {
+fn evaluatorRecord(cfg: luca.speckleconfig.Config) EvaluatorRecord {
     return .{
-        .evaluator = policy.evaluatorName(std.meta.activeTag(cfg)),
+        .evaluator = luca.speckleconfig.evaluatorName(std.meta.activeTag(cfg)),
         .pattern = if (cfg.pattern()) |pattern| @tagName(pattern) else null,
         .neighbors = if (cfg.neighborhood()) |neighbors| @backingInt(neighbors) else null,
         .soft_edges = if (cfg.edges()) |edges| edges == .soft else null,
@@ -314,19 +303,19 @@ fn evaluatorRecord(cfg: policy.Config) EvaluatorRecord {
 /// Catalogue consumers need no evaluator-specific copies of canonicalization rules.
 fn evaluatorCatalogue() EvaluatorCatalogue {
     var out: EvaluatorCatalogue = undefined;
-    for (std.enums.values(policy.Evaluator), 0..) |evaluator, i| out.evaluators[i] = policy.evaluatorName(evaluator);
+    for (std.enums.values(luca.speckleconfig.Evaluator), 0..) |evaluator, i| out.evaluators[i] = luca.speckleconfig.evaluatorName(evaluator);
     out.evaluators[out.evaluators.len - 1] = "texture";
     out.overrides_enabled = build.enable_all_evaluators;
     out.build_identity = buildIdentity();
     out.workload_modes = workload_modes;
     out.defaults = .{};
-    inline for ([_]policy.Pattern{ .disk, .disk, .gaussian, .perlin }, .{ .hard, .soft, .hard, .hard }, 0..) |pattern, edges, i| {
-        out.production_configs[i] = evaluatorRecord(policy.resolve(build.enable_all_evaluators, pattern, null, null, edges) catch unreachable);
+    inline for ([_]luca.speckleconfig.Pattern{ .disk, .disk, .gaussian, .perlin }, .{ .hard, .soft, .hard, .hard }, 0..) |pattern, edges, i| {
+        out.production_configs[i] = evaluatorRecord(luca.speckleconfig.resolve(build.enable_all_evaluators, pattern, null, null, edges) catch unreachable);
     }
-    for (speckle.kernel_configs, 0..) |config, i| out.sampling_configs[i] = evaluatorRecord(config);
-    for (policy.generationConfigs(build.enable_all_evaluators), 0..) |config, i| {
+    for (luca.speckleops.kernel_configs, 0..) |config, i| out.sampling_configs[i] = evaluatorRecord(config);
+    for (luca.speckleconfig.generationConfigs(build.enable_all_evaluators), 0..) |config, i| {
         const generation = evaluatorRecord(config);
-        const index = policy.sampleConfigIndex(build.enable_all_evaluators, config);
+        const index = luca.speckleconfig.sampleConfigIndex(build.enable_all_evaluators, config);
         out.configs[i] = .{ .evaluator = generation.evaluator, .pattern = generation.pattern, .neighbors = generation.neighbors, .soft_edges = generation.soft_edges, .sampling_index = index };
     }
 
@@ -341,10 +330,10 @@ const PreparedIdentity = struct {
 };
 
 /// Stored allocation-backed generation controls and actual dispatch are separate identities.
-fn preparedIdentity(resources: *const speckle.Resources) PreparedIdentity {
+fn preparedIdentity(resources: *const luca.speckleops.Resources) PreparedIdentity {
     var out: PreparedIdentity = .{ .sampling_index = resources.kernel_index, .backing = if (resources.data == .cell_hash) "none" else @tagName(std.meta.activeTag(resources.data)) };
-    if (resources.kernel_index) |index| out.sampling_evaluator = policy.evaluatorName(std.meta.activeTag(speckle.kernel_configs[index]));
-    const stored: ?speckle.GridParams = switch (resources.data) {
+    if (resources.kernel_index) |index| out.sampling_evaluator = luca.speckleconfig.evaluatorName(std.meta.activeTag(luca.speckleops.kernel_configs[index]));
+    const stored: ?luca.speckleops.GridParams = switch (resources.data) {
         .none, .cell_hash => null,
         .classified => |data| data.speckles.params,
         inline .cell_binned, .classified_binned, .direct_fixed, .mask, .perlin, .list, .strip_list => |data| data.params,
@@ -352,8 +341,8 @@ fn preparedIdentity(resources: *const speckle.Resources) PreparedIdentity {
     if (stored) |params| {
         // These immutable parameters already passed the preparation boundary.
         const generation = params.resolve() catch unreachable;
-        out.generation_evaluator = policy.evaluatorName(std.meta.activeTag(generation));
-        std.debug.assert(resources.kernel_index == policy.sampleConfigIndex(build.enable_all_evaluators, generation));
+        out.generation_evaluator = luca.speckleconfig.evaluatorName(std.meta.activeTag(generation));
+        std.debug.assert(resources.kernel_index == luca.speckleconfig.sampleConfigIndex(build.enable_all_evaluators, generation));
     }
     return out;
 }
@@ -366,15 +355,15 @@ const ResourceMetrics = struct {
 };
 
 /// Call only after timed sampling: summing counts must not warm the evaluator's storage.
-fn resourceMetrics(resources: *const speckle.Resources) ResourceMetrics {
+fn resourceMetrics(resources: *const luca.speckleops.Resources) ResourceMetrics {
     var out: ResourceMetrics = .{};
     switch (resources.data) {
         .cell_binned => |data| {
             out.resource_bytes = data.byteSize();
             out.duplicated_disk_records = data.recordCount();
         },
-        .strip_list => |data| out.resource_bytes = data.centers.len * @sizeOf([2]F) + data.disks.len * @sizeOf(speckle.SpeckleDisk2D),
-        .classified => |data| out.resource_bytes = data.states.len * @sizeOf(u16) + data.speckles.centers.len * @sizeOf([2]F) + data.speckles.disks.len * @sizeOf(speckle.SpeckleDisk2D),
+        .strip_list => |data| out.resource_bytes = data.centers.len * @sizeOf([2]F) + data.disks.len * @sizeOf(luca.speckleops.SpeckleDisk2D),
+        .classified => |data| out.resource_bytes = data.states.len * @sizeOf(u16) + data.speckles.centers.len * @sizeOf([2]F) + data.speckles.disks.len * @sizeOf(luca.speckleops.SpeckleDisk2D),
         .classified_binned => |data| {
             out.resource_bytes = data.byteSize();
             var live: usize = 0;
@@ -407,7 +396,7 @@ pub fn main(init: std.process.Init) !void {
     const io = threaded_io.io();
     const scene = try loadScene(alloc, io, opts);
 
-    const texture = if (opts.texture_material) try imageio.loadImage(u8, 1, alloc, io, opts.texture, .bmp) else null;
+    const texture = if (opts.texture_material) try luca.imageio.loadImage(u8, 1, alloc, io, opts.texture, .bmp) else null;
     var resource_ns: i96 = undefined;
     var render_ns: i96 = undefined;
     var result: bench.Result = .{};
@@ -417,17 +406,17 @@ pub fn main(init: std.process.Init) !void {
     var prepared_identity: ?PreparedIdentity = null;
     const combined_ns = if (raw) blk: {
         const config = opts.rasterConfig();
-        const cam = try cameraprojops.CameraPrepared.init(alloc, cameraInput(scene.sim, opts));
+        const cam = try luca.cameraprojops.CameraPrepared.init(alloc, cameraInput(scene.sim, opts));
         const geometry = try bench.Geometry.prepare(alloc, io, &cam, scene.sim.coords, scene.sim.connect, scene.uvs.array, config, opts.threads);
         var evaluation = try bench.Evaluation.init(alloc, io, &cam, &geometry, config, opts.threads);
-        var resources: speckle.Resources = .{};
+        var resources: luca.speckleops.Resources = .{};
         defer resources.deinit(init.gpa);
         resource_ns = if (params) |grid| setup: {
             const start = std.Io.Timestamp.now(io, .awake);
-            resources = try speckle.Resources.init(init.gpa, grid);
+            resources = try luca.speckleops.Resources.init(init.gpa, grid);
             break :setup start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
         } else 0;
-        const prepared: ?shadertypes.TexPrepared(u8, 1) = if (texture) |tex| .{
+        const prepared: ?luca.shadertypes.TexPrepared(u8, 1) = if (texture) |tex| .{
             .elem_uvs = geometry.uvs,
             .tex = tex,
             .samp_cfg = opts.textureConfig(),
@@ -453,7 +442,7 @@ pub fn main(init: std.process.Init) !void {
     };
     const resolved = if (params) |grid| try grid.resolve() else null;
     const generation_policy = if (friendly != null)
-        evaluatorRecord(try policy.resolve(
+        evaluatorRecord(try luca.speckleconfig.resolve(
             build.enable_all_evaluators,
             opts.pattern,
             null,
@@ -468,7 +457,7 @@ pub fn main(init: std.process.Init) !void {
             inline else => |mode| @field(workload_modes, @tagName(mode)),
         },
         .evaluator = if (opts.texture_material) "texture" else if (resolved) |cfg|
-            policy.evaluatorName(std.meta.activeTag(cfg))
+            luca.speckleconfig.evaluatorName(std.meta.activeTag(cfg))
         else
             "auto",
         .scene = if (opts.plate) "plate" else "sphere",
@@ -522,19 +511,19 @@ fn hashRenderOutput(values: []const F) ![64]u8 {
     return std.fmt.bytesToHex(digest, .lower);
 }
 
-fn cameraInput(sim: meshio.SimData, opts: Options) cameratypes.CameraInput {
+fn cameraInput(sim: luca.SimData, opts: Options) luca.CameraInput {
     const pixel_size: [2]F = .{ 5.3e-6, 5.3e-6 };
-    const rotation = @import("luca").rotation.Rotation.init(0, 0, 0);
-    return .{ .pixels_num = opts.pixels(), .pixels_size = pixel_size, .pos_world = cameraframeops.posFillFrameFromRot(&sim.coords, opts.pixels(), pixel_size, 0.05, rotation, 1.15), .rot_world = rotation, .roi_cent_world = sceneops.boundsCenter(&sim.coords), .focal_length = 0.05, .sub_sample = 1, .subpixel_center_map = .per_tile };
+    const rotation = luca.Rotation.init(0, 0, 0);
+    return .{ .pixels_num = opts.pixels(), .pixels_size = pixel_size, .pos_world = luca.cameraframeops.posFillFrameFromRot(&sim.coords, opts.pixels(), pixel_size, 0.05, rotation, 1.15), .rot_world = rotation, .roi_cent_world = luca.sceneops.boundsCenter(&sim.coords), .focal_length = 0.05, .sub_sample = 1, .subpixel_center_map = .per_tile };
 }
 
 test "speckle benchmark catalogue follows the current build policy" {
     const catalogue = evaluatorCatalogue();
     try std.testing.expectEqual(build.enable_all_evaluators, catalogue.overrides_enabled);
     var reached: [catalogue.sampling_configs.len]bool = @splat(false);
-    for (policy.generationConfigs(build.enable_all_evaluators), catalogue.configs, 0..) |config, row, i| {
-        try std.testing.expectEqualStrings(policy.evaluatorName(std.meta.activeTag(config)), row.evaluator);
-        const canonical = evaluatorRecord(policy.canonicalizeSampleConfig(config));
+    for (luca.speckleconfig.generationConfigs(build.enable_all_evaluators), catalogue.configs, 0..) |config, row, i| {
+        try std.testing.expectEqualStrings(luca.speckleconfig.evaluatorName(std.meta.activeTag(config)), row.evaluator);
+        const canonical = evaluatorRecord(luca.speckleconfig.canonicalizeSampleConfig(config));
         try std.testing.expectEqualDeep(canonical, catalogue.sampling_configs[row.sampling_index]);
         reached[row.sampling_index] = true;
         for (catalogue.configs[i + 1 ..]) |other| {
@@ -562,7 +551,7 @@ test "speckle benchmark default options prepare production evaluator identities"
         opts.cells_v = 3;
         try std.testing.expectEqual(null, opts.evaluator);
         try std.testing.expectEqual(null, opts.neighbors);
-        var resources = try speckle.Resources.init(std.testing.allocator, opts.params());
+        var resources = try luca.speckleops.Resources.init(std.testing.allocator, opts.params());
         defer resources.deinit(std.testing.allocator);
         const identity = preparedIdentity(&resources);
         try std.testing.expectEqualStrings(evaluator, identity.generation_evaluator.?);
@@ -591,7 +580,7 @@ test "speckle benchmark resource metrics distinguish live records from capacity"
     const uncollected = resourceMetrics(&.{});
     try std.testing.expectEqualDeep(ResourceMetrics{}, uncollected);
     const coordinates: [36]F = @splat(0);
-    const resources: speckle.Resources = .{ .data = .{ .classified_binned = .{
+    const resources: luca.speckleops.Resources = .{ .data = .{ .classified_binned = .{
         .params = .{},
         .dims = .{ 16, 4 },
         .cell_dims = .{ 2, 1 },
@@ -610,7 +599,7 @@ test "speckle benchmark resource metrics distinguish live records from capacity"
 test "speckle benchmark named options and default gate" {
     const defaults = try Options.parse(&.{"bench"});
     try std.testing.expectEqual([2]u32{ 3840, 2160 }, defaults.pixels());
-    try std.testing.expectEqualDeep(texturetypes.TexSampConfig{ .sample = .cubic_catmull_rom, .mode = .direct }, defaults.textureConfig());
+    try std.testing.expectEqualDeep(luca.TexSampConfig{ .sample = .cubic_catmull_rom, .mode = .direct }, defaults.textureConfig());
     for ([_][]const u8{ "nearest", "linear", "cubic_catmull_rom" }) |filter| {
         const opts = try Options.parse(&.{ "bench", "--evaluator", "texture", "--texture-filter", filter });
         try std.testing.expectEqualStrings(filter, @tagName(opts.textureConfig().sample));
@@ -625,10 +614,10 @@ test "speckle benchmark named options and default gate" {
     if (comptime build.enable_all_evaluators) {
         const opts = try Options.parse(args);
         try std.testing.expectEqual(@as(F, 0.04), opts.softness);
-        try std.testing.expectEqual(policy.Evaluator.cell_hash, opts.evaluator.?);
+        try std.testing.expectEqual(luca.speckleconfig.Evaluator.cell_hash, opts.evaluator.?);
     } else try std.testing.expectError(error.SpeckleOverridesDisabled, Options.parse(args));
-    inline for (.{ policy.Evaluator.classified_indexed, policy.Evaluator.classified_binned }) |evaluator| {
-        const name = policy.evaluatorName(evaluator);
+    inline for (.{ luca.speckleconfig.Evaluator.classified_indexed, luca.speckleconfig.Evaluator.classified_binned }) |evaluator| {
+        const name = luca.speckleconfig.evaluatorName(evaluator);
         const args_classified = &.{ "bench", "--evaluator", name, "--jitter", "0.08" };
         if (comptime build.enable_all_evaluators) {
             const opts = try Options.parse(args_classified);
@@ -636,7 +625,7 @@ test "speckle benchmark named options and default gate" {
             try std.testing.expectEqual(@as(?F, 0.08), opts.jitter);
             var params = opts.params();
             params.cells_per_uv = .{ 3.17, 2.31 };
-            var resources = try speckle.Resources.init(std.testing.allocator, params);
+            var resources = try luca.speckleops.Resources.init(std.testing.allocator, params);
             defer resources.deinit(std.testing.allocator);
             const identity = preparedIdentity(&resources);
             try std.testing.expectEqualStrings(name, identity.generation_evaluator.?);
@@ -666,22 +655,22 @@ test "speckle benchmark rejects controls for incompatible materials and modes" {
 }
 
 const Scene = struct {
-    sim: meshio.SimData,
-    uvs: uvio.UVMap,
+    sim: luca.SimData,
+    uvs: luca.UVMap,
 
-    fn mesh(self: Scene, alloc: std.mem.Allocator, opts: Options, params: ?physical.SpeckleParams, texture: ?texturetypes.TexDataFix(u8, 1)) !meshtypes.MeshInput {
-        const shader: shadertypes.ShaderMonoInput = if (texture) |tex|
+    fn mesh(self: Scene, alloc: std.mem.Allocator, opts: Options, params: ?luca.SpeckleParams, texture: ?luca.TexDataFix(u8, 1)) !luca.MeshInput {
+        const shader: luca.ShaderMonoInput = if (texture) |tex|
             .{ .tex_u8 = .{ .uvs = self.uvs.array, .tex = tex, .samp_cfg = opts.textureConfig() } }
         else
             .{ .speckle = .{ .uvs = self.uvs.array, .params = params.?, .bits = null } };
         // Zero displacement preserves production per-frame geometry preparation.
-        return .{ .mesh_type = .tri6, .coords = self.sim.coords, .connect = self.sim.connect, .disp = try fieldtypes.Field.initAlloc(alloc, opts.frames, self.sim.coords.mat.rows_num, 3), .shaders = .{ .mono_direct = shader } };
+        return .{ .mesh_type = .tri6, .coords = self.sim.coords, .connect = self.sim.connect, .disp = try luca.Field.initAlloc(alloc, opts.frames, self.sim.coords.mat.rows_num, 3), .shaders = .{ .mono_direct = shader } };
     }
 };
 
 fn loadScene(alloc: std.mem.Allocator, io: std.Io, opts: Options) !Scene {
-    var sim = try meshio.loadSimData(alloc, io, if (opts.plate) "data/min/tri6_twoelems/coords.csv" else "data/min/tri6_sphere200/coords.csv", if (opts.plate) "data/min/tri6_twoelems/connectivity.csv" else "data/min/tri6_sphere200/connect.csv", null, null);
-    var uvs = try uvio.loadUVMap(alloc, io, if (opts.plate) "data/min/tri6_twoelems/uvs.csv" else "data/min/tri6_sphere200/uvs.csv");
+    var sim = try luca.meshio.loadSimData(alloc, io, if (opts.plate) "data/min/tri6_twoelems/coords.csv" else "data/min/tri6_sphere200/coords.csv", if (opts.plate) "data/min/tri6_twoelems/connectivity.csv" else "data/min/tri6_sphere200/connect.csv", null, null);
+    var uvs = try luca.uvio.loadUVMap(alloc, io, if (opts.plate) "data/min/tri6_twoelems/uvs.csv" else "data/min/tri6_sphere200/uvs.csv");
     if (opts.plate) {
         // The existing benchmark's perpendicular, straight-sided quadratic plate.
         const xy = [_][2]F{ .{ 1, 1 }, .{ 1, -1 }, .{ -1, -1 }, .{ -1, 1 }, .{ 1, 0 }, .{ 0, 0 }, .{ 0, -1 }, .{ 0, 0 }, .{ 0, 1 }, .{ -1, 0 } };
@@ -697,12 +686,12 @@ fn loadScene(alloc: std.mem.Allocator, io: std.Io, opts: Options) !Scene {
 }
 
 const TestFixture = struct {
-    cam: cameraprojops.CameraPrepared,
+    cam: luca.cameraprojops.CameraPrepared,
     geometry: bench.Geometry,
 
     fn init(alloc: std.mem.Allocator, opts: Options, tile_size: u16) !TestFixture {
         const scene = try loadScene(alloc, std.testing.io, opts);
-        const cam = try cameraprojops.CameraPrepared.init(alloc, cameraInput(scene.sim, opts));
+        const cam = try luca.cameraprojops.CameraPrepared.init(alloc, cameraInput(scene.sim, opts));
         var config = opts.rasterConfig();
         config.advanced.raster.tile_size_override = tile_size;
         return .{ .cam = cam, .geometry = try bench.Geometry.prepare(alloc, std.testing.io, &cam, scene.sim.coords, scene.sim.connect, scene.uvs.array, config, opts.threads) };
@@ -716,7 +705,6 @@ const TestFixture = struct {
 const smoke: Options = .{ .width = 32, .height = 24, .frames = 2, .cells_u = 4, .cells_v = 3 };
 
 test "speckle benchmark rejects occluded samples but keeps closer depth updates" {
-    const NDArray = @import("luca").lagomath.ndarraytype.NDArray;
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
@@ -725,9 +713,9 @@ test "speckle benchmark rejects occluded samples but keeps closer depth updates"
     const overlap = source.tiling.overlaps[source.tiling.active_tiles[0].overlap_start];
     const n = source.coords.dims[2];
     const nh = source.raster_hulls.dims[2];
-    fixture.geometry.coords = try NDArray(F).initFlat(alloc, &.{ 2, 3, n });
-    fixture.geometry.uvs = try NDArray(F).initFlat(alloc, &.{ 2, 2, n });
-    fixture.geometry.raster_hulls = try NDArray(F).initFlat(alloc, &.{ 2, 2, nh });
+    fixture.geometry.coords = try lm.NDArray(F).initFlat(alloc, &.{ 2, 3, n });
+    fixture.geometry.uvs = try lm.NDArray(F).initFlat(alloc, &.{ 2, 2, n });
+    fixture.geometry.raster_hulls = try lm.NDArray(F).initFlat(alloc, &.{ 2, 2, nh });
     // Same projection and UVs at two depths: depth order determines consumption.
     for (0..2) |ee| {
         for (source.coords.slice[overlap.elem_idx * 3 * n ..][0 .. 3 * n], fixture.geometry.coords.slice[ee * 3 * n ..][0 .. 3 * n]) |value, *dest| dest.* = value * @as(F, if (ee == 0) 1 else 2);
@@ -745,7 +733,7 @@ test "speckle benchmark rejects occluded samples but keeps closer depth updates"
     overlaps[1].elem_idx = 1;
     fixture.geometry.tiling = .{ .active_tiles = &tiles, .overlaps = &overlaps };
     var evaluation = try fixture.evaluation(alloc, 1);
-    var resources = try speckle.Resources.init(alloc, smoke.params());
+    var resources = try luca.speckleops.Resources.init(alloc, smoke.params());
     defer resources.deinit(alloc);
     try evaluation.evaluate(&resources, 1);
     const front_only = evaluation.result();
@@ -796,7 +784,7 @@ test "speckle benchmark workers depth resets and texture filters" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const tex = try imageio.loadImage(u8, 1, alloc, std.testing.io, "texture/speck128_mono_u8.bmp", .bmp);
+    const tex = try luca.imageio.loadImage(u8, 1, alloc, std.testing.io, "texture/speck128_mono_u8.bmp", .bmp);
     for ([_]bool{ true, false }) |plate| {
         var opts = smoke;
         opts.plate = plate;
@@ -816,13 +804,13 @@ test "speckle benchmark workers depth resets and texture filters" {
             params.edge_softness = if (variant == .soft or variant == .hash_soft) 0.1 else 0;
             if (experimental) params.evaluator = if (variant == .perlin_mask) .mask_u8 else .cell_hash;
             const texture_variant = variant == .nearest or variant == .linear or variant == .cubic_catmull_rom;
-            opts.texture_filter = if (texture_variant) std.meta.stringToEnum(texturetypes.TexSamp, @tagName(variant)).? else .linear;
-            var resources = if (texture_variant) speckle.Resources{} else try speckle.Resources.init(alloc, params);
+            opts.texture_filter = if (texture_variant) std.meta.stringToEnum(luca.TexSamp, @tagName(variant)).? else .linear;
+            var resources = if (texture_variant) luca.speckleops.Resources{} else try luca.speckleops.Resources.init(alloc, params);
             defer resources.deinit(alloc);
             var once: bench.Result = undefined;
             for ([_]usize{ 1, 2 }) |frames| {
                 if (texture_variant) {
-                    const shader: shadertypes.TexPrepared(u8, 1) = .{ .elem_uvs = fixture.geometry.uvs, .tex = tex, .samp_cfg = opts.textureConfig() };
+                    const shader: luca.shadertypes.TexPrepared(u8, 1) = .{ .elem_uvs = fixture.geometry.uvs, .tex = tex, .samp_cfg = opts.textureConfig() };
                     try single.evaluateTexture(shader, frames);
                     try parallel.evaluateTexture(shader, frames);
                 } else {
@@ -870,7 +858,7 @@ test "speckle benchmark full render uses direct physical inputs and memory outpu
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const tex = try imageio.loadImage(u8, 1, alloc, std.testing.io, "texture/speck128_mono_u8.bmp", .bmp);
+    const tex = try luca.imageio.loadImage(u8, 1, alloc, std.testing.io, "texture/speck128_mono_u8.bmp", .bmp);
     for ([_][]const u8{ "hard", "soft", "gaussian", "perlin", "texture" }) |pattern| {
         const perlin = std.mem.eql(u8, pattern, "perlin");
         const texture = std.mem.eql(u8, pattern, "texture");
@@ -887,7 +875,7 @@ test "speckle benchmark full render uses direct physical inputs and memory outpu
         const params = if (texture) null else try opts.friendlyParams();
         const mesh = try scene.mesh(alloc, opts, params, if (texture) tex else null);
         if (!texture) {
-            const expected: physical.SpeckleParams = if (perlin)
+            const expected: luca.SpeckleParams = if (perlin)
                 .{ .perlin = .{ .cell_size = 0.25, .threshold = 0.1, .transition_width = 0, .seed = 42 } }
             else if (std.mem.eql(u8, pattern, "gaussian"))
                 .{ .gaussian = .{ .coverage = 0.4, .radius = 0.3, .jitter = 0.01, .occupancy = 0.7, .seed = 42 } }

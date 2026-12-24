@@ -8,19 +8,15 @@
 // --------------------------------------------------------------------------------------
 //! Test-only scenes and image assertions shared by procedural speckle integration tests.
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("luca").cameratypes;
-const fieldtypes = @import("luca").fieldtypes;
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const ndarray = @import("luca").lagomath.ndarraytype;
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
-const rotation = @import("luca").rotation;
-const speckleparams = @import("luca").speckleparams;
-const vecstack = @import("luca").lagomath.vectype;
 
 const F = buildconfig.F;
 const frame_pixels = 24 * 32;
-pub const disk_params: speckleparams.Disk2DParams = .{
+pub const disk_params: luca.Disk2DParams = .{
     .seed = 12345,
     .coverage = 0.35,
     .radius = 0.09,
@@ -31,10 +27,10 @@ pub const disk_params: speckleparams.Disk2DParams = .{
 // Unit changes scale all physical lengths; reference selection belongs to the tests.
 pub fn initScene(
     arena: *std.heap.ArenaAllocator,
-    params: speckleparams.SpeckleParams,
+    params: luca.SpeckleParams,
     curved: bool,
     unit_scale: F,
-) !struct { camera_input: camera.CameraInput, mesh_input: meshtypes.MeshInput } {
+) !struct { camera_input: luca.CameraInput, mesh_input: luca.MeshInput } {
     const alloc = arena.allocator();
     const coords = try alloc.dupe(F, &.{
         -0.65, -0.45, 0, 0.65, -0.45, 0, -0.65, 0.45, 0,
@@ -42,8 +38,8 @@ pub fn initScene(
     });
     const connect = try alloc.dupe(usize, &.{ 0, 1, 2, 3, 4, 5 });
     const uv_values = try alloc.dupe(F, &.{ 0, 0, 1, 0, 0, 1, 0.5, 0, 0.5, 0.5, 0, 0.5 });
-    const uvs = try ndarray.NDArray(F).init(alloc, uv_values, &.{ 6, 2 });
-    var disp = try fieldtypes.Field.initAlloc(alloc, 2, 6, 3);
+    const uvs = try lm.NDArray(F).init(alloc, uv_values, &.{ 6, 2 });
+    var disp = try luca.Field.initAlloc(alloc, 2, 6, 3);
     for (0..6) |nn| {
         // Frame two shears/translates the patch; curved cases also bend in depth.
         disp.array.set(&.{ 1, nn, 0 }, (0.08 + 0.1 * coords[3 * nn + 1]) * unit_scale);
@@ -70,16 +66,16 @@ pub fn initScene(
         .camera_input = .{
             .pixels_num = .{ 32, 24 },
             .pixels_size = .{ 0.05 * unit_scale, 0.05 * unit_scale },
-            .pos_world = @import("luca").Vec3F.initSlice(&.{ 0, 0, 2 * unit_scale }),
-            .rot_world = rotation.Rotation.init(0, 0, 0),
-            .roi_cent_world = @import("luca").Vec3F.initZeros(),
+            .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 * unit_scale }),
+            .rot_world = luca.Rotation.init(0, 0, 0),
+            .roi_cent_world = luca.Vec3F.initZeros(),
             .focal_length = 2 * unit_scale,
             .sub_sample = 2,
         },
         .mesh_input = .{
             .mesh_type = .tri6,
-            .coords = meshtypes.Coords.init(coords, 6),
-            .connect = meshtypes.Connect.init(connect, 1, 6),
+            .coords = luca.Coords.init(coords, 6),
+            .connect = luca.Connect.init(connect, 1, 6),
             .disp = disp,
             .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = uvs, .params = scaled_params, .bits = null } } },
         },
@@ -101,7 +97,7 @@ pub fn rasterConfig(buffer_mode: rasterconfig.BufferMode) rasterconfig.RasterCon
     };
 }
 
-pub fn expectDeformedImages(images: ndarray.NDArray(F)) !void {
+pub fn expectDeformedImages(images: lm.NDArray(F)) !void {
     try std.testing.expectEqualSlices(usize, &.{ 1, 2, 1, 24, 32 }, images.dims);
     var dark = [2]usize{ 0, 0 };
     var light = [2]usize{ 0, 0 };
@@ -123,7 +119,7 @@ pub fn expectDeformedImages(images: ndarray.NDArray(F)) !void {
     try std.testing.expect(changed > 20);
 }
 
-pub fn expectImagesWithin(expected: ndarray.NDArray(F), actual: ndarray.NDArray(F), tol: F) !void {
+pub fn expectImagesWithin(expected: lm.NDArray(F), actual: lm.NDArray(F), tol: F) !void {
     try std.testing.expectEqualSlices(usize, expected.dims, actual.dims);
     for (expected.slice, actual.slice, 0..) |reference, value, ii| {
         // The <= form rejects NaNs as well as errors outside the tolerance.

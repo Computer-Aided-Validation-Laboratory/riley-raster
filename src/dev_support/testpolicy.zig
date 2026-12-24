@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
 
@@ -106,17 +107,17 @@ pub fn goldRoot(comptime suite: GoldSuite) []const u8 {
     };
 }
 
-pub fn canonicalCaseMeshType(mesh_type: gk.MeshType) gk.MeshType {
+pub fn canonicalCaseMeshType(mesh_type: luca.MeshType) luca.MeshType {
     return mesh_type;
 }
 
-pub fn sphereGoldCaseMeshType(mesh_type: gk.MeshType) gk.MeshType {
+pub fn sphereGoldCaseMeshType(mesh_type: luca.MeshType) luca.MeshType {
     return mesh_type;
 }
 
 pub fn meshName(
     comptime context: MeshNameContext,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
 ) []const u8 {
     return switch (context) {
         .fixture_case => switch (mesh_type) {
@@ -132,7 +133,7 @@ pub fn meshName(
     };
 }
 
-pub fn shouldSkipBenchGeomTest(mesh_type: gk.MeshType, case_name: []const u8) bool {
+pub fn shouldSkipBenchGeomTest(mesh_type: luca.MeshType, case_name: []const u8) bool {
     _ = mesh_type;
     _ = case_name;
     return false;
