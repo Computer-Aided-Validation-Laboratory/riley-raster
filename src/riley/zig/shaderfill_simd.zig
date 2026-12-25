@@ -127,6 +127,27 @@ pub inline fn fillNodalPerspSIMD(
 }
 
 // --------------------------------------------------------------------------------------
+// Per-Element Constant Shader
+// --------------------------------------------------------------------------------------
+
+pub inline fn fillElemSIMD(
+    comptime N: usize,
+    ctx_shade: luca.shadertypes.ShadeContext,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.ElemPrepared,
+    sink: anytype,
+) void {
+    inline for (0..cfg.max_nodal_fields) |ff| {
+        if (ff >= @as(usize, ctx_shade.actual_fields)) break;
+
+        const v_final: VecSF = @splat(
+            shader_buf.data[ff] * shader.scale_mul + shader.scale_add,
+        );
+        sink.store(ff, ctx_shade.v_mask_active.?, v_final);
+    }
+}
+
+// --------------------------------------------------------------------------------------
 // Texture Shader
 // --------------------------------------------------------------------------------------
 

@@ -65,6 +65,12 @@ pub fn countFrames(
                             nodal.field.array.dims[dim_time_pre],
                         );
                     },
+                    .elem => |elem| {
+                        num_time = @max(
+                            num_time,
+                            elem.field.array.dims[dim_time_pre],
+                        );
+                    },
                     else => {},
                 },
                 .pipe => |pipe| {
@@ -75,6 +81,12 @@ pub fn countFrames(
                                     num_time = @max(
                                         num_time,
                                         nodal.field.array.dims[dim_time_pre],
+                                    );
+                                },
+                                .elem => |elem| {
+                                    num_time = @max(
+                                        num_time,
+                                        elem.field.array.dims[dim_time_pre],
                                     );
                                 },
                                 else => {},
@@ -302,7 +314,8 @@ pub fn createMeshStaticFromInput(
         hit_selections.set(role, selection);
         needs_normals = needs_normals or selection.contains(.surf_norm);
     }
-    const referenced_nodes_num = if (needs_normals and mesh_input.normal_type == .avg)
+    const referenced_nodes_num = if (needs_normals and
+        mesh_input.normal_type.needsNodeAccumulation())
         luca.normals.getConnectNodesNum(&mesh_input.connect)
     else
         0;
@@ -336,6 +349,7 @@ fn createShaderPipeStaticFromInput(
                 .register_dest = src.register_dest,
                 .channels = switch (src.shader) {
                     .nodal => |n| @intCast(n.field.getFieldsN()),
+                    .elem => |e| @intCast(e.field.getFieldsN()),
                     .tex_rgb_u8, .tex_rgb_u16, .tex_rgb_f, .func_rgb => 3,
                     .tex_multi_u8 => |t| @intCast(t.tex.array.dims[0]),
                     .tex_multi_u16 => |t| @intCast(t.tex.array.dims[0]),
@@ -363,6 +377,26 @@ fn createShaderPipeStaticFromInput(
 }
 
 fn createNodalStaticFromInput(input: luca.NodalInput) luca.shadertypes.NodalStatic {
+    const scale_all_frames = input.scale_over == .over_frames or input.scaling == .fixed;
+    const bounds: luca.imageops.ScalingParams = if (scale_all_frames)
+        luca.imageops.getScalingParamsNDArray(&input.field.array, null, input.scaling)
+    else
+        .{ .min = 0, .range = 1 };
+
+    const factors = luca.imageops.getScaleFactors(input.scaling, null, bounds);
+
+    return .{
+        .field = input.field,
+        .output_gain = input.output_gain,
+        .output_offset = input.output_offset,
+        .scaling = input.scaling,
+        .scale_over = input.scale_over,
+        .scale_mul = factors.mul * input.output_gain,
+        .scale_add = factors.add * input.output_gain + input.output_offset,
+    };
+}
+
+fn createElemStaticFromInput(input: luca.ElemInput) luca.shadertypes.ElemStatic {
     const scale_all_frames = input.scale_over == .over_frames or input.scaling == .fixed;
     const bounds: luca.imageops.ScalingParams = if (scale_all_frames)
         luca.imageops.getScalingParamsNDArray(&input.field.array, null, input.scaling)
@@ -416,6 +450,7 @@ fn createShaderMonoStaticFromInput(
     return switch (input) {
         .speckle => |speckle| .{ .speckle = try createSpeckleStaticFromInput(allocator, speckle, mesh_input) },
         .nodal => |n| .{ .nodal = createNodalStaticFromInput(n) },
+        .elem => |e| .{ .elem = createElemStaticFromInput(e) },
         .tex_u8 => |t| .{ .tex_u8 = try createTextureStaticFromInput(
             u8,
             1,
@@ -521,6 +556,7 @@ fn createPipeSourceStaticFromInput(
     return switch (input) {
         .speckle => |speckle| .{ .speckle = try createSpeckleStaticFromInput(allocator, speckle, mesh_input) },
         .nodal => |n| .{ .nodal = createNodalStaticFromInput(n) },
+        .elem => |e| .{ .elem = createElemStaticFromInput(e) },
         .tex_u8 => |t| .{ .tex_u8 = try createTextureStaticFromInput(
             u8,
             1,
@@ -704,9 +740,9 @@ pub fn prepMeshFrame(
     };
 }
 
-fn needsFrameScaling(nodal: *const luca.shadertypes.NodalStatic) bool {
-    return nodal.scale_over == .within_frames and
-        (nodal.scaling == .auto or nodal.scaling == .frac);
+fn needsFrameScaling(scale_over: luca.ScaleOver, scaling: luca.ScaleStrategy) bool {
+    return scale_over == .within_frames and
+        (scaling == .auto or scaling == .frac);
 }
 
 // Outside of pipeline because these are static - we gather these into an NDarray once
@@ -1635,6 +1671,9 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
                         .nodal => |s| .{
                             .nodal = try self.prepareNodalShaderFromStatic(outer_alloc, s),
                         },
+                        .elem => |s| .{
+                            .elem = try self.prepareElemShaderFromStatic(outer_alloc, s),
+                        },
                         .tex_u8 => |s| .{
                             .tex_u8 = try prepareTexShaderFromStatic(u8, 1, outer_alloc, self, s),
                         },
@@ -1725,6 +1764,9 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
                 .nodal => |s| .{
                     .nodal = try self.prepareNodalShaderFromStatic(outer_alloc, s),
                 },
+                .elem => |s| .{
+                    .elem = try self.prepareElemShaderFromStatic(outer_alloc, s),
+                },
                 .tex_u8 => |s| .{
                     .tex_u8 = try prepareTexShaderFromStatic(u8, 1, outer_alloc, self, s),
                 },
@@ -1797,7 +1839,10 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
             outer_alloc: std.mem.Allocator,
             nodal_static: luca.shadertypes.NodalStatic,
         ) !luca.shadertypes.NodalPrepared {
-            const frame_scaling = needsFrameScaling(&nodal_static);
+            const frame_scaling = needsFrameScaling(
+                nodal_static.scale_over,
+                nodal_static.scaling,
+            );
             const factors = if (frame_scaling)
                 luca.imageops.getScaleFactors(nodal_static.scaling, null, luca.imageops.getScalingParamsNDArray(
                     &nodal_static.field.array,
@@ -1847,6 +1892,97 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
                     factors.add * nodal_static.output_gain + nodal_static.output_offset
                 else
                     nodal_static.scale_add,
+            };
+        }
+
+        const GatherVisibleElemFieldStage = struct {
+            field: *const luca.Field,
+            frame_idx: usize,
+            vis_orig_elem_inds: []const usize,
+            elem_field: *lm.NDArray(F),
+        };
+
+        fn runGatherVisibleElemField(
+            ctx_ptr: *anyopaque,
+            chunk_idx: usize,
+            range_start: usize,
+            range_end: usize,
+        ) void {
+            _ = chunk_idx;
+            const stage: *GatherVisibleElemFieldStage = @ptrCast(@alignCast(ctx_ptr));
+            const actual_frame_idx = @min(stage.frame_idx, stage.field.array.dims[0] - 1);
+            const fields_num = @as(usize, stage.field.getFieldsN());
+
+            for (range_start..range_end) |pp| {
+                const orig_ee = stage.vis_orig_elem_inds[pp];
+                for (0..fields_num) |ff| {
+                    const field_val = stage.field.array.get(
+                        &[_]usize{ actual_frame_idx, orig_ee, ff },
+                    );
+                    stage.elem_field.set(&[_]usize{ pp, ff }, field_val);
+                }
+            }
+        }
+
+        fn prepareElemShaderFromStatic(
+            self: *FrameMeshPipelineType,
+            outer_alloc: std.mem.Allocator,
+            elem_static: luca.shadertypes.ElemStatic,
+        ) !luca.shadertypes.ElemPrepared {
+            const frame_scaling = needsFrameScaling(
+                elem_static.scale_over,
+                elem_static.scaling,
+            );
+            const factors = if (frame_scaling)
+                luca.imageops.getScaleFactors(
+                    elem_static.scaling,
+                    null,
+                    luca.imageops.getScalingParamsNDArray(
+                        &elem_static.field.array,
+                        self.frame_idx,
+                        elem_static.scaling,
+                    ),
+                )
+            else
+                luca.imageops.ScaleFactors{ .mul = 1, .add = 0 };
+
+            var elem_field = try lm.NDArray(F).initFlat(
+                outer_alloc,
+                &[_]usize{
+                    self.mesh_workspace.elems_in_image,
+                    @as(usize, elem_static.field.getFieldsN()),
+                },
+            );
+
+            var field_stage = GatherVisibleElemFieldStage{
+                .field = &elem_static.field,
+                .frame_idx = self.frame_idx,
+                .vis_orig_elem_inds = self.mesh_workspace.vis_orig_elem_inds,
+                .elem_field = &elem_field,
+            };
+
+            luca.parachunkexec.runStaticRange(
+                self.chunk_exec,
+                &field_stage,
+                runGatherVisibleElemField,
+                self.mesh_workspace.elems_in_image,
+                self.vis_chunk_size,
+            );
+
+            return .{
+                .elem_field = elem_field,
+                .output_gain = elem_static.output_gain,
+                .output_offset = elem_static.output_offset,
+                .scaling = elem_static.scaling,
+                .scale_over = elem_static.scale_over,
+                .scale_mul = if (frame_scaling)
+                    factors.mul * elem_static.output_gain
+                else
+                    elem_static.scale_mul,
+                .scale_add = if (frame_scaling)
+                    factors.add * elem_static.output_gain + elem_static.output_offset
+                else
+                    elem_static.scale_add,
             };
         }
 

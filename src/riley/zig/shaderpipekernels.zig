@@ -79,6 +79,16 @@ pub fn LocalPipeBuff(comptime N: usize) type {
 
                         buf.load(shader.elem_field, idx, count);
                     },
+                    .elem => |shader| {
+                        const count: u8 = @intCast(shader.elem_field.dims[1]);
+                        const count_usize = @as(usize, count);
+                        const start_idx = elem_idx * count_usize;
+                        buf.actual_fields = count;
+                        @memcpy(
+                            buf.data[0..count_usize],
+                            shader.elem_field.slice[start_idx .. start_idx + count_usize],
+                        );
+                    },
                     .tex_u8 => |shader| {
                         buf.load(shader.elem_uvs, elem_idx * 2 * N, 2);
                     },
@@ -402,6 +412,16 @@ fn shadeSource(
                 scratch,
             );
         },
+        .elem => |*s| {
+            shaderkernels.ElemKernel(N).shade(
+                coord_space,
+                ctx,
+                interp.getRasterHit(),
+                buf,
+                s,
+                scratch,
+            );
+        },
         .tex_multi_f => |*s| {
             shaderkernels.TexMultiKernel(N, F).shade(
                 coord_space,
@@ -537,6 +557,21 @@ fn shadeSourceSIMD(
         },
         .nodal => |*s| {
             shaderkernels.NodalKernel(N).shadeSIMDTo(
+                coord_space,
+                ctx,
+                mask,
+                weights,
+                xi,
+                eta,
+                inv_z,
+                subpx_z,
+                buf,
+                s,
+                sink,
+            );
+        },
+        .elem => |*s| {
+            shaderkernels.ElemKernel(N).shadeSIMDTo(
                 coord_space,
                 ctx,
                 mask,

@@ -57,6 +57,24 @@ pub inline fn fillNodalPerspScal(
 }
 
 // --------------------------------------------------------------------------------------
+// Per-Element Constant Shader
+// --------------------------------------------------------------------------------------
+
+pub inline fn fillElemScal(
+    comptime N: usize,
+    ctx_shade: luca.shadertypes.ShadeContext,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.ElemPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
+) void {
+    for (0..@as(usize, ctx_shade.actual_fields)) |ff| {
+        const value = shader_buf.data[ff];
+        const idx = ff * spx_img_scratch.cols_num + ctx_shade.scratch_idx;
+        spx_img_scratch.slice[idx] = value * shader.scale_mul + shader.scale_add;
+    }
+}
+
+// --------------------------------------------------------------------------------------
 // Texture Shader
 // --------------------------------------------------------------------------------------
 

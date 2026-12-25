@@ -48,6 +48,36 @@ pub fn NodalKernel(comptime N: usize) type {
 }
 
 // --------------------------------------------------------------------------------------
+// Per-Element Constant Shader
+// --------------------------------------------------------------------------------------
+
+pub fn ElemKernel(comptime N: usize) type {
+    return struct {
+        pub const LocalBuff = luca.shadertypes.LocalShaderBuff(N);
+        pub const Hit = meshhit.RasterHit(N);
+
+        pub inline fn shade(
+            comptime coord_space: geometrykernels.CoordSpace,
+            ctx_shade: luca.shadertypes.ShadeContext,
+            interp: meshhit.RasterHit(N),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.ElemPrepared,
+            spx_image_scratch: *lm.MatSlice(F),
+        ) void {
+            _ = coord_space;
+            _ = interp;
+            shaderkernels_common.shadeElemScalComm(
+                N,
+                ctx_shade,
+                shader_buf,
+                shader,
+                spx_image_scratch,
+            );
+        }
+    };
+}
+
+// --------------------------------------------------------------------------------------
 // Texture Shader
 // --------------------------------------------------------------------------------------
 

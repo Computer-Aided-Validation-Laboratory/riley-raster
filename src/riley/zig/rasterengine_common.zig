@@ -392,6 +392,7 @@ pub fn rasterTileCore(
                         @intCast(s.elem_field.dims[1])
                     else
                         @intCast(s.elem_field.dims[2]),
+                    .elem => |s| @intCast(s.elem_field.dims[1]),
                     .tex_u8, .tex_u16, .tex_f, .func, .speckle => 1,
                 },
             };
@@ -447,6 +448,34 @@ pub fn rasterTileCore(
                             GK,
                             shaderkernels.NodalKernel(N),
                             luca.shadertypes.NodalPrepared,
+                            root_class,
+                        ).rasterElemInTile(
+                            report_mode,
+                            ctx_rast,
+                            ctx_report,
+                            tile,
+                            ov,
+                            coords,
+                            hull,
+                            shader,
+                            &local_shader_buf,
+                            subpx_scratch,
+                        );
+                    },
+                    .elem => |*shader| {
+                        var local_shader_buf: luca.shadertypes.LocalShaderBuff(N) = .{};
+                        const fields_count = @as(usize, mesh_fields_num);
+                        const start_idx = ov.elem_idx * fields_count;
+                        local_shader_buf.actual_fields = mesh_fields_num;
+                        @memcpy(
+                            local_shader_buf.data[0..fields_count],
+                            shader.elem_field.slice[start_idx .. start_idx + fields_count],
+                        );
+
+                        shaded_px += try RasterBackend.RasterEngine(
+                            GK,
+                            shaderkernels.ElemKernel(N),
+                            luca.shadertypes.ElemPrepared,
                             root_class,
                         ).rasterElemInTile(
                             report_mode,

@@ -127,6 +127,99 @@ pub fn NodalKernel(comptime N: usize) type {
 }
 
 // --------------------------------------------------------------------------------------
+// Per-Element Constant Shader
+// --------------------------------------------------------------------------------------
+
+pub fn ElemKernel(comptime N: usize) type {
+    return struct {
+        pub const LocalBuff = luca.shadertypes.LocalShaderBuff(N);
+        pub const Hit = meshhit.RasterHit(N);
+
+        pub inline fn shade(
+            comptime coord_space: geometrykernels.CoordSpace,
+            ctx_shade: luca.shadertypes.ShadeContext,
+            interp: meshhit.RasterHit(N),
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.ElemPrepared,
+            spx_image_scratch: *lm.MatSlice(F),
+        ) void {
+            _ = coord_space;
+            _ = interp;
+            shaderkernels_common.shadeElemScalComm(
+                N,
+                ctx_shade,
+                shader_buf,
+                shader,
+                spx_image_scratch,
+            );
+        }
+
+        pub inline fn shadeSIMDTo(
+            comptime coord_space: geometrykernels.CoordSpace,
+            ctx_shade: luca.shadertypes.ShadeContext,
+            v_mask_active: VecSB,
+            v_weights: [N]VecSF,
+            v_xi: VecSF,
+            v_eta: VecSF,
+            v_nodes_inv_z: [N]VecSF,
+            v_subpx_z: VecSF,
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.ElemPrepared,
+            sink: anytype,
+        ) void {
+            _ = coord_space;
+            _ = v_mask_active;
+            _ = v_weights;
+            _ = v_xi;
+            _ = v_eta;
+            _ = v_nodes_inv_z;
+            _ = v_subpx_z;
+
+            shaderfill.fillElemSIMD(
+                N,
+                ctx_shade,
+                shader_buf,
+                shader,
+                sink,
+            );
+        }
+
+        pub inline fn shadeSIMD(
+            comptime coord_space: geometrykernels.CoordSpace,
+            ctx_shade: luca.shadertypes.ShadeContext,
+            v_mask_active: VecSB,
+            v_weights: [N]VecSF,
+            v_xi: VecSF,
+            v_eta: VecSF,
+            v_nodes_inv_z: [N]VecSF,
+            v_subpx_z: VecSF,
+            shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+            shader: *const luca.shadertypes.ElemPrepared,
+            spx_image_scratch: *lm.MatSlice(F),
+        ) void {
+            var sink = shaderfill.ImageSink{
+                .ctx = ctx_shade,
+                .scratch = spx_image_scratch,
+            };
+
+            shadeSIMDTo(
+                coord_space,
+                ctx_shade,
+                v_mask_active,
+                v_weights,
+                v_xi,
+                v_eta,
+                v_nodes_inv_z,
+                v_subpx_z,
+                shader_buf,
+                shader,
+                &sink,
+            );
+        }
+    };
+}
+
+// --------------------------------------------------------------------------------------
 // Texture Shader
 // --------------------------------------------------------------------------------------
 

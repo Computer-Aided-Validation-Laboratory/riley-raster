@@ -80,6 +80,7 @@ pub const ShaderPipeInput = luca.ShaderPipeInput;
 pub const ShaderPipeStageInput = luca.ShaderPipeStageInput;
 pub const PipeSourceInput = luca.PipeSourceInput;
 pub const NodalInput = luca.NodalInput;
+pub const ElemInput = luca.ElemInput;
 pub const FuncInput = luca.FuncInput;
 pub const FuncMultiInput = luca.FuncMultiInput;
 pub const TexInput = luca.TexInput;

@@ -11,6 +11,7 @@ const shaderfill_simd = @import("shaderfill_simd.zig");
 
 pub const fillNodalClipScal = shaderfill_scalar.fillNodalClipScal;
 pub const fillNodalPerspScal = shaderfill_scalar.fillNodalPerspScal;
+pub const fillElemScal = shaderfill_scalar.fillElemScal;
 pub const fillTexClipScal = shaderfill_scalar.fillTexClipScal;
 pub const fillTexPerspScal = shaderfill_scalar.fillTexPerspScal;
 pub const fillFuncClipScal = shaderfill_scalar.fillFuncClipScal;
@@ -25,6 +26,7 @@ pub const fillNodalClipSIMD = shaderfill_simd.fillNodalClipSIMD;
 pub const ImageSink = shaderfill_simd.ImageSink;
 pub const VectorSink = shaderfill_simd.VectorSink;
 pub const fillNodalPerspSIMD = shaderfill_simd.fillNodalPerspSIMD;
+pub const fillElemSIMD = shaderfill_simd.fillElemSIMD;
 pub const fillTexClipSIMD = shaderfill_simd.fillTexClipSIMD;
 pub const fillTexPerspSIMD = shaderfill_simd.fillTexPerspSIMD;
 pub const fillFuncClipSIMD = shaderfill_simd.fillFuncClipSIMD;

@@ -139,9 +139,9 @@ pub fn rasterAdvanced(
 
     var images_arr_opt: ?lm.NDArray(F) = null;
     if (config.save_strategy == .memory or config.save_strategy == .both) {
-        images_arr_opt = try lm.NDArray(F).initFlat(
+        images_arr_opt = try luca.imageops.initImageBatchArray(
             outer_alloc,
-            valid_summary.img_dims[0..],
+            valid_summary.img_dims,
         );
     }
     errdefer if (images_arr_opt) |*images_arr| {
@@ -1438,38 +1438,17 @@ fn maxCameraMeshElems(camera_meshes: []const []const meshtypes.MeshStatic) usize
     return max_elems;
 }
 
-fn calcAllFramesDimsFromPixels(
-    camera_pixels_num: []const [2]u32,
-    num_time: usize,
-    num_fields: u8,
-) [5]usize {
-    std.debug.assert(camera_pixels_num.len > 0);
-
-    var max_pixels_num = camera_pixels_num[0];
-    for (camera_pixels_num[1..]) |pixels_num| {
-        max_pixels_num[0] = @max(max_pixels_num[0], pixels_num[0]);
-        max_pixels_num[1] = @max(max_pixels_num[1], pixels_num[1]);
-    }
-
-    return .{
-        camera_pixels_num.len,
-        num_time,
-        @as(usize, num_fields),
-        max_pixels_num[1],
-        max_pixels_num[0],
-    };
-}
-
 fn getFrameImageView(
     allocator: std.mem.Allocator,
     images_arr: *lm.NDArray(F),
     camera_idx: usize,
     frame_idx: usize,
 ) !lm.NDArray(F) {
-    std.debug.assert(images_arr.dims.len == 5);
-    return try images_arr.fixedPrefixView(
+    return try luca.imageops.frameImageView(
         allocator,
-        &[_]usize{ camera_idx, frame_idx },
+        images_arr,
+        camera_idx,
+        frame_idx,
     );
 }
 
@@ -2342,4 +2321,207 @@ test "principal point aligns a known material point after lens distortion" {
         }
         try std.testing.expect(covered > 100);
     }
+}
+
+test "elem shader renders per-element constants in direct mono and RGB pipe" {
+    const allocator = std.testing.allocator;
+    var coords = [_]F{
+        -1.0, -0.5, 0.0,
+        0.0,  -0.5, 0.0,
+        0.0,  0.5,  0.0,
+        -1.0, 0.5,  0.0,
+        1.0,  -0.5, 0.0,
+        1.0,  0.5,  0.0,
+    };
+    var nodes = [_]usize{
+        0, 1, 2, 3,
+        1, 4, 5, 2,
+    };
+
+    var mono_vals = [_]F{
+        10.0, 20.0,
+        30.0, 40.0,
+    };
+    const mono_field = luca.Field{
+        .array = try lm.NDArray(F).init(allocator, &mono_vals, &.{ 2, 2, 1 }),
+        .array_mem = &mono_vals,
+    };
+    defer mono_field.array.deinit(allocator);
+
+    var rgb_vals = [_]F{
+        0.1, 0.2, 0.3,
+        0.7, 0.8, 0.9,
+    };
+    const rgb_field = luca.Field{
+        .array = try lm.NDArray(F).init(allocator, &rgb_vals, &.{ 1, 2, 3 }),
+        .array_mem = &rgb_vals,
+    };
+    defer rgb_field.array.deinit(allocator);
+
+    const ch0 = luca.Register{ .kind = .channel, .index = 0 };
+    const ch1 = luca.Register{ .kind = .channel, .index = 1 };
+    const ch2 = luca.Register{ .kind = .channel, .index = 2 };
+    const rgb_stages = [_]luca.ShaderPipeStageInput{
+        .{ .shader = .{
+            .shader = .{ .elem = .{ .field = rgb_field } },
+            .register_dest = ch0,
+        } },
+    };
+    const rgb_out = [_]luca.Register{ ch0, ch1, ch2 };
+
+    const mesh = luca.MeshInput{
+        .mesh_type = .quad4,
+        .coords = luca.Coords.init(&coords, 6),
+        .connect = luca.Connect.init(&nodes, 2, 4),
+        .disp = null,
+        .shaders = .{
+            .mono_direct = .{ .elem = .{
+                .field = mono_field,
+                .output_gain = 2.0,
+                .output_offset = 1.0,
+            } },
+            .rgb_pipe = .{
+                .stages = &rgb_stages,
+                .resolver = .{ .identity = &rgb_out },
+            },
+        },
+    };
+
+    const cam_mono = luca.CameraInput{
+        .pixels_num = .{ 32, 16 },
+        .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
+        .focal_length = 1,
+        .sub_sample = 2,
+        .background_value = -1.0,
+        .render_format = .mono,
+    };
+    var cam_rgb = cam_mono;
+    cam_rgb.render_format = .rgb;
+    const cameras = [_]luca.CameraInput{ cam_mono, cam_rgb };
+
+    const config: rasterconfig.RasterConfig = .{ .save_strategy = .memory };
+    const images = (try raster(
+        allocator,
+        std.testing.io,
+        &cameras,
+        &.{mesh},
+        config,
+        null,
+    )).?;
+    defer {
+        allocator.free(images.slice);
+        images.deinit(allocator);
+    }
+
+    const tol: F = 1e-6;
+    // Left element interior (row 8, col 8), right element interior (row 8, col 24).
+    try std.testing.expectApproxEqAbs(@as(F, 21.0), images.get(&.{ 0, 0, 0, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 41.0), images.get(&.{ 0, 0, 0, 8, 24 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 61.0), images.get(&.{ 0, 1, 0, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 81.0), images.get(&.{ 0, 1, 0, 8, 24 }), tol);
+
+    // RGB pipe channels for left and right elements.
+    try std.testing.expectApproxEqAbs(@as(F, 0.1), images.get(&.{ 1, 0, 0, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.2), images.get(&.{ 1, 0, 1, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.3), images.get(&.{ 1, 0, 2, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.7), images.get(&.{ 1, 0, 0, 8, 24 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.8), images.get(&.{ 1, 0, 1, 8, 24 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.9), images.get(&.{ 1, 0, 2, 8, 24 }), tol);
+}
+
+test "angle_avg normal type shades lambertian mesh without error" {
+    const allocator = std.testing.allocator;
+    var coords = [_]F{
+        -0.5, -0.5, 0.0,
+        0.5,  -0.5, 0.0,
+        0.5,  0.5,  0.0,
+        -0.5, 0.5,  0.0,
+        0.0,  0.0,  0.2,
+    };
+    var nodes = [_]usize{
+        0, 1, 4,
+        1, 2, 4,
+        2, 3, 4,
+        3, 0, 4,
+    };
+
+    const mesh = luca.MeshInput{
+        .mesh_type = .tri3,
+        .normal_type = .angle_avg,
+        .coords = luca.Coords.init(&coords, 5),
+        .connect = luca.Connect.init(&nodes, 4, 3),
+        .disp = null,
+        .shaders = .{ .mono_direct = .{ .func = .{
+            .coord_mode = .para,
+            .builtin = .lambertian_normal_z,
+            .params = .{ .settings = .{ .lambertian_normal_z = .{} } },
+        } } },
+    };
+
+    const camera = luca.CameraInput{
+        .pixels_num = .{ 24, 24 },
+        .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
+        .focal_length = 1,
+        .sub_sample = 1,
+        .background_value = -1.0,
+    };
+
+    const config: rasterconfig.RasterConfig = .{ .save_strategy = .memory };
+    const images_angle = (try raster(
+        allocator,
+        std.testing.io,
+        &.{camera},
+        &.{mesh},
+        config,
+        null,
+    )).?;
+    defer {
+        allocator.free(images_angle.slice);
+        images_angle.deinit(allocator);
+    }
+
+    var mesh_avg = mesh;
+    mesh_avg.normal_type = .avg;
+    const images_avg = (try raster(
+        allocator,
+        std.testing.io,
+        &.{camera},
+        &.{mesh_avg},
+        config,
+        null,
+    )).?;
+    defer {
+        allocator.free(images_avg.slice);
+        images_avg.deinit(allocator);
+    }
+
+    var mesh_exact = mesh;
+    mesh_exact.normal_type = .exact;
+    const images_exact = (try raster(
+        allocator,
+        std.testing.io,
+        &.{camera},
+        &.{mesh_exact},
+        config,
+        null,
+    )).?;
+    defer {
+        allocator.free(images_exact.slice);
+        images_exact.deinit(allocator);
+    }
+
+    // Symmetric pyramid: angle_avg matches avg, and differs from flat exact normals.
+    const tol: F = 1e-6;
+    const center_angle = images_angle.get(&.{ 0, 0, 0, 12, 12 });
+    const center_avg = images_avg.get(&.{ 0, 0, 0, 12, 12 });
+    const center_exact = images_exact.get(&.{ 0, 0, 0, 12, 12 });
+    try std.testing.expect(center_angle != -1.0);
+    try std.testing.expectApproxEqAbs(center_avg, center_angle, tol);
+    try std.testing.expect(@abs(center_angle - center_exact) > 1e-4);
 }

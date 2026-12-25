@@ -53,6 +53,26 @@ pub inline fn shadeNodalScalComm(
 }
 
 // --------------------------------------------------------------------------------------
+// Per-Element Constant Shader
+// --------------------------------------------------------------------------------------
+
+pub inline fn shadeElemScalComm(
+    comptime N: usize,
+    ctx_shade: luca.shadertypes.ShadeContext,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.ElemPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
+) void {
+    shaderfill.fillElemScal(
+        N,
+        ctx_shade,
+        shader_buf,
+        shader,
+        spx_img_scratch,
+    );
+}
+
+// --------------------------------------------------------------------------------------
 // Texture Shader
 // --------------------------------------------------------------------------------------
 
