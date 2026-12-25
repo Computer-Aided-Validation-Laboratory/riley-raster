@@ -25,6 +25,13 @@ pub const FullNodalCase = struct {
     normal_type: luca.NormalType = .none,
 };
 
+pub const FullElemCase = struct {
+    is_rgb: bool,
+    scaling: luca.ScaleStrategy,
+    scale_over: luca.ScaleOver,
+    normal_type: luca.NormalType = .none,
+};
+
 pub const FullTexCase = struct {
     is_rgb: bool,
     dtype: enum { u8, u16, f64 },
@@ -40,12 +47,14 @@ pub const FullFuncCase = struct {
 
 pub const FullShaderCase = union(enum) {
     nodal: FullNodalCase,
+    elem: FullElemCase,
     tex: FullTexCase,
     func: FullFuncCase,
 
     pub fn isRgb(self: FullShaderCase) bool {
         return switch (self) {
             .nodal => |n| n.is_rgb,
+            .elem => |e| e.is_rgb,
             .tex => |t| t.is_rgb,
             .func => |f| f.is_rgb,
         };
@@ -74,11 +83,34 @@ pub const FullShaderCase = union(enum) {
                 const norm_str = switch (n.normal_type) {
                     .none => "normnone",
                     .avg => "normavg",
+                    .angle_avg => "normangleavg",
                     .exact => "normexact",
                 };
                 return std.fmt.allocPrint(
                     allocator,
                     "scene0_{s}_nodal_{s}_{s}_{s}",
+                    .{ elem_str, colour_str, scale_str, norm_str },
+                );
+            },
+            .elem => |e| {
+                const colour_str = if (e.is_rgb) "rgb" else "mono";
+                const scale_str = switch (e.scaling) {
+                    .none => "scalenone",
+                    .auto => switch (e.scale_over) {
+                        .within_frames => "scalewithin",
+                        .over_frames => "scaleover",
+                    },
+                    else => "scalenone",
+                };
+                const norm_str = switch (e.normal_type) {
+                    .none => "normnone",
+                    .avg => "normavg",
+                    .angle_avg => "normangleavg",
+                    .exact => "normexact",
+                };
+                return std.fmt.allocPrint(
+                    allocator,
+                    "scene0_{s}_elem_{s}_{s}_{s}",
                     .{ elem_str, colour_str, scale_str, norm_str },
                 );
             },
@@ -88,6 +120,7 @@ pub const FullShaderCase = union(enum) {
                 const norm_str = switch (t.normal_type) {
                     .none => "normnone",
                     .avg => "normavg",
+                    .angle_avg => "normangleavg",
                     .exact => "normexact",
                 };
                 return std.fmt.allocPrint(
@@ -108,6 +141,7 @@ pub const FullShaderCase = union(enum) {
                 const norm_str = switch (f.normal_type) {
                     .none => "normnone",
                     .avg => "normavg",
+                    .angle_avg => "normangleavg",
                     .exact => "normexact",
                 };
                 return std.fmt.allocPrint(
@@ -208,6 +242,73 @@ pub fn buildShaderCaseMeshes(
                 .{
                     .mesh_type = mesh_type,
                     .normal_type = n.normal_type,
+                    .coords = prep.cylinder_coords,
+                    .connect = prep.cylinder_connect,
+                    .disp = prep.cylinder_disp,
+                    .shaders = shaders[1],
+                },
+            };
+        },
+        .elem => |e| {
+            const sphere_nodal = if (e.is_rgb)
+                prep.sphere_rgb
+            else
+                prep.sphere_temp;
+            const cyl_nodal = if (e.is_rgb)
+                prep.cylinder_rgb
+            else
+                prep.cylinder_temp;
+
+            const sphere_field = try buildElemFieldFromNodal(
+                allocator,
+                &prep.sphere_connect,
+                &sphere_nodal,
+            );
+            const cyl_field = try buildElemFieldFromNodal(
+                allocator,
+                &prep.cylinder_connect,
+                &cyl_nodal,
+            );
+
+            const sphere_input = luca.ElemInput{
+                .field = sphere_field,
+                .output_gain = if (e.scaling == .none) 1.0 else 255.0,
+                .scaling = e.scaling,
+                .scale_over = e.scale_over,
+            };
+            const cyl_input = luca.ElemInput{
+                .field = cyl_field,
+                .output_gain = if (e.scaling == .none) 1.0 else 255.0,
+                .scaling = e.scaling,
+                .scale_over = e.scale_over,
+            };
+
+            const sphere_source: luca.PipeSourceInput = .{ .elem = sphere_input };
+            const cyl_source: luca.PipeSourceInput = .{ .elem = cyl_input };
+            const sphere_mono: luca.ShaderMonoInput = .{ .elem = sphere_input };
+            const cyl_mono: luca.ShaderMonoInput = .{ .elem = cyl_input };
+
+            const shaders = try createShaders(
+                allocator,
+                e.is_rgb,
+                sphere_source,
+                cyl_source,
+                sphere_mono,
+                cyl_mono,
+            );
+
+            return [_]MeshInput{
+                .{
+                    .mesh_type = mesh_type,
+                    .normal_type = e.normal_type,
+                    .coords = prep.sphere_coords,
+                    .connect = prep.sphere_connect,
+                    .disp = prep.sphere_disp,
+                    .shaders = shaders[0],
+                },
+                .{
+                    .mesh_type = mesh_type,
+                    .normal_type = e.normal_type,
                     .coords = prep.cylinder_coords,
                     .connect = prep.cylinder_connect,
                     .disp = prep.cylinder_disp,
@@ -397,4 +498,31 @@ pub fn buildShaderCaseMeshes(
             };
         },
     }
+}
+
+fn buildElemFieldFromNodal(
+    allocator: std.mem.Allocator,
+    connect: *const luca.Connect,
+    nodal_field: *const luca.Field,
+) !luca.Field {
+    const time_n = nodal_field.getTimeN();
+    const elems_num = connect.getElemsNum();
+    const fields_n = nodal_field.getFieldsN();
+    const nodes_per_elem = connect.getNodesPerElem();
+    const inv_nodes: F = 1.0 / @as(F, @floatFromInt(nodes_per_elem));
+
+    var elem_field = try luca.Field.initAlloc(allocator, time_n, elems_num, fields_n);
+    for (0..time_n) |tt| {
+        for (0..elems_num) |ee| {
+            const elem_nodes = connect.getElem(ee);
+            for (0..@as(usize, fields_n)) |ff| {
+                var sum: F = 0.0;
+                for (elem_nodes) |node_idx| {
+                    sum += nodal_field.array.get(&.{ tt, node_idx, ff });
+                }
+                elem_field.array.set(&.{ tt, ee, ff }, sum * inv_nodes);
+            }
+        }
+    }
+    return elem_field;
 }

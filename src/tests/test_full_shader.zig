@@ -152,6 +152,7 @@ pub fn runFullShaderCaseTest(
 
     const should_deform = switch (case) {
         .nodal => true,
+        .elem => true,
         .tex => true,
         .func => |f| switch (f.builtin) {
             .constant => false,
@@ -345,8 +346,79 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
                             config,
                         );
                     }
+                    if (builtin == .lambertian_normal_z) {
+                        try runFullShaderCaseTest(
+                            allocator,
+                            io,
+                            mesh_type,
+                            &prep,
+                            &textures,
+                            .{
+                                .func = .{
+                                    .is_rgb = is_rgb,
+                                    .builtin = builtin,
+                                    .coord = coord,
+                                    .normal_type = .angle_avg,
+                                },
+                            },
+                            gold_dir_root,
+                            config,
+                        );
+                    }
                 }
             }
+        }
+
+        // 4. Per-element constant shader cases (6 per mesh)
+        for (bool_values) |is_rgb| {
+            try runFullShaderCaseTest(
+                allocator,
+                io,
+                mesh_type,
+                &prep,
+                &textures,
+                .{
+                    .elem = .{
+                        .is_rgb = is_rgb,
+                        .scaling = .none,
+                        .scale_over = .over_frames,
+                    },
+                },
+                gold_dir_root,
+                config,
+            );
+            try runFullShaderCaseTest(
+                allocator,
+                io,
+                mesh_type,
+                &prep,
+                &textures,
+                .{
+                    .elem = .{
+                        .is_rgb = is_rgb,
+                        .scaling = .auto,
+                        .scale_over = .within_frames,
+                    },
+                },
+                gold_dir_root,
+                config,
+            );
+            try runFullShaderCaseTest(
+                allocator,
+                io,
+                mesh_type,
+                &prep,
+                &textures,
+                .{
+                    .elem = .{
+                        .is_rgb = is_rgb,
+                        .scaling = .auto,
+                        .scale_over = .over_frames,
+                    },
+                },
+                gold_dir_root,
+                config,
+            );
         }
     }
 

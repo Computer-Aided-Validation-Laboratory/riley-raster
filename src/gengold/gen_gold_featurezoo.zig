@@ -100,6 +100,33 @@ fn buildRgbFieldTwoFrames(
     return field;
 }
 
+fn buildElemFieldFromNodal(
+    allocator: std.mem.Allocator,
+    connect: *const luca.Connect,
+    nodal_field: *const luca.Field,
+) !luca.Field {
+    const time_n = nodal_field.getTimeN();
+    const elems_num = connect.getElemsNum();
+    const fields_n = nodal_field.getFieldsN();
+    const nodes_per_elem = connect.getNodesPerElem();
+    const inv_nodes: F = 1.0 / @as(F, @floatFromInt(nodes_per_elem));
+
+    var elem_field = try luca.Field.initAlloc(allocator, time_n, elems_num, fields_n);
+    for (0..time_n) |tt| {
+        for (0..elems_num) |ee| {
+            const elem_nodes = connect.getElem(ee);
+            for (0..@as(usize, fields_n)) |ff| {
+                var sum: F = 0.0;
+                for (elem_nodes) |node_idx| {
+                    sum += nodal_field.array.get(&.{ tt, node_idx, ff });
+                }
+                elem_field.array.set(&.{ tt, ee, ff }, sum * inv_nodes);
+            }
+        }
+    }
+    return elem_field;
+}
+
 fn textureShaderMono(
     texture: luca.TexDataFix(u8, 1),
     uvs: luca.UVMap,
@@ -196,15 +223,26 @@ fn loadZooMesh(
                 bits,
                 case_index != 0,
             ),
-            1, 5 => .{ .nodal = .{
+            1 => .{ .nodal = .{
                 .field = try buildRgbFieldTwoFrames(allocator, temp, disp),
                 .output_gain = luca.imageops.getScaleMax(bits),
                 .scaling = .auto,
-                .scale_over = if (case_index == 1)
-                    .over_frames
-                else
-                    .within_frames,
+                .scale_over = .over_frames,
             } },
+            5 => blk_elem: {
+                const rgb_nodal = try buildRgbFieldTwoFrames(allocator, temp, disp);
+                const rgb_elem = try buildElemFieldFromNodal(
+                    allocator,
+                    &sim.connect,
+                    &rgb_nodal,
+                );
+                break :blk_elem .{ .elem = .{
+                    .field = rgb_elem,
+                    .output_gain = luca.imageops.getScaleMax(bits),
+                    .scaling = .auto,
+                    .scale_over = .within_frames,
+                } };
+            },
             3, 4 => blk_fn: {
                 const params = if (case_index == 3)
                     luca.FuncShaderParams{
@@ -248,14 +286,17 @@ fn loadZooMesh(
                 bits,
                 case_index != 0,
             ),
-            1, 5 => .{ .nodal = .{
+            1 => .{ .nodal = .{
                 .field = temp,
                 .output_gain = luca.imageops.getScaleMax(bits),
                 .scaling = .auto,
-                .scale_over = if (case_index == 1)
-                    .over_frames
-                else
-                    .within_frames,
+                .scale_over = .over_frames,
+            } },
+            5 => .{ .elem = .{
+                .field = try buildElemFieldFromNodal(allocator, &sim.connect, &temp),
+                .output_gain = luca.imageops.getScaleMax(bits),
+                .scaling = .auto,
+                .scale_over = .within_frames,
             } },
             3, 4 => blk_fn: {
                 const params = if (case_index == 3)

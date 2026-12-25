@@ -427,6 +427,8 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     );
 
     try runSharedWorldGeometryCase(aa, io, mesh, cam_in, parity_config, sample_tol);
+    try runElemShaderCase(aa, io, parity_config, sample_tol);
+    try runAngleAvgNormalsCase(aa, io, parity_config);
 
     const sum_gold_dir = try std.fmt.allocPrint(
         aa,
@@ -1108,4 +1110,275 @@ fn runSharedWorldGeometryCase(
         if (@abs(ref - def) > 0.01) varied_pixels += 1;
     }
     try std.testing.expect(varied_pixels > 0);
+}
+
+fn runElemShaderCase(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    config: rasterconfig.RasterConfig,
+    tolerance: F,
+) !void {
+    // Two-element quad4 mesh: frame 0 has [1, 2], frame 1 has [1, 10].
+    var two_coords = [_]F{
+        -1.0, -0.5, 0.0,
+        0.0,  -0.5, 0.0,
+        0.0,  0.5,  0.0,
+        -1.0, 0.5,  0.0,
+        1.0,  -0.5, 0.0,
+        1.0,  0.5,  0.0,
+    };
+    var two_nodes = [_]usize{
+        0, 1, 2, 3,
+        1, 4, 5, 2,
+    };
+    var two_vals = [_]F{
+        1.0, 2.0,
+        1.0, 10.0,
+    };
+    const elem_field = luca.Field{
+        .array = try lm.NDArray(F).init(allocator, &two_vals, &.{ 2, 2, 1 }),
+        .array_mem = &two_vals,
+    };
+    const cam = luca.CameraInput{
+        .pixels_num = .{ 32, 16 },
+        .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
+        .focal_length = 1,
+        .sub_sample = 1,
+        .background_value = -1.0,
+    };
+
+    const mesh_within = luca.MeshInput{
+        .mesh_type = .quad4,
+        .coords = luca.Coords.init(&two_coords, 6),
+        .connect = luca.Connect.init(&two_nodes, 2, 4),
+        .disp = null,
+        .shaders = .{ .mono_direct = .{ .elem = .{
+            .field = elem_field,
+            .scaling = .auto,
+            .scale_over = .within_frames,
+        } } },
+    };
+    const res_within = (try riley.raster(
+        allocator,
+        io,
+        &.{cam},
+        &.{mesh_within},
+        config,
+        null,
+    )) orelse return error.NoResult;
+    defer allocator.free(res_within.slice);
+
+    var mesh_over = mesh_within;
+    mesh_over.shaders = .{ .mono_direct = .{ .elem = .{
+        .field = elem_field,
+        .scaling = .auto,
+        .scale_over = .over_frames,
+    } } };
+    const res_over = (try riley.raster(
+        allocator,
+        io,
+        &.{cam},
+        &.{mesh_over},
+        config,
+        null,
+    )) orelse return error.NoResult;
+    defer allocator.free(res_over.slice);
+
+    // Frame 0 right element: within_frames -> (2-1)/(2-1) = 1.0; over_frames -> (2-1)/(10-1).
+    try std.testing.expectApproxEqAbs(
+        @as(F, 1.0),
+        res_within.get(&.{ 0, 0, 0, 8, 24 }),
+        tolerance,
+    );
+    try std.testing.expectApproxEqAbs(
+        @as(F, 1.0 / 9.0),
+        res_over.get(&.{ 0, 0, 0, 8, 24 }),
+        tolerance,
+    );
+    // Frame 1 right element: both scale 10.0 to 1.0.
+    try std.testing.expectApproxEqAbs(
+        @as(F, 1.0),
+        res_within.get(&.{ 0, 1, 0, 8, 24 }),
+        tolerance,
+    );
+    try std.testing.expectApproxEqAbs(
+        @as(F, 1.0),
+        res_over.get(&.{ 0, 1, 0, 8, 24 }),
+        tolerance,
+    );
+
+    // Partial culling: element 0 is off-screen, element 1 is centered in view.
+    var cull_coords = [_]F{
+        10.0, 10.0, 0.0,
+        11.0, 10.0, 0.0,
+        11.0, 11.0, 0.0,
+        10.0, 11.0, 0.0,
+        -0.5, -0.5, 0.0,
+        0.5,  -0.5, 0.0,
+        0.5,  0.5,  0.0,
+        -0.5, 0.5,  0.0,
+    };
+    var cull_nodes = [_]usize{
+        0, 1, 2, 3,
+        4, 5, 6, 7,
+    };
+    var cull_vals = [_]F{ 111.0, 222.0 };
+    const cull_field = luca.Field{
+        .array = try lm.NDArray(F).init(allocator, &cull_vals, &.{ 1, 2, 1 }),
+        .array_mem = &cull_vals,
+    };
+    const cull_mesh = luca.MeshInput{
+        .mesh_type = .quad4,
+        .coords = luca.Coords.init(&cull_coords, 8),
+        .connect = luca.Connect.init(&cull_nodes, 2, 4),
+        .disp = null,
+        .shaders = .{ .mono_direct = .{ .elem = .{ .field = cull_field } } },
+    };
+    const cull_cam = luca.CameraInput{
+        .pixels_num = .{ 16, 16 },
+        .pixels_size = .{ 1.0 / 16.0, 1.0 / 16.0 },
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
+        .focal_length = 1,
+        .sub_sample = 1,
+        .background_value = -1.0,
+    };
+    const cull_res = (try riley.raster(
+        allocator,
+        io,
+        &.{cull_cam},
+        &.{cull_mesh},
+        config,
+        null,
+    )) orelse return error.NoResult;
+    defer allocator.free(cull_res.slice);
+    try std.testing.expectApproxEqAbs(
+        @as(F, 222.0),
+        cull_res.get(&.{ 0, 0, 0, 8, 8 }),
+        tolerance,
+    );
+}
+
+fn runAngleAvgNormalsCase(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    config: rasterconfig.RasterConfig,
+) !void {
+    // Asymmetric fan: one wide flat triangle and two narrow steep triangles around node 4.
+    var coords = [_]F{
+        -0.6, -0.5, 0.0,
+        0.6,  -0.5, 0.0,
+        0.2,  0.5,  -0.4,
+        -0.2, 0.5,  -0.4,
+        0.0,  0.0,  0.5,
+    };
+    var nodes = [_]usize{
+        0, 1, 4,
+        1, 2, 4,
+        2, 3, 4,
+        3, 0, 4,
+    };
+    const lambertian = luca.MeshShaderSetInput{
+        .mono_direct = .{ .func = .{
+            .coord_mode = .para,
+            .builtin = .lambertian_normal_z,
+            .params = .{ .settings = .{ .lambertian_normal_z = .{} } },
+        } },
+    };
+    const cam = luca.CameraInput{
+        .pixels_num = .{ 24, 24 },
+        .pixels_size = .{ 1.0 / 24.0, 1.0 / 24.0 },
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
+        .focal_length = 1,
+        .sub_sample = 1,
+        .background_value = -1.0,
+    };
+
+    const mesh_angle = luca.MeshInput{
+        .mesh_type = .tri3,
+        .normal_type = .angle_avg,
+        .coords = luca.Coords.init(&coords, 5),
+        .connect = luca.Connect.init(&nodes, 4, 3),
+        .disp = null,
+        .shaders = lambertian,
+    };
+    const img_angle = (try riley.raster(
+        allocator,
+        io,
+        &.{cam},
+        &.{mesh_angle},
+        config,
+        null,
+    )) orelse return error.NoResult;
+    defer allocator.free(img_angle.slice);
+
+    var mesh_avg = mesh_angle;
+    mesh_avg.normal_type = .avg;
+    const img_avg = (try riley.raster(
+        allocator,
+        io,
+        &.{cam},
+        &.{mesh_avg},
+        config,
+        null,
+    )) orelse return error.NoResult;
+    defer allocator.free(img_avg.slice);
+
+    var mesh_exact = mesh_angle;
+    mesh_exact.normal_type = .exact;
+    const img_exact = (try riley.raster(
+        allocator,
+        io,
+        &.{cam},
+        &.{mesh_exact},
+        config,
+        null,
+    )) orelse return error.NoResult;
+    defer allocator.free(img_exact.slice);
+
+    var diff_avg: F = 0.0;
+    var diff_exact: F = 0.0;
+    for (img_angle.slice, img_avg.slice, img_exact.slice) |va, vg, ve| {
+        if (va == -1.0) continue;
+        try std.testing.expect(std.math.isFinite(va));
+        diff_avg = @max(diff_avg, @abs(va - vg));
+        diff_exact = @max(diff_exact, @abs(va - ve));
+    }
+    try std.testing.expect(diff_avg > 1e-6);
+    try std.testing.expect(diff_exact > 1e-4);
+
+    // Quadratic tri6 smoke test with angle_avg normals.
+    var tri6_coords = [_]F{
+        -0.5,  -0.5, 0.0,
+        0.5,   -0.5, 0.0,
+        0.0,   0.5,  0.3,
+        0.0,   -0.5, 0.0,
+        0.25,  0.0,  0.15,
+        -0.25, 0.0,  0.15,
+    };
+    var tri6_nodes = [_]usize{ 0, 1, 2, 3, 4, 5 };
+    const tri6_mesh = luca.MeshInput{
+        .mesh_type = .tri6,
+        .normal_type = .angle_avg,
+        .coords = luca.Coords.init(&tri6_coords, 6),
+        .connect = luca.Connect.init(&tri6_nodes, 1, 6),
+        .disp = null,
+        .shaders = lambertian,
+    };
+    const img_tri6 = (try riley.raster(
+        allocator,
+        io,
+        &.{cam},
+        &.{tri6_mesh},
+        config,
+        null,
+    )) orelse return error.NoResult;
+    defer allocator.free(img_tri6.slice);
+    try std.testing.expect(img_tri6.get(&.{ 0, 0, 0, 12, 12 }) != -1.0);
 }
