@@ -42,6 +42,11 @@ zig build test-full -Dprecision=f64 -Dsimd=off -Doptimize=ReleaseSafe
 
 **Passing tests, completing a feature or finishing a plan does not authorise advancing to another stage.**
 
+Riley depends on Luca, and Luca owns the Lagomath pin. Import shared rendering
+primitives through `@import("luca")` and maths through `luca.lagomath`.
+Use `./zigdev.sh` with sibling checkouts for editable development and ordinary
+`zig build` for pinned verification. See [editable dependencies](dev/README.md#editable-dependencies).
+
 ## 2. Documentation and codebase exploration
 
 - **Project documentation:** `dev/README.md` and the relevant documents in `dev/` define Riley's architecture, assumptions and verification procedures.

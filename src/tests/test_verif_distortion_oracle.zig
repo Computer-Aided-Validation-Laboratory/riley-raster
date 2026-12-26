@@ -7,16 +7,13 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const S = buildconfig.SimdWidth;
 const VecSB = buildconfig.VecSB;
 const VecSF = buildconfig.VecSF;
-const cam = @import("../riley/zig/cameraprojops.zig");
-const csvio = @import("../riley/zig/csvio.zig");
 const fullfixtures = @import("../dev_support/fullfixtures.zig");
-const cm = @import("../riley/zig/cameramodels.zig");
-const Mat22F = @import("../riley/zig/matstack.zig").Mat22F;
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const cases_path = "gold/verif/distortion_oracle_cases.csv";
@@ -28,18 +25,18 @@ const jac_cols_num: usize = 8;
 const brown_start: usize = 4;
 const coeffs_start: usize = 18;
 
-fn buildPoly(row: []const F) !cm.PolyMap {
+fn buildPoly(row: []const F) !luca.PolyMap {
     const degree: u8 = @intFromFloat(row[2]);
-    const mode: cm.PolyMode = switch (@as(u8, @intFromFloat(row[3]))) {
+    const mode: luca.PolyMode = switch (@as(u8, @intFromFloat(row[3]))) {
         0 => .coordinate,
         1 => .displacement,
         else => return error.InvalidPolyMode,
     };
-    if (degree < 1 or degree > cm.POLY_MAX_DEGREE) return error.InvalidPolyDegree;
-    return cm.PolyMap.init(degree, mode, row[coeffs_start..][0 .. 2 * cm.polyTermCount(degree)]);
+    if (degree < 1 or degree > luca.cameramodels.POLY_MAX_DEGREE) return error.InvalidPolyDegree;
+    return luca.PolyMap.init(degree, mode, row[coeffs_start..][0 .. 2 * luca.cameramodels.polyTermCount(degree)]);
 }
 
-fn buildBrown(row: []const F) cm.BrownCon.Params {
+fn buildBrown(row: []const F) luca.cameramodels.BrownCon.Params {
     return .{
         .k1 = row[brown_start + 0],
         .k2 = row[brown_start + 1],
@@ -49,7 +46,7 @@ fn buildBrown(row: []const F) cm.BrownCon.Params {
     };
 }
 
-fn buildBrownExt(row: []const F) cm.BrownConExt.Params {
+fn buildBrownExt(row: []const F) luca.cameramodels.BrownConExt.Params {
     return .{
         .k1 = row[brown_start + 0],
         .k2 = row[brown_start + 1],
@@ -68,9 +65,9 @@ fn buildBrownExt(row: []const F) cm.BrownConExt.Params {
     };
 }
 
-fn buildModel(row: []const F) !cm.DistortModel {
+fn buildModel(row: []const F) !luca.DistortModel {
     const model_tag: u8 = @intFromFloat(row[1]);
-    const params: cm.DistortParams = switch (model_tag) {
+    const params: luca.DistortParams = switch (model_tag) {
         0 => .none,
         1 => .{ .brown_con = buildBrown(row) },
         2 => .{ .brown_con_ext = buildBrownExt(row) },
@@ -85,7 +82,7 @@ fn buildModel(row: []const F) !cm.DistortModel {
         } },
         else => return error.InvalidOracleModel,
     };
-    return cm.DistortModel.init(params);
+    return luca.DistortModel.init(params);
 }
 
 fn reportMismatch(
@@ -142,7 +139,7 @@ fn checkScalarPoints(cases: anytype, points: anytype) !void {
         const ideal = [2]F{ point_row[2], point_row[3] };
         const expected_observed = [2]F{ point_row[4], point_row[5] };
         const expected_inv = [2]F{ point_row[6], point_row[7] };
-        const actual_observed = cm.fordDistortModelScal(
+        const actual_observed = luca.cameramodels.fordDistortModelScal(
             model,
             ideal[0],
             ideal[1],
@@ -156,7 +153,7 @@ fn checkScalarPoints(cases: anytype, points: anytype) !void {
             tolerance.ford_abs_norm,
         );
 
-        const recovered = try cm.invDistortModelScal(
+        const recovered = try luca.cameramodels.invDistortModelScal(
             model,
             expected_observed[0],
             expected_observed[1],
@@ -203,7 +200,7 @@ fn checkSIMDPoints(cases: anytype, points: anytype) !void {
 
         const case_row = cases.slice[case_id * case_cols_num ..][0..case_cols_num];
         const model = try buildModel(case_row);
-        const actual_ford: ?cm.DistortCoordsSIMD = cm.fordDistortModelSIMD(
+        const actual_ford: ?luca.cameramodels.DistortCoordsSIMD = luca.cameramodels.fordDistortModelSIMD(
             model,
             @as(VecSF, ideal_x),
             @as(VecSF, ideal_y),
@@ -224,7 +221,7 @@ fn checkSIMDPoints(cases: anytype, points: anytype) !void {
                 );
             }
         }
-        const solved = try cm.invDistortModelSIMD(
+        const solved = try luca.cameramodels.invDistortModelSIMD(
             model,
             @as(VecSF, observed_x),
             @as(VecSF, observed_y),
@@ -247,10 +244,10 @@ fn checkSIMDPoints(cases: anytype, points: anytype) !void {
     }
 }
 
-fn modelJacobian(model: cm.DistortModel, x: F, y: F) ?Mat22F {
+fn modelJacobian(model: luca.DistortModel, x: F, y: F) ?luca.Mat22F {
     return switch (model) {
-        .brown_con => |brown| cm.BrownCon.fordWithJac(brown, x, y).jac,
-        .brown_con_ext => |brown| cm.BrownConExt.fordWithJac(brown, x, y).jac,
+        .brown_con => |brown| luca.cameramodels.BrownCon.fordWithJac(brown, x, y).jac,
+        .brown_con_ext => |brown| luca.cameramodels.BrownConExt.fordWithJac(brown, x, y).jac,
         .poly => |poly| poly.fordWithJac(x, y).jac,
         .brown_con_poly => |chain| chain.fordWithJac(x, y).jac,
         .brown_con_ext_poly => |chain| chain.fordWithJac(x, y).jac,
@@ -258,31 +255,31 @@ fn modelJacobian(model: cm.DistortModel, x: F, y: F) ?Mat22F {
     };
 }
 
-fn polyJacobianSIMD(model: cm.DistortModel, x: F, y: F) ?cm.DistortFordJacSIMDResult {
+fn polyJacobianSIMD(model: luca.DistortModel, x: F, y: F) ?luca.cameramodels.DistortFordJacSIMDResult {
     const vx: VecSF = @splat(x);
     const vy: VecSF = @splat(y);
     const poly = switch (model) {
-        .poly => |map| return cm.PolyMapSIMD.fordWithJac(map, vx, vy),
+        .poly => |map| return luca.cameramodels.PolyMapSIMD.fordWithJac(map, vx, vy),
         .brown_con_poly => |chain| chain.poly,
         .brown_con_ext_poly => |chain| chain.poly,
         else => return null,
     };
     const brown = switch (model) {
-        .brown_con_poly => |chain| cm.fordDistortWithJacSIMD(
-            cm.BrownCon.Params,
+        .brown_con_poly => |chain| luca.cameramodels.fordDistortWithJacSIMD(
+            luca.cameramodels.BrownCon.Params,
             chain.brown_con,
             vx,
             vy,
         ),
-        .brown_con_ext_poly => |chain| cm.fordDistortWithJacSIMD(
-            cm.BrownConExt,
+        .brown_con_ext_poly => |chain| luca.cameramodels.fordDistortWithJacSIMD(
+            luca.cameramodels.BrownConExt,
             chain.brown_con_ext,
             vx,
             vy,
         ),
         else => unreachable,
     };
-    var result = cm.PolyMapSIMD.fordWithJac(poly, brown.coords.x, brown.coords.y);
+    var result = luca.cameramodels.PolyMapSIMD.fordWithJac(poly, brown.coords.x, brown.coords.y);
     const p = result.jac;
     const b = brown.jac;
     result.jac = .{
@@ -348,10 +345,10 @@ fn checkJacobians(cases: anytype, jacobians: anytype) !void {
 
 fn checkBrownConPolyEquivalence() !void {
     const equivalent = fullfixtures.getEquivalentBrownConPoly();
-    const brown_model: cm.DistortModel = .{
+    const brown_model: luca.DistortModel = .{
         .brown_con = equivalent.brown_con,
     };
-    const poly_model: cm.DistortModel = .{
+    const poly_model: luca.DistortModel = .{
         .poly = equivalent.poly,
     };
     const poly_map = equivalent.poly;
@@ -367,12 +364,12 @@ fn checkBrownConPolyEquivalence() !void {
     const jacobian_tolerance: F = 1.0e-12;
 
     for (points, 0..) |point, point_id| {
-        const brown_ford = cm.fordDistortModelScal(
+        const brown_ford = luca.cameramodels.fordDistortModelScal(
             brown_model,
             point[0],
             point[1],
         );
-        const poly_ford = cm.fordDistortModelScal(
+        const poly_ford = luca.cameramodels.fordDistortModelScal(
             poly_model,
             point[0],
             point[1],
@@ -386,7 +383,7 @@ fn checkBrownConPolyEquivalence() !void {
             ford_tolerance,
         );
 
-        const brown_jac = cm.BrownCon.fordWithJac(
+        const brown_jac = luca.cameramodels.BrownCon.fordWithJac(
             equivalent.brown_con,
             point[0],
             point[1],
@@ -405,12 +402,12 @@ fn checkBrownConPolyEquivalence() !void {
             }
         }
 
-        const brown_inv = try cm.invDistortModelScal(
+        const brown_inv = try luca.cameramodels.invDistortModelScal(
             brown_model,
             brown_ford.x,
             brown_ford.y,
         );
-        const poly_inv = try cm.invDistortModelScal(
+        const poly_inv = try luca.cameramodels.invDistortModelScal(
             poly_model,
             brown_ford.x,
             brown_ford.y,
@@ -430,13 +427,13 @@ fn checkBrownConPolyEquivalence() !void {
         observed_x[0] = brown_ford.x;
         observed_y[0] = brown_ford.y;
         active[0] = true;
-        const brown_simd_inv = try cm.invDistortModelSIMD(
+        const brown_simd_inv = try luca.cameramodels.invDistortModelSIMD(
             brown_model,
             @as(VecSF, observed_x),
             @as(VecSF, observed_y),
             @as(VecSB, active),
         );
-        const poly_simd_inv = try cm.invDistortModelSIMD(
+        const poly_simd_inv = try luca.cameramodels.invDistortModelSIMD(
             poly_model,
             @as(VecSF, observed_x),
             @as(VecSF, observed_y),
@@ -458,17 +455,17 @@ fn checkBrownConPolyEquivalence() !void {
 }
 
 pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
-    var cases = try csvio.loadScalarCsv2D(allocator, io, cases_path);
+    var cases = try luca.csvio.loadScalarCsv2D(allocator, io, cases_path);
     defer {
         allocator.free(cases.slice);
         cases.deinit(allocator);
     }
-    var points = try csvio.loadScalarCsv2D(allocator, io, points_path);
+    var points = try luca.csvio.loadScalarCsv2D(allocator, io, points_path);
     defer {
         allocator.free(points.slice);
         points.deinit(allocator);
     }
-    var jacobians = try csvio.loadScalarCsv2D(allocator, io, jacobians_path);
+    var jacobians = try luca.csvio.loadScalarCsv2D(allocator, io, jacobians_path);
     defer {
         allocator.free(jacobians.slice);
         jacobians.deinit(allocator);

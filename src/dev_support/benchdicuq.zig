@@ -7,37 +7,27 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
-const rendergroups = @import("../riley/zig/rendergroups.zig");
-const cameramodels = @import("../riley/zig/cameramodels.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 
 const benchargs = @import("benchargs.zig");
 const common = @import("benchcommon.zig");
 const riley = @import("../riley/zig/riley.zig");
-const meshio = @import("../riley/zig/meshio.zig");
-const uvio = @import("../riley/zig/uvio.zig");
-const iio = @import("../riley/zig/imageio.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
-const camera_mod = @import("../riley/zig/cameraprojops.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
-const Rotation = @import("../riley/zig/rotation.zig").Rotation;
-const sceneops = @import("../riley/zig/sceneops.zig");
 const report = @import("../riley/zig/report.zig");
 const tcfg = @import("testconfig.zig");
 
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const PreparedDicuqBenchmark = struct {
     mesh_input: MeshInput,
     camera_inputs: [2]CameraInput,
-    samp_cfg: textypes.TexSampConfig,
+    samp_cfg: luca.TexSampConfig,
     fov_scale: F,
 };
 
@@ -51,10 +41,10 @@ pub const DicuqDefaults = struct {
     stereo_ang: F,
     tex_path: []const u8,
     distort: benchargs.DistortMode = .none,
-    subpixel_center_map: cameratypes.SubPixelCenterMap = .per_tile,
+    subpixel_center_map: luca.SubPixelCenterMap = .per_tile,
 };
 
-fn resolveDistortModel(mode: benchargs.DistortMode) cameramodels.DistortParams {
+fn resolveDistortModel(mode: benchargs.DistortMode) luca.DistortParams {
     return switch (mode) {
         .none => .none,
         .mild_barrel => .{
@@ -212,8 +202,8 @@ pub fn getBaseRasterConfig() rasterconfig.RasterConfig {
 
 pub fn makeSampleConfig(
     bench_args: benchargs.BenchArgs,
-) !textypes.TexSampConfig {
-    const samp_cfg = textypes.TexSampConfig{
+) !luca.TexSampConfig {
+    const samp_cfg = luca.TexSampConfig{
         .sample = bench_args.sample orelse .cubic_catmull_rom,
         .mode = bench_args.sample_mode orelse .direct,
     };
@@ -227,7 +217,7 @@ pub fn prepareBenchmark(
     allocator: std.mem.Allocator,
     io: std.Io,
     defaults: DicuqDefaults,
-    samp_cfg: textypes.TexSampConfig,
+    samp_cfg: luca.TexSampConfig,
 ) !PreparedDicuqBenchmark {
     const data_dir = defaults.data_dir;
     const coord_path = try std.fs.path.join(allocator, &.{ data_dir, "coords.csv" });
@@ -242,7 +232,7 @@ pub fn prepareBenchmark(
     };
     const uv_path = try std.fs.path.join(allocator, &.{ data_dir, "uvs.csv" });
 
-    const sim_data = try meshio.loadSimData(
+    const sim_data = try luca.meshio.loadSimData(
         allocator,
         io,
         coord_path,
@@ -250,8 +240,8 @@ pub fn prepareBenchmark(
         null,
         field_files,
     );
-    const uvs = try uvio.loadUVMap(allocator, io, uv_path);
-    const texture = try iio.loadImage(
+    const uvs = try luca.uvio.loadUVMap(allocator, io, uv_path);
+    const texture = try luca.imageio.loadImage(
         u8,
         1,
         allocator,
@@ -277,16 +267,16 @@ pub fn prepareBenchmark(
     const pixel_size = defaults.pixels_size;
     const focal_length = defaults.focal_leng;
     const fov_scale = defaults.fov_scale;
-    const roi_pos = sceneops.boundsCenter(
+    const roi_pos = luca.sceneops.boundsCenter(
         &sim_data.coords,
     );
 
-    const cam0_rot = Rotation.init(
+    const cam0_rot = luca.Rotation.init(
         std.math.degreesToRadians(0.0),
         std.math.degreesToRadians(0.0),
         std.math.degreesToRadians(0.0),
     );
-    const cam0_pos = cameraops.posFillFrameFromRot(
+    const cam0_pos = luca.cameraframeops.posFillFrameFromRot(
         &sim_data.coords,
         defaults.pixels_num,
         pixel_size,
@@ -294,12 +284,12 @@ pub fn prepareBenchmark(
         cam0_rot,
         fov_scale,
     );
-    const cam1_rot = Rotation.init(
+    const cam1_rot = luca.Rotation.init(
         std.math.degreesToRadians(0.0),
         std.math.degreesToRadians(defaults.stereo_ang),
         std.math.degreesToRadians(0.0),
     );
-    const cam1_pos = cameraops.posFillFrameFromRot(
+    const cam1_pos = luca.cameraframeops.posFillFrameFromRot(
         &sim_data.coords,
         defaults.pixels_num,
         pixel_size,
@@ -345,7 +335,7 @@ pub fn prepareBenchmark(
 
 pub fn calcCaseName(
     allocator: std.mem.Allocator,
-    samp_cfg: textypes.TexSampConfig,
+    samp_cfg: luca.TexSampConfig,
 ) ![]const u8 {
     return common.calcCaseName(
         allocator,
@@ -360,7 +350,7 @@ pub fn calcCaseName(
 pub fn runBenchmark(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
-    render_groups: []const rendergroups.RenderGroup,
+    render_groups: []const luca.rendergroups.RenderGroup,
     camera_inputs: []const CameraInput,
     mesh_input: MeshInput,
     config: rasterconfig.RasterConfig,
@@ -506,7 +496,7 @@ fn aggregateBenchLog(
 }
 
 fn calcDicuqMetrics(
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     pixel_num: [2]u32,
     sub_sample: u32,
     frame_count: usize,

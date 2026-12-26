@@ -7,13 +7,11 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const fullcase_ssaa_pxmap = @import("../tests/fullcase_ssaa_pxmap.zig");
 const fullfixtures = @import("../dev_support/fullfixtures.zig");
-const iio = @import("../riley/zig/imageio.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
@@ -22,8 +20,8 @@ const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const DistCase = fullcase_ssaa_pxmap.DistCase;
 pub const PsfCase = fullcase_ssaa_pxmap.PsfCase;

@@ -6,31 +6,26 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const rendergroups = @import("../riley/zig/rendergroups.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const common_full = @import("../dev_support/fullfixtures.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const matslice = @import("../riley/zig/matslice.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const report = @import("../riley/zig/report.zig");
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
-const valarr = @import("../riley/zig/validatearrays.zig");
 const valinp = @import("../riley/zig/validateinput.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
-const RenderGroup = rendergroups.RenderGroup;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
+const RenderGroup = luca.rendergroups.RenderGroup;
 const RasterConfig = rastcfg.RasterConfig;
-const NDArray = ndarray.NDArray(F);
+const NDArray = lm.NDArray(F);
 
 const BaselineFixture = struct {
     prep: common_full.Scene3Prepared,
@@ -1194,7 +1189,7 @@ fn testCrossModeValidation(
     full_config.validation = .full;
     try std.testing.expectError(
         error.InvalidConnectivityIndex,
-        valarr.checkRenderArrs(&mesh_inps),
+        luca.validatearrays.checkRenderArrs(&mesh_inps),
     );
 }
 

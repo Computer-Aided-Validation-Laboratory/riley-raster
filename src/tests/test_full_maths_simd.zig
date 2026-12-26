@@ -6,31 +6,22 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("../riley/zig/shaderfunc.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 
 const benchcommon = @import("../dev_support/benchcommon.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
-const rotation = @import("../riley/zig/rotation.zig");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const meshio = @import("../riley/zig/meshio.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const sceneops = @import("../riley/zig/sceneops.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
 const riley = @import("../riley/zig/riley.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const Rotation = rotation.Rotation;
-const NDArray = ndarray.NDArray;
+const CameraInput = luca.CameraInput;
+const Rotation = luca.Rotation;
+const NDArray = lm.NDArray;
 
 const data_dir = "data/bench/tri3_fullraster";
 const out_dir_root = "out/test_full_maths_simd";
@@ -48,8 +39,8 @@ const ImageDiffStats = struct {
 };
 
 fn sinusoidalParams(
-    builtin: shaderfunc.FuncShaderBuiltin,
-) shaderfunc.FuncShaderParams {
+    builtin: luca.FuncShaderBuiltin,
+) luca.FuncShaderParams {
     const wave_num = 2.0 * std.math.pi * wave_oscillations;
     return switch (builtin) {
         .sinusoidal => .{
@@ -75,8 +66,8 @@ fn sinusoidalParams(
 fn loadFuncMeshInput(
     allocator: std.mem.Allocator,
     io: std.Io,
-    builtin: shaderfunc.FuncShaderBuiltin,
-) !meshtypes.MeshInput {
+    builtin: luca.FuncShaderBuiltin,
+) !luca.MeshInput {
     const coord_path = try std.fs.path.join(
         allocator,
         &[_][]const u8{ data_dir, "coords.csv" },
@@ -86,7 +77,7 @@ fn loadFuncMeshInput(
         &[_][]const u8{ data_dir, "connect.csv" },
     );
 
-    const sim_data = try meshio.loadSimData(
+    const sim_data = try luca.meshio.loadSimData(
         allocator,
         io,
         coord_path,
@@ -116,15 +107,15 @@ fn loadFuncMeshInput(
 fn renderSinImage(
     allocator: std.mem.Allocator,
     io: std.Io,
-    builtin: shaderfunc.FuncShaderBuiltin,
+    builtin: luca.FuncShaderBuiltin,
 ) !NDArray(F) {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const aa = arena.allocator();
 
     const mesh_input = try loadFuncMeshInput(aa, io, builtin);
-    const roi_pos = sceneops.boundsCenter(&mesh_input.coords);
-    const cam_pos = cameraops.posFillFrameFromRot(
+    const roi_pos = luca.sceneops.boundsCenter(&mesh_input.coords);
+    const cam_pos = luca.cameraframeops.posFillFrameFromRot(
         &mesh_input.coords,
         pixels_num,
         pixels_size,
@@ -150,7 +141,7 @@ fn renderSinImage(
         aa,
         io,
         &[_]CameraInput{camera_input},
-        &[_]meshtypes.MeshInput{mesh_input},
+        &[_]luca.MeshInput{mesh_input},
         config,
         null,
     )) orelse return error.NoResult;
@@ -208,7 +199,7 @@ fn saveGreyBMP(
     file_stem: []const u8,
     image: *const NDArray(F),
 ) !void {
-    try iio.saveImage(
+    try luca.imageio.saveImage(
         io,
         out_dir,
         file_stem,

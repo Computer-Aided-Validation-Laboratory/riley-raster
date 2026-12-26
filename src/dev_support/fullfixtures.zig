@@ -6,31 +6,17 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const fieldtypes = @import("../riley/zig/fieldtypes.zig");
-const cameramodels = @import("../riley/zig/cameramodels.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
 const std = @import("std");
-const imageops = @import("../riley/zig/imageops.zig");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const meshio = @import("../riley/zig/meshio.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const Rotation = @import("../riley/zig/rotation.zig").Rotation;
-const sceneops = @import("../riley/zig/sceneops.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shaderpipe = @import("../riley/zig/shaderpipe.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
-const uvio = @import("../riley/zig/uvio.zig");
-const vec = @import("../riley/zig/vecstack.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const pixel_num_scene0 = [_]u32{ 160, 100 };
 pub const pixel_size_scene0 = [2]F{ @floatCast(5.3e-6), @floatCast(5.3e-6) };
@@ -43,15 +29,15 @@ pub const sphere_center_scene0 = [3]F{ -0.0043, 0.0, 0.0 };
 pub const cylinder_center_scene0 = [3]F{ 0.0043, 0.0, -0.010 };
 
 pub const FullTextures = struct {
-    tex_u8_mono: textypes.TexDataFix(u8, 1),
-    tex_u8_rgb: textypes.TexDataFix(u8, 3),
-    tex_u16_mono: textypes.TexDataFix(u16, 1),
-    tex_u16_rgb: textypes.TexDataFix(u16, 3),
-    tex_f64_mono: textypes.TexDataFix(F, 1),
-    tex_f64_rgb: textypes.TexDataFix(F, 3),
+    tex_u8_mono: luca.TexDataFix(u8, 1),
+    tex_u8_rgb: luca.TexDataFix(u8, 3),
+    tex_u16_mono: luca.TexDataFix(u16, 1),
+    tex_u16_rgb: luca.TexDataFix(u16, 3),
+    tex_f64_mono: luca.TexDataFix(F, 1),
+    tex_f64_rgb: luca.TexDataFix(F, 3),
 
     pub fn init(allocator: std.mem.Allocator, io: std.Io) !FullTextures {
-        const tex_u8_mono = try iio.loadImage(
+        const tex_u8_mono = try luca.imageio.loadImage(
             u8,
             1,
             allocator,
@@ -61,7 +47,7 @@ pub const FullTextures = struct {
         );
         errdefer tex_u8_mono.deinit(allocator);
 
-        const tex_u8_rgb = try iio.loadImage(
+        const tex_u8_rgb = try luca.imageio.loadImage(
             u8,
             3,
             allocator,
@@ -71,7 +57,7 @@ pub const FullTextures = struct {
         );
         errdefer tex_u8_rgb.deinit(allocator);
 
-        const tex_u16_mono = try iio.loadImage(
+        const tex_u16_mono = try luca.imageio.loadImage(
             u16,
             1,
             allocator,
@@ -81,7 +67,7 @@ pub const FullTextures = struct {
         );
         errdefer tex_u16_mono.deinit(allocator);
 
-        var tex_u16_rgb = try textypes.TexDataFix(u16, 3).init(
+        var tex_u16_rgb = try luca.TexDataFix(u16, 3).init(
             allocator,
             tex_u8_rgb.rows_num,
             tex_u8_rgb.cols_num,
@@ -91,7 +77,7 @@ pub const FullTextures = struct {
             tex_u16_rgb.array.slice[ii] = @as(u16, pixel_val) * 257;
         }
 
-        var tex_f64_mono = try textypes.TexDataFix(F, 1).init(
+        var tex_f64_mono = try luca.TexDataFix(F, 1).init(
             allocator,
             tex_u16_mono.rows_num,
             tex_u16_mono.cols_num,
@@ -101,7 +87,7 @@ pub const FullTextures = struct {
             tex_f64_mono.array.slice[ii] = @as(F, @floatFromInt(pixel_val)) / 65535.0;
         }
 
-        var tex_f64_rgb = try textypes.TexDataFix(F, 3).init(
+        var tex_f64_rgb = try luca.TexDataFix(F, 3).init(
             allocator,
             tex_u8_rgb.rows_num,
             tex_u8_rgb.cols_num,
@@ -133,12 +119,12 @@ pub const FullTextures = struct {
 
 pub fn sliceFieldToTwoFrames(
     allocator: std.mem.Allocator,
-    field: fieldtypes.Field,
-) !fieldtypes.Field {
+    field: luca.Field,
+) !luca.Field {
     const time_n = field.getTimeN();
     const node_n = field.getCoordN();
     const chan_n = field.getFieldsN();
-    var result = try fieldtypes.Field.initAlloc(allocator, 2, node_n, chan_n);
+    var result = try luca.Field.initAlloc(allocator, 2, node_n, chan_n);
     const max_time_idx = if (time_n > 0) time_n - 1 else 0;
 
     for (0..node_n) |nn| {
@@ -158,11 +144,11 @@ pub fn sliceFieldToTwoFrames(
 
 pub fn buildRgbFieldTwoFrames(
     allocator: std.mem.Allocator,
-    temp_2f: fieldtypes.Field,
-    disp_2f: fieldtypes.Field,
-) !fieldtypes.Field {
+    temp_2f: luca.Field,
+    disp_2f: luca.Field,
+) !luca.Field {
     const node_n = temp_2f.getCoordN();
-    var field = try fieldtypes.Field.initAlloc(allocator, 2, node_n, 3);
+    var field = try luca.Field.initAlloc(allocator, 2, node_n, 3);
     for (0..2) |tt| {
         for (0..node_n) |nn| {
             field.array.set(&.{ tt, nn, 0 }, temp_2f.array.get(&.{ tt, nn, 0 }));
@@ -177,8 +163,8 @@ pub fn loadShapeUVs(
     allocator: std.mem.Allocator,
     io: std.Io,
     shape_dir_name: []const u8,
-    mesh_type: gk.MeshType,
-) !uvio.UVMap {
+    mesh_type: luca.MeshType,
+) !luca.UVMap {
     const elem_str = switch (mesh_type) {
         .tri3opt => "tri3",
         else => @tagName(mesh_type),
@@ -189,17 +175,17 @@ pub fn loadShapeUVs(
         .{ shape_dir_name, elem_str },
     );
     defer allocator.free(path);
-    return uvio.loadUVMap(allocator, io, path);
+    return luca.uvio.loadUVMap(allocator, io, path);
 }
 
 pub fn createScene0Camera(meshes: []const MeshInput) CameraInput {
-    const target = sceneops.boundsCenterOverMeshes(meshes);
-    const rot = Rotation.init(
+    const target = luca.sceneops.boundsCenterOverMeshes(meshes);
+    const rot = luca.Rotation.init(
         0,
         std.math.degreesToRadians(10.0),
         std.math.degreesToRadians(-10.0),
     );
-    const pos = cameraops.posFillFrameFromRotOverMeshesAndTarg(
+    const pos = luca.cameraframeops.posFillFrameFromRotOverMeshesAndTarg(
         meshes,
         target,
         pixel_num_scene0,
@@ -222,20 +208,20 @@ pub fn createScene0Camera(meshes: []const MeshInput) CameraInput {
 }
 
 pub const Scene0Prepared = struct {
-    mesh_type: gk.MeshType,
-    sphere_coords: meshtypes.Coords,
-    sphere_connect: meshtypes.Connect,
-    sphere_disp: fieldtypes.Field,
-    sphere_uvs: uvio.UVMap,
-    sphere_temp: fieldtypes.Field,
-    sphere_rgb: fieldtypes.Field,
+    mesh_type: luca.MeshType,
+    sphere_coords: luca.Coords,
+    sphere_connect: luca.Connect,
+    sphere_disp: luca.Field,
+    sphere_uvs: luca.UVMap,
+    sphere_temp: luca.Field,
+    sphere_rgb: luca.Field,
 
-    cylinder_coords: meshtypes.Coords,
-    cylinder_connect: meshtypes.Connect,
-    cylinder_disp: fieldtypes.Field,
-    cylinder_uvs: uvio.UVMap,
-    cylinder_temp: fieldtypes.Field,
-    cylinder_rgb: fieldtypes.Field,
+    cylinder_coords: luca.Coords,
+    cylinder_connect: luca.Connect,
+    cylinder_disp: luca.Field,
+    cylinder_uvs: luca.UVMap,
+    cylinder_temp: luca.Field,
+    cylinder_rgb: luca.Field,
 
     camera_input: CameraInput,
 
@@ -259,7 +245,7 @@ pub const Scene0Prepared = struct {
 pub fn prepareScene0(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
 ) !Scene0Prepared {
     const elem_str = switch (mesh_type) {
         .tri3opt => "tri3",
@@ -318,7 +304,7 @@ pub fn prepareScene0(
     );
     defer allocator.free(sphere_connect_path);
 
-    const sphere_sim = try meshio.loadSimData(
+    const sphere_sim = try luca.meshio.loadSimData(
         allocator,
         io,
         sphere_coords_path,
@@ -395,7 +381,7 @@ pub fn prepareScene0(
     );
     defer allocator.free(cyl_connect_path);
 
-    const cyl_sim = try meshio.loadSimData(
+    const cyl_sim = try luca.meshio.loadSimData(
         allocator,
         io,
         cyl_coords_path,
@@ -420,8 +406,8 @@ pub fn prepareScene0(
         cylinder_disp,
     );
 
-    sceneops.centerCoordsAt(&sphere_coords, sphere_center_scene0);
-    sceneops.centerCoordsAt(&cylinder_coords, cylinder_center_scene0);
+    luca.sceneops.centerCoordsAt(&sphere_coords, sphere_center_scene0);
+    luca.sceneops.centerCoordsAt(&cylinder_coords, cylinder_center_scene0);
 
     const dummy_sphere = MeshInput{
         .mesh_type = mesh_type,
@@ -468,9 +454,9 @@ pub const focal_length_scene1: F = @floatCast(50.0e-3);
 pub const grey_background_scene1: F = 127.5;
 
 pub const Scene1Prepared = struct {
-    coords: meshtypes.Coords,
-    connect: meshtypes.Connect,
-    uvs: uvio.UVMap,
+    coords: luca.Coords,
+    connect: luca.Connect,
+    uvs: luca.UVMap,
     camera_input: CameraInput,
 
     pub fn deinit(self: *Scene1Prepared, allocator: std.mem.Allocator) void {
@@ -480,7 +466,7 @@ pub const Scene1Prepared = struct {
     }
 };
 
-pub fn getRepresentativePolyMap() cameramodels.PolyMap {
+pub fn getRepresentativePolyMap() luca.PolyMap {
     return .{
         .degree = 2,
         .mode = .displacement,
@@ -489,15 +475,15 @@ pub fn getRepresentativePolyMap() cameramodels.PolyMap {
 }
 
 pub const EquivalentBrownConPoly = struct {
-    brown_con: cameramodels.BrownCon.Params,
-    poly: cameramodels.PolyMap,
+    brown_con: luca.cameramodels.BrownCon.Params,
+    poly: luca.PolyMap,
 };
 
 /// A cubic polynomial representation of a Brown-Conrady model with radial
 /// k1 and both tangential terms.  The polynomial model is forward-only: its
 /// inverse is deliberately solved from the same forward map as Brown-Conrady.
 pub fn getEquivalentBrownConPoly() EquivalentBrownConPoly {
-    const brown_con = cameramodels.BrownCon.Params{
+    const brown_con = luca.cameramodels.BrownCon.Params{
         .k1 = -1200.0,
         .p1 = 0.25,
         .p2 = -0.20,
@@ -516,13 +502,13 @@ pub fn getEquivalentBrownConPoly() EquivalentBrownConPoly {
 }
 
 pub fn createScene1Camera(meshes: []const MeshInput) CameraInput {
-    const target = sceneops.boundsCenterOverMeshes(meshes);
-    const rot = Rotation.init(
+    const target = luca.sceneops.boundsCenterOverMeshes(meshes);
+    const rot = luca.Rotation.init(
         0,
         std.math.degreesToRadians(5.0),
         std.math.degreesToRadians(-5.0),
     );
-    const pos = cameraops.posFillFrameFromRotOverMeshesAndTarg(
+    const pos = luca.cameraframeops.posFillFrameFromRotOverMeshesAndTarg(
         meshes,
         target,
         pixel_num_scene1,
@@ -556,7 +542,7 @@ pub fn prepareScene1(
     const uvs_path = try std.fmt.allocPrint(allocator, "{s}uvs.csv", .{dir});
     defer allocator.free(uvs_path);
 
-    const sim = try meshio.loadSimData(
+    const sim = try luca.meshio.loadSimData(
         allocator,
         io,
         coords_path,
@@ -568,10 +554,10 @@ pub fn prepareScene1(
     errdefer allocator.free(coords.mem);
     var connect = sim.connect;
     errdefer connect.deinit(allocator);
-    var uvs = try uvio.loadUVMap(allocator, io, uvs_path);
+    var uvs = try luca.uvio.loadUVMap(allocator, io, uvs_path);
     errdefer uvs.deinit(allocator);
 
-    sceneops.centerCoordsAt(&coords, .{ 0.0, 0.0, 0.0 });
+    luca.sceneops.centerCoordsAt(&coords, .{ 0.0, 0.0, 0.0 });
 
     const dummy_mesh = MeshInput{
         .mesh_type = .tri3,
@@ -612,14 +598,14 @@ pub const sphere1_center_scene2 = [3]F{ -0.0040, 0.0, 0.0 };
 pub const sphere2_center_scene2 = [3]F{ 0.0050, 0.0, -1.02 };
 
 pub const Scene2Prepared = struct {
-    mesh_type: gk.MeshType,
-    sphere1_coords: meshtypes.Coords,
-    sphere1_connect: meshtypes.Connect,
-    sphere1_uvs: uvio.UVMap,
+    mesh_type: luca.MeshType,
+    sphere1_coords: luca.Coords,
+    sphere1_connect: luca.Connect,
+    sphere1_uvs: luca.UVMap,
 
-    sphere2_coords: meshtypes.Coords,
-    sphere2_connect: meshtypes.Connect,
-    sphere2_uvs: uvio.UVMap,
+    sphere2_coords: luca.Coords,
+    sphere2_connect: luca.Connect,
+    sphere2_uvs: luca.UVMap,
 
     pub fn deinit(self: *Scene2Prepared, allocator: std.mem.Allocator) void {
         allocator.free(self.sphere1_coords.mem);
@@ -643,9 +629,9 @@ pub fn createScene2Camera(
     return .{
         .pixels_num = pixel_num,
         .pixels_size = pixel_size_scene0,
-        .pos_world = vec.initVec3(F, 0.0, 0.0, z_cam),
-        .rot_world = Rotation.init(0, 0, 0),
-        .roi_cent_world = vec.initVec3(F, 0.0, 0.0, 0.0),
+        .pos_world = lm.initVec3(F, 0.0, 0.0, z_cam),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = lm.initVec3(F, 0.0, 0.0, 0.0),
         .focal_length = focal_length_scene0,
         .sub_sample = sub_sample,
         .background_value = 127.5,
@@ -657,7 +643,7 @@ pub fn buildScene2Meshes(
     prep: *const Scene2Prepared,
     textures: *const FullTextures,
 ) [2]MeshInput {
-    const sphere1_shader = shadertypes.ShaderMonoInput{
+    const sphere1_shader = luca.ShaderMonoInput{
         .func = .{
             .uvs = prep.sphere1_uvs.array,
             .builtin = .checker,
@@ -672,7 +658,7 @@ pub fn buildScene2Meshes(
         },
     };
 
-    const sphere2_shader = shadertypes.ShaderMonoInput{
+    const sphere2_shader = luca.ShaderMonoInput{
         .tex_u8 = .{
             .uvs = prep.sphere2_uvs.array,
             .tex = textures.tex_u8_mono,
@@ -706,7 +692,7 @@ pub fn buildScene2Meshes(
 pub fn prepareScene2(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
 ) !Scene2Prepared {
     const elem_str = switch (mesh_type) {
         .tri3opt => "tri3",
@@ -739,7 +725,7 @@ pub fn prepareScene2(
     );
     defer allocator.free(uvs1_path);
 
-    const sim1 = try meshio.loadSimData(
+    const sim1 = try luca.meshio.loadSimData(
         allocator,
         io,
         coords1_path,
@@ -751,10 +737,10 @@ pub fn prepareScene2(
     errdefer allocator.free(sphere1_coords.mem);
     var sphere1_connect = sim1.connect;
     errdefer sphere1_connect.deinit(allocator);
-    var sphere1_uvs = try uvio.loadUVMap(allocator, io, uvs1_path);
+    var sphere1_uvs = try luca.uvio.loadUVMap(allocator, io, uvs1_path);
     errdefer sphere1_uvs.deinit(allocator);
 
-    const sim2 = try meshio.loadSimData(
+    const sim2 = try luca.meshio.loadSimData(
         allocator,
         io,
         coords1_path,
@@ -766,11 +752,11 @@ pub fn prepareScene2(
     errdefer allocator.free(sphere2_coords.mem);
     var sphere2_connect = sim2.connect;
     errdefer sphere2_connect.deinit(allocator);
-    var sphere2_uvs = try uvio.loadUVMap(allocator, io, uvs1_path);
+    var sphere2_uvs = try luca.uvio.loadUVMap(allocator, io, uvs1_path);
     errdefer sphere2_uvs.deinit(allocator);
 
-    sceneops.centerCoordsAt(&sphere1_coords, sphere1_center_scene2);
-    sceneops.centerCoordsAt(&sphere2_coords, sphere2_center_scene2);
+    luca.sceneops.centerCoordsAt(&sphere1_coords, sphere1_center_scene2);
+    luca.sceneops.centerCoordsAt(&sphere2_coords, sphere2_center_scene2);
 
     return .{
         .mesh_type = mesh_type,
@@ -795,7 +781,7 @@ pub const z_cam2_scene3: F = @floatCast(1.1879);
 
 pub const Scene3MeshSpec = struct {
     shape_dir: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     pair_idx: usize,
     is_front: bool,
     row_idx: usize,
@@ -920,12 +906,12 @@ pub const scene3_mesh_specs = [16]Scene3MeshSpec{
 };
 
 pub const Scene3MeshPrepared = struct {
-    mesh_type: gk.MeshType,
-    coords: meshtypes.Coords,
-    connect: meshtypes.Connect,
-    disp: ?fieldtypes.Field,
-    field: ?fieldtypes.Field,
-    uvs: uvio.UVMap,
+    mesh_type: luca.MeshType,
+    coords: luca.Coords,
+    connect: luca.Connect,
+    disp: ?luca.Field,
+    field: ?luca.Field,
+    uvs: luca.UVMap,
 
     pub fn deinit(self: *Scene3MeshPrepared, allocator: std.mem.Allocator) void {
         allocator.free(self.coords.mem);
@@ -1047,7 +1033,7 @@ pub fn prepareScene3(
         const field_paths = [_][]const u8{temp_path};
         const disp_paths = [_][]const u8{ disp_x_path, disp_y_path, disp_z_path };
 
-        const sim = try meshio.loadSimData(
+        const sim = try luca.meshio.loadSimData(
             allocator,
             io,
             coords_path,
@@ -1057,7 +1043,7 @@ pub fn prepareScene3(
         );
         var coords = sim.coords;
         const connect = sim.connect;
-        const uvs = try uvio.loadUVMap(allocator, io, uvs_path);
+        const uvs = try luca.uvio.loadUVMap(allocator, io, uvs_path);
 
         const pw = pair_widths[spec.pair_idx];
         const ph = pair_heights[spec.pair_idx];
@@ -1068,7 +1054,7 @@ pub fn prepareScene3(
         const shift_y = if (spec.is_front) -0.125 * ph else 0.125 * ph;
         const shift_z: F = if (spec.is_front) 0.0 else -0.010;
 
-        sceneops.centerCoordsAt(&coords, .{ cx + shift_x, cy + shift_y, shift_z });
+        luca.sceneops.centerCoordsAt(&coords, .{ cx + shift_x, cy + shift_y, shift_z });
 
         prep_meshes[ii] = .{
             .mesh_type = spec.mesh_type,
@@ -1092,7 +1078,7 @@ pub fn buildScene3Meshes(
 
     for (0..16) |ii| {
         const shader_idx = ii % 8;
-        const shader: shadertypes.ShaderMonoInput = switch (shader_idx) {
+        const shader: luca.ShaderMonoInput = switch (shader_idx) {
             0 => .{
                 .nodal = .{
                     .field = prep.meshes[ii].field.?,
@@ -1206,9 +1192,9 @@ pub fn createScene3Cameras() [8]CameraInput {
     const cam0 = CameraInput{
         .pixels_num = pixel_num_scene3,
         .pixels_size = pixel_size_scene3,
-        .pos_world = vec.initVec3(F, 0.0, 0.0, z_cam0_scene3),
-        .rot_world = Rotation.init(0.0, 0.0, 0.0),
-        .roi_cent_world = vec.initVec3(F, 0.0, 0.0, 0.0),
+        .pos_world = lm.initVec3(F, 0.0, 0.0, z_cam0_scene3),
+        .rot_world = luca.Rotation.init(0.0, 0.0, 0.0),
+        .roi_cent_world = lm.initVec3(F, 0.0, 0.0, 0.0),
         .focal_length = focal_length_scene3,
         .sub_sample = 2,
         .distort = .none,
@@ -1220,9 +1206,9 @@ pub fn createScene3Cameras() [8]CameraInput {
     const cam2 = CameraInput{
         .pixels_num = pixel_num_scene3,
         .pixels_size = pixel_size_scene3,
-        .pos_world = vec.initVec3(F, 0.0, 0.0, z_cam2_scene3),
-        .rot_world = Rotation.init(0.0, 0.0, 0.0),
-        .roi_cent_world = vec.initVec3(F, 0.0, 0.0, 0.0),
+        .pos_world = lm.initVec3(F, 0.0, 0.0, z_cam2_scene3),
+        .rot_world = luca.Rotation.init(0.0, 0.0, 0.0),
+        .roi_cent_world = lm.initVec3(F, 0.0, 0.0, 0.0),
         .focal_length = focal_length_scene3,
         .sub_sample = 2,
         .distort = .none,
@@ -1238,9 +1224,9 @@ pub fn createScene3Cameras() [8]CameraInput {
     const cam3 = CameraInput{
         .pixels_num = pixel_num_scene3,
         .pixels_size = pixel_size_scene3,
-        .pos_world = vec.initVec3(F, 0.0, 0.0, z_cam2_scene3),
-        .rot_world = Rotation.init(0.0, 0.0, 0.0),
-        .roi_cent_world = vec.initVec3(F, 0.0, 0.0, 0.0),
+        .pos_world = lm.initVec3(F, 0.0, 0.0, z_cam2_scene3),
+        .rot_world = luca.Rotation.init(0.0, 0.0, 0.0),
+        .roi_cent_world = lm.initVec3(F, 0.0, 0.0, 0.0),
         .focal_length = focal_length_scene3,
         .sub_sample = 2,
         .distort = .{
@@ -1258,9 +1244,9 @@ pub fn createScene3Cameras() [8]CameraInput {
     const cam4 = CameraInput{
         .pixels_num = pixel_num_scene3,
         .pixels_size = pixel_size_scene3,
-        .pos_world = vec.initVec3(F, 0.0, 0.0, z_cam2_scene3),
-        .rot_world = Rotation.init(0.0, 0.0, 0.0),
-        .roi_cent_world = vec.initVec3(F, 0.0, 0.0, 0.0),
+        .pos_world = lm.initVec3(F, 0.0, 0.0, z_cam2_scene3),
+        .rot_world = luca.Rotation.init(0.0, 0.0, 0.0),
+        .roi_cent_world = lm.initVec3(F, 0.0, 0.0, 0.0),
         .focal_length = focal_length_scene3,
         .sub_sample = 2,
         .distort = .{
@@ -1282,8 +1268,8 @@ pub fn createScene3Cameras() [8]CameraInput {
     };
 
     const stereo_angle_rad: F = 30.0 * std.math.pi / 180.0;
-    const cam5_rot = Rotation.init(0.0, stereo_angle_rad, 0.0);
-    const cam5_pos = vec.initVec3(
+    const cam5_rot = luca.Rotation.init(0.0, stereo_angle_rad, 0.0);
+    const cam5_pos = lm.initVec3(
         F,
         z_cam0_scene3 * @sin(stereo_angle_rad),
         0.0,
@@ -1294,15 +1280,15 @@ pub fn createScene3Cameras() [8]CameraInput {
         .pixels_size = pixel_size_scene3,
         .pos_world = cam5_pos,
         .rot_world = cam5_rot,
-        .roi_cent_world = vec.initVec3(F, 0.0, 0.0, 0.0),
+        .roi_cent_world = lm.initVec3(F, 0.0, 0.0, 0.0),
         .focal_length = focal_length_scene3,
         .sub_sample = 2,
         .distort = .none,
         .psf = .{ .pixel_box = .{} },
     };
 
-    const cam6_rot = Rotation.init(0.0, -stereo_angle_rad, 0.0);
-    const cam6_pos = vec.initVec3(
+    const cam6_rot = luca.Rotation.init(0.0, -stereo_angle_rad, 0.0);
+    const cam6_pos = lm.initVec3(
         F,
         -z_cam0_scene3 * @sin(stereo_angle_rad),
         0.0,
@@ -1313,7 +1299,7 @@ pub fn createScene3Cameras() [8]CameraInput {
         .pixels_size = pixel_size_scene3,
         .pos_world = cam6_pos,
         .rot_world = cam6_rot,
-        .roi_cent_world = vec.initVec3(F, 0.0, 0.0, 0.0),
+        .roi_cent_world = lm.initVec3(F, 0.0, 0.0, 0.0),
         .focal_length = focal_length_scene3,
         .sub_sample = 2,
         .distort = .none,
@@ -1321,8 +1307,8 @@ pub fn createScene3Cameras() [8]CameraInput {
     };
 
     const oblique_angle_rad: F = 20.0 * std.math.pi / 180.0;
-    const cam7_rot = Rotation.init(0.0, oblique_angle_rad, oblique_angle_rad);
-    const cam7_pos = vec.initVec3(
+    const cam7_rot = luca.Rotation.init(0.0, oblique_angle_rad, oblique_angle_rad);
+    const cam7_pos = lm.initVec3(
         F,
         z_cam0_scene3 * cam7_rot.matrix.get(0, 2),
         z_cam0_scene3 * cam7_rot.matrix.get(1, 2),
@@ -1333,7 +1319,7 @@ pub fn createScene3Cameras() [8]CameraInput {
         .pixels_size = pixel_size_scene3,
         .pos_world = cam7_pos,
         .rot_world = cam7_rot,
-        .roi_cent_world = vec.initVec3(F, 0.0, 0.0, 0.0),
+        .roi_cent_world = lm.initVec3(F, 0.0, 0.0, 0.0),
         .focal_length = focal_length_scene3,
         .sub_sample = 2,
         .distort = .none,
@@ -1344,9 +1330,9 @@ pub fn createScene3Cameras() [8]CameraInput {
 }
 
 pub fn createScene2ImageOutputCamera(meshes: []const MeshInput) CameraInput {
-    const target = sceneops.boundsCenterOverMeshes(meshes);
-    const rot = Rotation.init(0.0, 0.0, 0.0);
-    const pos = cameraops.posFillFrameFromRotOverMeshesAndTarg(
+    const target = luca.sceneops.boundsCenterOverMeshes(meshes);
+    const rot = luca.Rotation.init(0.0, 0.0, 0.0);
+    const pos = luca.cameraframeops.posFillFrameFromRotOverMeshesAndTarg(
         meshes,
         target,
         pixel_num_scene0,
@@ -1379,7 +1365,7 @@ pub fn buildScene2ImageOutputMeshes(
 ) ![2]MeshInput {
     const bits: ?u8 = if (is_u16) 16 else 8;
     if (is_rgb) {
-        const sphere1_source: shadertypes.PipeSourceInput = .{
+        const sphere1_source: luca.PipeSourceInput = .{
             .func_rgb = .{
                 .uvs = prep.sphere1_uvs.array,
                 .builtin = .checker,
@@ -1394,11 +1380,11 @@ pub fn buildScene2ImageOutputMeshes(
                     } },
                 },
                 .coord_mode = .uv,
-                .output_gain = imageops.getScaleMax(bits),
+                .output_gain = luca.imageops.getScaleMax(bits),
                 .scaling = .auto,
             },
         };
-        const sphere2_source: shadertypes.PipeSourceInput = if (is_u16)
+        const sphere2_source: luca.PipeSourceInput = if (is_u16)
             .{
                 .tex_rgb_u16 = .{
                     .uvs = prep.sphere2_uvs.array,
@@ -1425,10 +1411,10 @@ pub fn buildScene2ImageOutputMeshes(
                 },
             };
 
-        const s1_stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        s1_stages[0] = shaderops.stageSource(sphere1_source);
-        const s2_stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        s2_stages[0] = shaderops.stageSource(sphere2_source);
+        const s1_stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        s1_stages[0] = luca.shaderops.stageSource(sphere1_source);
+        const s2_stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        s2_stages[0] = luca.shaderops.stageSource(sphere2_source);
 
         return [_]MeshInput{
             .{
@@ -1439,7 +1425,7 @@ pub fn buildScene2ImageOutputMeshes(
                 .shaders = .{
                     .rgb_pipe = .{
                         .stages = s1_stages,
-                        .resolver = .{ .identity = shaderpipe.identity_channels_3[0..3] },
+                        .resolver = .{ .identity = luca.shaderpipe.identity_channels_3[0..3] },
                     },
                 },
             },
@@ -1451,13 +1437,13 @@ pub fn buildScene2ImageOutputMeshes(
                 .shaders = .{
                     .rgb_pipe = .{
                         .stages = s2_stages,
-                        .resolver = .{ .identity = shaderpipe.identity_channels_3[0..3] },
+                        .resolver = .{ .identity = luca.shaderpipe.identity_channels_3[0..3] },
                     },
                 },
             },
         };
     } else {
-        const sphere1_mono: shadertypes.ShaderMonoInput = .{
+        const sphere1_mono: luca.ShaderMonoInput = .{
             .func = .{
                 .uvs = prep.sphere1_uvs.array,
                 .builtin = .checker,
@@ -1467,11 +1453,11 @@ pub fn buildScene2ImageOutputMeshes(
                     .settings = .{ .checker = .{} },
                 },
                 .coord_mode = .uv,
-                .output_gain = imageops.getScaleMax(bits),
+                .output_gain = luca.imageops.getScaleMax(bits),
                 .scaling = .auto,
             },
         };
-        const sphere2_mono: shadertypes.ShaderMonoInput = if (is_u16)
+        const sphere2_mono: luca.ShaderMonoInput = if (is_u16)
             .{
                 .tex_u16 = .{
                     .uvs = prep.sphere2_uvs.array,

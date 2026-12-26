@@ -6,34 +6,23 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("riley/zig/cameramodels.zig");
-const shaderfunc = @import("riley/zig/shaderfunc.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const shadertypes = @import("riley/zig/shadertypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 
 const riley = @import("riley/zig/riley.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
-const meshio = @import("riley/zig/meshio.zig");
-const uvio = @import("riley/zig/uvio.zig");
 const mo = @import("riley/zig/meshpipeline.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("riley/zig/imageio.zig");
-const shaderops = @import("riley/zig/shaderops.zig");
-const camera_mod = @import("riley/zig/cameraprojops.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
-const sceneops = @import("riley/zig/sceneops.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
 
-const MeshInput = meshtypes.MeshInput;
-const MeshType = gk.MeshType;
-const CameraInput = cameratypes.CameraInput;
-const DistortModel = cameramodels.DistortParams;
-const BrownCon = cameramodels.BrownCon;
-const PointSpreadFunc = cameramodels.PointSpreadFunc;
-const FuncShaderBuiltin = shaderfunc.FuncShaderBuiltin;
-const FuncShaderParams = shaderfunc.FuncShaderParams;
+const MeshInput = luca.MeshInput;
+const MeshType = luca.MeshType;
+const CameraInput = luca.CameraInput;
+const DistortModel = luca.DistortParams;
+const BrownCon = luca.cameramodels.BrownCon;
+const PointSpreadFunc = luca.PointSpreadFunc;
+const FuncShaderBuiltin = luca.FuncShaderBuiltin;
+const FuncShaderParams = luca.FuncShaderParams;
 
 const OUT_DIR_ROOT = "./out/distortion";
 const PIXELS_NUM = [2]u32{ 1600, 1000 };
@@ -42,7 +31,7 @@ const FOCAL_LENGTH: f64 = 50.0e-3;
 const FOV_SCALE: f64 = 1.0;
 const SUB_SAMPLE: u32 = 2;
 const RENDER_THREADS: u16 = 4;
-const CAMERA_ROT = Rotation.init(0.0, 0.0, 0.0);
+const CAMERA_ROT = luca.Rotation.init(0.0, 0.0, 0.0);
 const SHADER_BUILTIN = FuncShaderBuiltin.checker;
 const SHADER_PARAMS = FuncShaderParams{
     .coord_scale = .{ 36.0, 36.0 },
@@ -117,12 +106,12 @@ fn ensureDir(io: std.Io, dir_path: []const u8) !void {
 }
 
 fn makeCameraInput(
-    coords: *const meshtypes.Coords,
+    coords: *const luca.Coords,
     distort: DistortModel,
     psf: PointSpreadFunc,
 ) CameraInput {
-    const roi_pos = sceneops.boundsCenter(coords);
-    const cam_pos = cameraops.posFillFrameFromRot(
+    const roi_pos = luca.sceneops.boundsCenter(coords);
+    const cam_pos = luca.cameraframeops.posFillFrameFromRot(
         coords,
         PIXELS_NUM,
         PIXELS_SIZE,
@@ -152,8 +141,8 @@ fn renderCase(
     mesh_name: []const u8,
     distort_case: @TypeOf(DISTORT_CASES[0]),
     psf_case: @TypeOf(PSF_CASES[0]),
-    sim_data: meshio.SimData,
-    uvs: uvio.UVMap,
+    sim_data: luca.SimData,
+    uvs: luca.UVMap,
     config: rastcfg.RasterConfig,
 ) !void {
     var out_dir_buf: [256]u8 = undefined;
@@ -236,7 +225,7 @@ pub fn main(init: std.process.Init) !void {
         const connect_path = try std.fmt.allocPrint(aa, "{s}/connect.csv", .{data_dir});
         const uv_path = try std.fmt.allocPrint(aa, "{s}/uvs.csv", .{data_dir});
 
-        var sim_data = try meshio.loadSimData(
+        var sim_data = try luca.meshio.loadSimData(
             aa,
             threaded_io.io(),
             coord_path,
@@ -246,7 +235,7 @@ pub fn main(init: std.process.Init) !void {
         );
         defer sim_data.deinit(aa);
 
-        var uvs = try uvio.loadUVMap(aa, threaded_io.io(), uv_path);
+        var uvs = try luca.uvio.loadUVMap(aa, threaded_io.io(), uv_path);
         defer uvs.deinit(aa);
 
         for (DISTORT_CASES) |dist_case| {

@@ -7,12 +7,11 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const paper_smoke = @import("root").build_options.paper_smoke;
-const cam = @import("riley/zig/cameraprojops.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const meshio = @import("riley/zig/meshio.zig");
 const orch = @import("dev_support/orchestration.zig");
 const verif = @import("dev_support/verif.zig");
 const vconst = @import("dev_support/verifconstants.zig");
@@ -47,8 +46,8 @@ fn isFinite(val: F) bool {
 }
 
 pub fn evalSample(
-    comptime mesh_type: gk.MeshType,
-    camera: *const cam.CameraPrepared,
+    comptime mesh_type: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
     node_x: []const F,
     node_y: []const F,
     node_z: []const F,
@@ -151,7 +150,7 @@ pub fn evalSample(
 }
 
 fn buildSampleList(
-    comptime mesh_type: gk.MeshType,
+    comptime mesh_type: luca.MeshType,
     allocator: std.mem.Allocator,
 ) !SampleGrid {
     var sample_list: std.ArrayList(verif.SamplePoint) = .empty;
@@ -237,7 +236,7 @@ fn saveFieldMaps(
 }
 
 fn saveIdealMaps(
-    comptime mesh_type: gk.MeshType,
+    comptime mesh_type: luca.MeshType,
     allocator: std.mem.Allocator,
     io: std.Io,
     sample_list: []const verif.SamplePoint,
@@ -284,7 +283,7 @@ fn saveIdealMaps(
 }
 
 fn saveIdealMapsDynamic(
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     allocator: std.mem.Allocator,
     io: std.Io,
     sample_list: []const verif.SamplePoint,
@@ -337,8 +336,8 @@ fn saveIdealMapsDynamic(
 }
 
 pub fn frameNodes(
-    comptime mesh_type: gk.MeshType,
-    sim_data: *const meshio.SimData,
+    comptime mesh_type: luca.MeshType,
+    sim_data: *const luca.SimData,
     frame_idx: usize,
 ) verif.ElementNodes(mesh_type.getNodesNum()) {
     const N = comptime mesh_type.getNodesNum();
@@ -362,7 +361,7 @@ pub fn frameNodes(
 }
 
 fn runDistortCase(
-    comptime mesh_type: gk.MeshType,
+    comptime mesh_type: luca.MeshType,
     case_spec: vconst.DistortCase,
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -372,7 +371,7 @@ fn runDistortCase(
     defer arena.deinit();
     const aa = arena.allocator();
 
-    const camera = try cam.CameraPrepared.init(aa, case_spec.camera_input);
+    const camera = try luca.cameraprojops.CameraPrepared.init(aa, case_spec.camera_input);
     const sim_data = try orch.loadData(aa, io, case_spec.data_dir);
     var sample_data = try buildSampleList(mesh_type, aa);
     defer sample_data.list.deinit(aa);

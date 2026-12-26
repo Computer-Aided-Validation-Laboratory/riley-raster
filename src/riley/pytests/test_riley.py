@@ -23,12 +23,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from riley._zig_toolchain import (
-    REQUIRED_ZIG_VERSION,
+from lagobind.toolchain import (
     ZigUnavailableError,
     get_windows_target_triple,
     select_zig_runner,
 )
+
+REQUIRED_ZIG_VERSION = "0.17.1"
 
 PROJECT_ROOT = Path.cwd()
 PYTHON_EXE = Path(sys.executable)

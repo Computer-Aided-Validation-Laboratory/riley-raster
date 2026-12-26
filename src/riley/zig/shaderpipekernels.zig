@@ -8,36 +8,31 @@
 // --------------------------------------------------------------------------------------
 
 const geometrykernels = @import("geometrykernels.zig");
-const matslice = @import("matslice.zig");
-const shadertypes = @import("shadertypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const pipe_cfg = buildconfig.config.shaderpipe;
 const S = buildconfig.SimdWidth;
 const VecSF = buildconfig.VecSF;
 const VecSB = buildconfig.VecSB;
-const shaderops = @import("shaderops.zig");
 const shaderfill = @import("shaderfill.zig");
 const meshhit = @import("meshhit.zig");
-const shaderpipe = @import("shaderpipe.zig");
 const shaderkernels = @import("shaderkernels.zig");
-const simdops = @import("simdops.zig");
 const shaderfill_scalar = @import("shaderfill_scalar.zig");
 const shaderfill_simd = @import("shaderfill_simd.zig");
-const speckleops = @import("speckleops.zig");
-const speckleconfig = @import("speckleconfig.zig");
 
 pub fn LocalPipeBuff(comptime N: usize) type {
     return struct {
-        stages: [pipe_cfg.max_stages]shadertypes.LocalShaderBuff(N) = undefined,
+        stages: [pipe_cfg.max_stages]luca.shadertypes.LocalShaderBuff(N) = undefined,
         coords_ref: [3 * N]F = undefined,
         coords_def: [3 * N]F = undefined,
         surf_norm: [3 * N]F = undefined,
 
         pub fn load(
             self: *@This(),
-            pipe: *const shadertypes.ShaderPipePrepared,
+            pipe: *const luca.shadertypes.ShaderPipePrepared,
             elem_idx: usize,
             frame_idx: usize,
         ) void {
@@ -84,6 +79,16 @@ pub fn LocalPipeBuff(comptime N: usize) type {
 
                         buf.load(shader.elem_field, idx, count);
                     },
+                    .elem => |shader| {
+                        const count: u8 = @intCast(shader.elem_field.dims[1]);
+                        const count_usize = @as(usize, count);
+                        const start_idx = elem_idx * count_usize;
+                        buf.actual_fields = count;
+                        @memcpy(
+                            buf.data[0..count_usize],
+                            shader.elem_field.slice[start_idx .. start_idx + count_usize],
+                        );
+                    },
                     .tex_u8 => |shader| {
                         buf.load(shader.elem_uvs, elem_idx * 2 * N, 2);
                     },
@@ -121,7 +126,7 @@ pub fn LocalPipeBuff(comptime N: usize) type {
             self: *const @This(),
             comptime coord_space: geometrykernels.CoordSpace,
             base: meshhit.MeshHit(N),
-            selection: meshhit.MeshHitSelection,
+            selection: luca.meshhit.MeshHitSelection,
         ) meshhit.MeshHit(N) {
             if (selection.count() == 0) return base;
 
@@ -148,7 +153,7 @@ pub fn LocalPipeBuff(comptime N: usize) type {
             weights: [N]VecSF,
             nodes_inv_z: [N]VecSF,
             subpx_z: VecSF,
-            selection: meshhit.MeshHitSelection,
+            selection: luca.meshhit.MeshHitSelection,
         ) meshhit.MeshHitGeomSIMD {
             if (selection.count() == 0) return .{};
 
@@ -201,18 +206,18 @@ pub fn PipeKernel(comptime N: usize) type {
 
         pub fn shade(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             interp: meshhit.MeshHit(N),
             pipe_buf: *const LocalBuff,
-            pipe: *const shadertypes.ShaderPipePrepared,
-            spx_image_scratch: *matslice.MatSlice(F),
+            pipe: *const luca.shadertypes.ShaderPipePrepared,
+            spx_image_scratch: *lm.MatSlice(F),
         ) void {
             const hit = pipe_buf.completeHit(coord_space, interp, pipe.hit_geometry.selection);
 
-            var registers_out: shaderpipe.RegistersOutputScalar = .{};
+            var registers_out: luca.shaderpipe.RegistersOutputScalar = .{};
 
             var source_values: [buildconfig.config.max_image_channels]F = @splat(0);
-            var source_output = matslice.MatSlice(F).init(
+            var source_output = lm.MatSlice(F).init(
                 &source_values,
                 buildconfig.config.max_image_channels,
                 1,
@@ -279,7 +284,7 @@ pub fn PipeKernel(comptime N: usize) type {
 
         pub fn shadeSIMD(
             comptime coord_space: geometrykernels.CoordSpace,
-            ctx_shade: shadertypes.ShadeContext,
+            ctx_shade: luca.shadertypes.ShadeContext,
             v_mask_active: VecSB,
             v_weights: [N]VecSF,
             v_xi: VecSF,
@@ -287,8 +292,8 @@ pub fn PipeKernel(comptime N: usize) type {
             v_nodes_inv_z: [N]VecSF,
             v_subpx_z: VecSF,
             pipe_buf: *const LocalBuff,
-            pipe: *const shadertypes.ShaderPipePrepared,
-            spx_image_scratch: *matslice.MatSlice(F),
+            pipe: *const luca.shadertypes.ShaderPipePrepared,
+            spx_image_scratch: *lm.MatSlice(F),
         ) void {
             const hit = pipe_buf.completeHitSIMD(
                 coord_space,
@@ -299,7 +304,7 @@ pub fn PipeKernel(comptime N: usize) type {
                 pipe.hit_geometry.selection,
             );
 
-            var registers_out: shaderpipe.RegistersOutputSIMD = .{};
+            var registers_out: luca.shaderpipe.RegistersOutputSIMD = .{};
             var stage_ctx = ctx_shade;
 
             for (pipe.stages, 0..) |*stage, si| {
@@ -365,7 +370,7 @@ pub fn PipeKernel(comptime N: usize) type {
                         spx_image_scratch.slice[idx + lane] = lanes[lane];
                     };
                 } else {
-                    simdops.storeMaskedVecSF(
+                    luca.simdops.storeMaskedVecSF(
                         spx_image_scratch.slice,
                         idx,
                         v_mask_active,
@@ -380,11 +385,11 @@ pub fn PipeKernel(comptime N: usize) type {
 fn shadeSource(
     comptime N: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    ctx: shadertypes.ShadeContext,
+    ctx: luca.shadertypes.ShadeContext,
     interp: meshhit.MeshHit(N),
-    buf: *const shadertypes.LocalShaderBuff(N),
-    source: *const shadertypes.PipeSourcePrepared,
-    scratch: *matslice.MatSlice(F),
+    buf: *const luca.shadertypes.LocalShaderBuff(N),
+    source: *const luca.shadertypes.PipeSourcePrepared,
+    scratch: *lm.MatSlice(F),
 ) void {
     switch (source.*) {
         .speckle => |*s| {
@@ -399,6 +404,16 @@ fn shadeSource(
         },
         .nodal => |*s| {
             shaderkernels.NodalKernel(N).shade(
+                coord_space,
+                ctx,
+                interp.getRasterHit(),
+                buf,
+                s,
+                scratch,
+            );
+        },
+        .elem => |*s| {
+            shaderkernels.ElemKernel(N).shade(
                 coord_space,
                 ctx,
                 interp.getRasterHit(),
@@ -513,7 +528,7 @@ fn shadeSource(
 fn shadeSourceSIMD(
     comptime N: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    ctx: shadertypes.ShadeContext,
+    ctx: luca.shadertypes.ShadeContext,
     mask: VecSB,
     weights: [N]VecSF,
     xi: VecSF,
@@ -521,8 +536,8 @@ fn shadeSourceSIMD(
     inv_z: [N]VecSF,
     subpx_z: VecSF,
     hit: meshhit.MeshHitGeomSIMD,
-    buf: *const shadertypes.LocalShaderBuff(N),
-    source: *const shadertypes.PipeSourcePrepared,
+    buf: *const luca.shadertypes.LocalShaderBuff(N),
+    source: *const luca.shadertypes.PipeSourcePrepared,
     sink: anytype,
 ) void {
     switch (source.*) {
@@ -542,6 +557,21 @@ fn shadeSourceSIMD(
         },
         .nodal => |*s| {
             shaderkernels.NodalKernel(N).shadeSIMDTo(
+                coord_space,
+                ctx,
+                mask,
+                weights,
+                xi,
+                eta,
+                inv_z,
+                subpx_z,
+                buf,
+                s,
+                sink,
+            );
+        },
+        .elem => |*s| {
+            shaderkernels.ElemKernel(N).shadeSIMDTo(
                 coord_space,
                 ctx,
                 mask,
@@ -713,18 +743,18 @@ fn shadeSourceSIMD(
 
 // Keep dispatch on the speckle path without adding state to other pipes. The index is
 // immutable for the stage; SIMD dispatches the entire packet, not individual lanes.
-fn samplePipeSpeckleScal(u: F, v: F, resources: *const speckleops.Resources) F {
+fn samplePipeSpeckleScal(u: F, v: F, resources: *const luca.speckleops.Resources) F {
     @setEvalBranchQuota(buildconfig.comptime_eval_branch_quota);
     return switch (resources.kernel_index.?) {
-        inline 0...speckleops.kernel_configs.len - 1 => |index| speckleops.Kernel(index).sampleScal(u, v, resources),
+        inline 0...luca.speckleops.kernel_configs.len - 1 => |index| luca.speckleops.Kernel(index).sampleScal(u, v, resources),
         else => unreachable,
     };
 }
 
-fn samplePipeSpeckleSIMD(u: VecSF, v: VecSF, active: VecSB, resources: *const speckleops.Resources) VecSF {
+fn samplePipeSpeckleSIMD(u: VecSF, v: VecSF, active: VecSB, resources: *const luca.speckleops.Resources) VecSF {
     @setEvalBranchQuota(buildconfig.comptime_eval_branch_quota);
     return switch (resources.kernel_index.?) {
-        inline 0...speckleops.kernel_configs.len - 1 => |index| speckleops.Kernel(index).sampleSIMD(u, v, active, resources),
+        inline 0...luca.speckleops.kernel_configs.len - 1 => |index| luca.speckleops.Kernel(index).sampleSIMD(u, v, active, resources),
         else => unreachable,
     };
 }
@@ -747,7 +777,7 @@ test "MeshHit shares selected geometry with scalar and SIMD stages" {
         .xi = 0.3,
         .eta = 0.5,
     };
-    var selection = meshhit.MeshHitSelection.empty;
+    var selection = luca.meshhit.MeshHitSelection.empty;
     const empty_hit = buff.completeHit(.raster, base, selection);
     try std.testing.expect(empty_hit.coords_ref == null);
     try std.testing.expect(empty_hit.coords_def == null);
@@ -781,27 +811,17 @@ test "MeshHit shares selected geometry with scalar and SIMD stages" {
 
 test "speckle pipe dispatch preserves hit geometry and exact unclamped source values" {
     const N = 3;
-    const cameraprojops = @import("cameraprojops.zig");
-    const cameratypes = @import("cameratypes.zig");
     const meshpipeline = @import("meshpipeline.zig");
-    const meshtypes = @import("meshtypes.zig");
-    const ndarray = @import("ndarray.zig");
-    const parachunkexec = @import("parachunkexec.zig");
     const rasterconfig = @import("rasterconfig.zig");
-    const rendergroups = @import("rendergroups.zig");
     const report = @import("report.zig");
-    const rotation = @import("rotation.zig");
-    const speckleparams = @import("speckleparams.zig");
-    const validatearrays = @import("validatearrays.zig");
     const validateinput = @import("validateinput.zig");
-    const vecstack = @import("vecstack.zig");
 
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
     var uv_data = [_]F{ 0, 0, 1, 0, 0, 1 };
-    const uvs = try ndarray.NDArray(F).init(alloc, &uv_data, &.{ N, 2 });
-    const registers = [_]shaderpipe.Register{
+    const uvs = try lm.NDArray(F).init(alloc, &uv_data, &.{ N, 2 });
+    const registers = [_]luca.Register{
         .{ .kind = .channel, .index = 0 },
         .{ .kind = .channel, .index = 1 },
         .{ .kind = .channel, .index = 2 },
@@ -810,11 +830,11 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
         .{ .kind = .constant, .index = 2 },
     };
     // Both hits stay near the UV origin, outside the hard disks and below the Perlin threshold.
-    const params = [_]speckleparams.SpeckleParams{
+    const params = [_]luca.SpeckleParams{
         .{ .disk = .{ .coverage = 0.05, .radius = 8, .background = 0.25 } },
         .{ .perlin = .{ .cell_size = 64, .threshold = 0.5, .transition_width = 0, .background = 0.75 } },
     };
-    var stages: [3]shadertypes.ShaderPipeStageInput = undefined;
+    var stages: [3]luca.ShaderPipeStageInput = undefined;
     for (stages[0..2], registers[0..2], params) |*stage, dest, param| {
         stage.* = .{ .shader = .{
             .shader = .{ .speckle = .{
@@ -837,7 +857,7 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
         .register_dest = registers[2],
     } };
     // Distinct weights and source values make the result sensitive to destination swaps.
-    const operations = [_]shaderpipe.ResolverOp{
+    const operations = [_]luca.ResolverOp{
         .{ .load = registers[0] },
         .{ .load = registers[1] },
         .{ .load = registers[4] },
@@ -853,41 +873,41 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
     };
     var coords = [_]F{ 2, 0, 0, 4, 0, 0, 6, 2, 0 };
     var connect = [_]usize{ 0, 1, 2 };
-    const mesh: meshtypes.MeshInput = .{
+    const mesh: luca.MeshInput = .{
         .mesh_type = .tri3,
-        .coords = meshtypes.Coords.init(&coords, N),
-        .connect = meshtypes.Connect.init(&connect, 1, N),
+        .coords = luca.Coords.init(&coords, N),
+        .connect = luca.Connect.init(&connect, 1, N),
         .disp = null,
         .shaders = .{ .mono_pipe = .{
             .stages = &stages,
             .resolver = .{ .expression = .{ .operations = &operations, .constants = &.{ 0.125, 2, 4 } } },
         } },
     };
-    const camera_input: cameratypes.CameraInput = .{
+    const camera_input: luca.CameraInput = .{
         .pixels_num = .{ 32, 32 },
         .pixels_size = .{ 0.25, 0.25 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 4, 1, 4 }),
-        .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initSlice(&.{ 4, 1, 0 }),
+        .pos_world = luca.Vec3F.initSlice(&.{ 4, 1, 4 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initSlice(&.{ 4, 1, 0 }),
         .focal_length = 4,
         .sub_sample = 1,
     };
     const config: rasterconfig.RasterConfig = .{};
-    const groups = [_]rendergroups.RenderGroup{.{ .io = std.testing.io, .workers = 1 }};
+    const groups = [_]luca.rendergroups.RenderGroup{.{ .io = std.testing.io, .workers = 1 }};
     _ = try validateinput.checkRenderInps(&groups, &.{camera_input}, &.{mesh}, config, null, false, null);
-    try validatearrays.checkRenderArrs(&.{mesh});
+    try luca.validatearrays.checkRenderArrs(&.{mesh});
     const mesh_static = try meshpipeline.createMeshStaticFromInput(alloc, &mesh, .initOne(.mono));
-    const camera = try cameraprojops.CameraPrepared.init(alloc, camera_input);
-    var exec = parachunkexec.ParaChunkExecutor.init(std.testing.io, 1);
+    const camera = try luca.cameraprojops.CameraPrepared.init(alloc, camera_input);
+    var exec = luca.parachunkexec.ParaChunkExecutor.init(std.testing.io, 1);
     var timing: report.GeomTimes = .{};
     const frame = try meshpipeline.prepMeshFrame(alloc, &exec, 1, &camera, config, &mesh_static, 0, &timing);
     try std.testing.expectEqual(@as(usize, 1), frame.elems_in_image);
-    const pipe = frame.mesh.shaders.mono.?.pipe;
+    const pipe = frame.mesh.?.shaders.mono.?.pipe;
     try std.testing.expect(pipe.hit_geometry.selection.contains(.coords_ref));
     const K = PipeKernel(N);
     var buff: K.LocalBuff = .{};
     buff.load(&pipe, 0, 0);
-    const ctx: shadertypes.ShadeContext = .{
+    const ctx: luca.shadertypes.ShadeContext = .{
         .frame_idx = 0,
         .elem_idx = 0,
         .fields_num = 1,
@@ -897,7 +917,7 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
         .global_suby = 0,
         .simd_full_vector_store_safe = false,
     };
-    const Direct = shaderkernels.SpeckleKernel(N, speckleconfig.sampleConfigIndex(
+    const Direct = shaderkernels.SpeckleKernel(N, luca.speckleconfig.sampleConfigIndex(
         buildconfig.enable_all_evaluators,
         .classified_binned,
     ));
@@ -905,7 +925,7 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
     try std.testing.expect(direct.resources.kernel_index != pipe.stages[1].shader.shader.speckle.resources.kernel_index);
     const weighted_speckles: F = 2.5 + 2 * 4.5;
     var values: [S]F = @splat(-1);
-    var output = matslice.MatSlice(F).init(&values, 1, S);
+    var output = lm.MatSlice(F).init(&values, 1, S);
     const hit: K.Hit = .{
         .weights = .{ 0.5, 0.25, 0.25 },
         .nodes_inv_z = .{ 1, 1, 1 },

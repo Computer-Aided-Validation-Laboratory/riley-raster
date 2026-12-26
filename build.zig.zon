@@ -1,9 +1,14 @@
 .{
     .name = .riley,
-    .version = "2026.12.2",
+    .version = "2026.12.3",
     .fingerprint = 0x7380980579fcd8b7, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.1",
-    .dependencies = .{},
+    .dependencies = .{
+        .luca = .{
+            .url = "git+https://github.com/Computer-Aided-Validation-Laboratory/luca-render.git?ref=v2026.12.1#86c825a9d14c18b451dee440b1ab54f558549235",
+            .hash = "luca_render-2026.12.1-qONOrcEgGAARHiv8_YV7iY0vDYenPQMslA8igVGJtiVF",
+        },
+    },
     .paths = .{
         "LICENSE",
         "README.md",

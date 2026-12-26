@@ -28,8 +28,8 @@ named test suites follow [Programs and tutorials](#programs-and-tutorials).
   qualify external declarations inside their implementation bodies.
 - The public Zig API is assembled explicitly in `api/core.zig` and exposed
   through `api.zig`, the `riley` module root for external consumers. Repository
-  demos import `riley/zig/api.zig` by relative path so standalone `zig run` works;
-  build wrappers supply configuration without a named Riley dependency.
+  demos import `riley/zig/api.zig` by relative path. Run them through `zig build`
+  so the build supplies Luca and the selected configuration.
   Public load/save, numerical, and operation namespaces are assembled in `api/dataio.zig`,
   `api/maths.zig`, and `api/ops.zig`. Do not add `usingnamespace` or duplicate
   implementation types in the public API.

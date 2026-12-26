@@ -7,6 +7,7 @@ build/
 file-out/
 .zig-cache/
 zig-out/
+zig-pkg/
 out/
 out_riley_py/
 out-riley-py/
@@ -303,3 +304,6 @@ pip-wheel-metadata/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 !verif/assets/**/*.csv
+
+!/data/FE/cylinder/
+!/data/FE/cylinder/**

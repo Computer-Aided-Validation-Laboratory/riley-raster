@@ -6,8 +6,8 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const rendergroups = @import("riley/zig/rendergroups.zig");
 const std = @import("std");
+const luca = @import("luca");
 
 const benchargs = @import("dev_support/benchargs.zig");
 const benchdicuq = @import("dev_support/benchdicuq.zig");
@@ -115,7 +115,7 @@ pub fn main(init: std.process.Init) !void {
         outer_alloc.free(managed_ios);
     }
     const render_groups = try outer_alloc.alloc(
-        rendergroups.RenderGroup,
+        luca.rendergroups.RenderGroup,
         bench_args.render_group_count,
     );
     defer outer_alloc.free(render_groups);

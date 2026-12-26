@@ -6,54 +6,55 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const shaderfunc = @import("../riley/zig/shaderfunc.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const common_full = @import("../dev_support/fullfixtures.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const imageops = @import("../riley/zig/imageops.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shaderpipe = @import("../riley/zig/shaderpipe.zig");
-const normals = @import("../riley/zig/normals.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const FullNodalCase = struct {
     is_rgb: bool,
-    scaling: imageops.ScaleStrategy,
-    scale_over: shadertypes.ScaleOver,
-    normal_type: normals.NormalType = .none,
+    scaling: luca.ScaleStrategy,
+    scale_over: luca.ScaleOver,
+    normal_type: luca.NormalType = .none,
+};
+
+pub const FullElemCase = struct {
+    is_rgb: bool,
+    scaling: luca.ScaleStrategy,
+    scale_over: luca.ScaleOver,
+    normal_type: luca.NormalType = .none,
 };
 
 pub const FullTexCase = struct {
     is_rgb: bool,
     dtype: enum { u8, u16, f64 },
-    normal_type: normals.NormalType = .none,
+    normal_type: luca.NormalType = .none,
 };
 
 pub const FullFuncCase = struct {
     is_rgb: bool,
-    builtin: shaderfunc.FuncShaderBuiltin,
-    coord: shaderfunc.FuncCoordMode,
-    normal_type: normals.NormalType = .none,
+    builtin: luca.FuncShaderBuiltin,
+    coord: luca.FuncCoordMode,
+    normal_type: luca.NormalType = .none,
 };
 
 pub const FullShaderCase = union(enum) {
     nodal: FullNodalCase,
+    elem: FullElemCase,
     tex: FullTexCase,
     func: FullFuncCase,
 
     pub fn isRgb(self: FullShaderCase) bool {
         return switch (self) {
             .nodal => |n| n.is_rgb,
+            .elem => |e| e.is_rgb,
             .tex => |t| t.is_rgb,
             .func => |f| f.is_rgb,
         };
@@ -62,7 +63,7 @@ pub const FullShaderCase = union(enum) {
     pub fn formatDirName(
         self: FullShaderCase,
         allocator: std.mem.Allocator,
-        elem: gk.MeshType,
+        elem: luca.MeshType,
     ) ![]const u8 {
         const elem_str = switch (elem) {
             .tri3opt => "tri3",
@@ -82,11 +83,34 @@ pub const FullShaderCase = union(enum) {
                 const norm_str = switch (n.normal_type) {
                     .none => "normnone",
                     .avg => "normavg",
+                    .angle_avg => "normangleavg",
                     .exact => "normexact",
                 };
                 return std.fmt.allocPrint(
                     allocator,
                     "scene0_{s}_nodal_{s}_{s}_{s}",
+                    .{ elem_str, colour_str, scale_str, norm_str },
+                );
+            },
+            .elem => |e| {
+                const colour_str = if (e.is_rgb) "rgb" else "mono";
+                const scale_str = switch (e.scaling) {
+                    .none => "scalenone",
+                    .auto => switch (e.scale_over) {
+                        .within_frames => "scalewithin",
+                        .over_frames => "scaleover",
+                    },
+                    else => "scalenone",
+                };
+                const norm_str = switch (e.normal_type) {
+                    .none => "normnone",
+                    .avg => "normavg",
+                    .angle_avg => "normangleavg",
+                    .exact => "normexact",
+                };
+                return std.fmt.allocPrint(
+                    allocator,
+                    "scene0_{s}_elem_{s}_{s}_{s}",
                     .{ elem_str, colour_str, scale_str, norm_str },
                 );
             },
@@ -96,6 +120,7 @@ pub const FullShaderCase = union(enum) {
                 const norm_str = switch (t.normal_type) {
                     .none => "normnone",
                     .avg => "normavg",
+                    .angle_avg => "normangleavg",
                     .exact => "normexact",
                 };
                 return std.fmt.allocPrint(
@@ -116,6 +141,7 @@ pub const FullShaderCase = union(enum) {
                 const norm_str = switch (f.normal_type) {
                     .none => "normnone",
                     .avg => "normavg",
+                    .angle_avg => "normangleavg",
                     .exact => "normexact",
                 };
                 return std.fmt.allocPrint(
@@ -131,24 +157,24 @@ pub const FullShaderCase = union(enum) {
 fn createShaders(
     allocator: std.mem.Allocator,
     is_rgb: bool,
-    sphere_source: shadertypes.PipeSourceInput,
-    cyl_source: shadertypes.PipeSourceInput,
-    sphere_mono: shadertypes.ShaderMonoInput,
-    cyl_mono: shadertypes.ShaderMonoInput,
-) !struct { shadertypes.MeshShaderSetInput, shadertypes.MeshShaderSetInput } {
+    sphere_source: luca.PipeSourceInput,
+    cyl_source: luca.PipeSourceInput,
+    sphere_mono: luca.ShaderMonoInput,
+    cyl_mono: luca.ShaderMonoInput,
+) !struct { luca.MeshShaderSetInput, luca.MeshShaderSetInput } {
     if (is_rgb) {
-        const s1_stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        s1_stages[0] = shaderops.stageSource(sphere_source);
-        const s2_stages = try allocator.alloc(shadertypes.ShaderPipeStageInput, 1);
-        s2_stages[0] = shaderops.stageSource(cyl_source);
+        const s1_stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        s1_stages[0] = luca.shaderops.stageSource(sphere_source);
+        const s2_stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
+        s2_stages[0] = luca.shaderops.stageSource(cyl_source);
         return .{
             .{ .rgb_pipe = .{
                 .stages = s1_stages,
-                .resolver = .{ .identity = shaderpipe.identity_channels_3[0..3] },
+                .resolver = .{ .identity = luca.shaderpipe.identity_channels_3[0..3] },
             } },
             .{ .rgb_pipe = .{
                 .stages = s2_stages,
-                .resolver = .{ .identity = shaderpipe.identity_channels_3[0..3] },
+                .resolver = .{ .identity = luca.shaderpipe.identity_channels_3[0..3] },
             } },
         };
     } else {
@@ -161,7 +187,7 @@ fn createShaders(
 
 pub fn buildShaderCaseMeshes(
     allocator: std.mem.Allocator,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     prep: *const common_full.Scene0Prepared,
     textures: *const common_full.FullTextures,
     case: FullShaderCase,
@@ -177,23 +203,23 @@ pub fn buildShaderCaseMeshes(
             else
                 prep.cylinder_temp;
 
-            const sphere_input = shadertypes.NodalInput{
+            const sphere_input = luca.NodalInput{
                 .field = sphere_field,
                 .output_gain = if (n.scaling == .none) 1.0 else 255.0,
                 .scaling = n.scaling,
                 .scale_over = n.scale_over,
             };
-            const cyl_input = shadertypes.NodalInput{
+            const cyl_input = luca.NodalInput{
                 .field = cyl_field,
                 .output_gain = if (n.scaling == .none) 1.0 else 255.0,
                 .scaling = n.scaling,
                 .scale_over = n.scale_over,
             };
 
-            const sphere_source: shadertypes.PipeSourceInput = .{ .nodal = sphere_input };
-            const cyl_source: shadertypes.PipeSourceInput = .{ .nodal = cyl_input };
-            const sphere_mono: shadertypes.ShaderMonoInput = .{ .nodal = sphere_input };
-            const cyl_mono: shadertypes.ShaderMonoInput = .{ .nodal = cyl_input };
+            const sphere_source: luca.PipeSourceInput = .{ .nodal = sphere_input };
+            const cyl_source: luca.PipeSourceInput = .{ .nodal = cyl_input };
+            const sphere_mono: luca.ShaderMonoInput = .{ .nodal = sphere_input };
+            const cyl_mono: luca.ShaderMonoInput = .{ .nodal = cyl_input };
 
             const shaders = try createShaders(
                 allocator,
@@ -223,13 +249,80 @@ pub fn buildShaderCaseMeshes(
                 },
             };
         },
+        .elem => |e| {
+            const sphere_nodal = if (e.is_rgb)
+                prep.sphere_rgb
+            else
+                prep.sphere_temp;
+            const cyl_nodal = if (e.is_rgb)
+                prep.cylinder_rgb
+            else
+                prep.cylinder_temp;
+
+            const sphere_field = try buildElemFieldFromNodal(
+                allocator,
+                &prep.sphere_connect,
+                &sphere_nodal,
+            );
+            const cyl_field = try buildElemFieldFromNodal(
+                allocator,
+                &prep.cylinder_connect,
+                &cyl_nodal,
+            );
+
+            const sphere_input = luca.ElemInput{
+                .field = sphere_field,
+                .output_gain = if (e.scaling == .none) 1.0 else 255.0,
+                .scaling = e.scaling,
+                .scale_over = e.scale_over,
+            };
+            const cyl_input = luca.ElemInput{
+                .field = cyl_field,
+                .output_gain = if (e.scaling == .none) 1.0 else 255.0,
+                .scaling = e.scaling,
+                .scale_over = e.scale_over,
+            };
+
+            const sphere_source: luca.PipeSourceInput = .{ .elem = sphere_input };
+            const cyl_source: luca.PipeSourceInput = .{ .elem = cyl_input };
+            const sphere_mono: luca.ShaderMonoInput = .{ .elem = sphere_input };
+            const cyl_mono: luca.ShaderMonoInput = .{ .elem = cyl_input };
+
+            const shaders = try createShaders(
+                allocator,
+                e.is_rgb,
+                sphere_source,
+                cyl_source,
+                sphere_mono,
+                cyl_mono,
+            );
+
+            return [_]MeshInput{
+                .{
+                    .mesh_type = mesh_type,
+                    .normal_type = e.normal_type,
+                    .coords = prep.sphere_coords,
+                    .connect = prep.sphere_connect,
+                    .disp = prep.sphere_disp,
+                    .shaders = shaders[0],
+                },
+                .{
+                    .mesh_type = mesh_type,
+                    .normal_type = e.normal_type,
+                    .coords = prep.cylinder_coords,
+                    .connect = prep.cylinder_connect,
+                    .disp = prep.cylinder_disp,
+                    .shaders = shaders[1],
+                },
+            };
+        },
         .tex => |t| {
-            const samp_cfg = textypes.TexSampConfig{
+            const samp_cfg = luca.TexSampConfig{
                 .sample = .cubic_catmull_rom,
                 .mode = .direct,
             };
 
-            const sphere_source: shadertypes.PipeSourceInput = switch (t.dtype) {
+            const sphere_source: luca.PipeSourceInput = switch (t.dtype) {
                 .u8 => .{ .tex_rgb_u8 = .{
                     .uvs = prep.sphere_uvs.array,
                     .tex = textures.tex_u8_rgb,
@@ -246,7 +339,7 @@ pub fn buildShaderCaseMeshes(
                     .samp_cfg = samp_cfg,
                 } },
             };
-            const cyl_source: shadertypes.PipeSourceInput = switch (t.dtype) {
+            const cyl_source: luca.PipeSourceInput = switch (t.dtype) {
                 .u8 => .{ .tex_rgb_u8 = .{
                     .uvs = prep.cylinder_uvs.array,
                     .tex = textures.tex_u8_rgb,
@@ -264,7 +357,7 @@ pub fn buildShaderCaseMeshes(
                 } },
             };
 
-            const sphere_mono: shadertypes.ShaderMonoInput = switch (t.dtype) {
+            const sphere_mono: luca.ShaderMonoInput = switch (t.dtype) {
                 .u8 => .{ .tex_u8 = .{
                     .uvs = prep.sphere_uvs.array,
                     .tex = textures.tex_u8_mono,
@@ -281,7 +374,7 @@ pub fn buildShaderCaseMeshes(
                     .samp_cfg = samp_cfg,
                 } },
             };
-            const cyl_mono: shadertypes.ShaderMonoInput = switch (t.dtype) {
+            const cyl_mono: luca.ShaderMonoInput = switch (t.dtype) {
                 .u8 => .{ .tex_u8 = .{
                     .uvs = prep.cylinder_uvs.array,
                     .tex = textures.tex_u8_mono,
@@ -328,7 +421,7 @@ pub fn buildShaderCaseMeshes(
             };
         },
         .func => |f| {
-            const params = shaderfunc.FuncShaderParams{
+            const params = luca.FuncShaderParams{
                 .settings = switch (f.builtin) {
                     .constant => .{ .constant = .{} },
                     .linear => .{ .linear = .{} },
@@ -346,7 +439,7 @@ pub fn buildShaderCaseMeshes(
                 prep.sphere_uvs.array
             else
                 null;
-            const sphere_func_input = shadertypes.FuncInput{
+            const sphere_func_input = luca.FuncInput{
                 .uvs = sphere_uvs,
                 .coord_mode = f.coord,
                 .builtin = f.builtin,
@@ -356,23 +449,23 @@ pub fn buildShaderCaseMeshes(
                 prep.cylinder_uvs.array
             else
                 null;
-            const cyl_func_input = shadertypes.FuncInput{
+            const cyl_func_input = luca.FuncInput{
                 .uvs = cyl_uvs,
                 .coord_mode = f.coord,
                 .builtin = f.builtin,
                 .params = params,
             };
 
-            const sphere_source: shadertypes.PipeSourceInput = .{
+            const sphere_source: luca.PipeSourceInput = .{
                 .func_rgb = sphere_func_input,
             };
-            const cyl_source: shadertypes.PipeSourceInput = .{
+            const cyl_source: luca.PipeSourceInput = .{
                 .func_rgb = cyl_func_input,
             };
-            const sphere_mono: shadertypes.ShaderMonoInput = .{
+            const sphere_mono: luca.ShaderMonoInput = .{
                 .func = sphere_func_input,
             };
-            const cyl_mono: shadertypes.ShaderMonoInput = .{
+            const cyl_mono: luca.ShaderMonoInput = .{
                 .func = cyl_func_input,
             };
 
@@ -405,4 +498,31 @@ pub fn buildShaderCaseMeshes(
             };
         },
     }
+}
+
+fn buildElemFieldFromNodal(
+    allocator: std.mem.Allocator,
+    connect: *const luca.Connect,
+    nodal_field: *const luca.Field,
+) !luca.Field {
+    const time_n = nodal_field.getTimeN();
+    const elems_num = connect.getElemsNum();
+    const fields_n = nodal_field.getFieldsN();
+    const nodes_per_elem = connect.getNodesPerElem();
+    const inv_nodes: F = 1.0 / @as(F, @floatFromInt(nodes_per_elem));
+
+    var elem_field = try luca.Field.initAlloc(allocator, time_n, elems_num, fields_n);
+    for (0..time_n) |tt| {
+        for (0..elems_num) |ee| {
+            const elem_nodes = connect.getElem(ee);
+            for (0..@as(usize, fields_n)) |ff| {
+                var sum: F = 0.0;
+                for (elem_nodes) |node_idx| {
+                    sum += nodal_field.array.get(&.{ tt, node_idx, ff });
+                }
+                elem_field.array.set(&.{ tt, ee, ff }, sum * inv_nodes);
+            }
+        }
+    }
+    return elem_field;
 }

@@ -6,31 +6,22 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("cameratypes.zig");
-const meshtypes = @import("meshtypes.zig");
-const meshsubtess = @import("meshsubtess.zig");
 const std = @import("std");
-const ndarray = @import("ndarray.zig");
-const buildconfig = @import("buildconfig.zig");
-const vecstack = @import("vecstack.zig");
-const rotation = @import("rotation.zig");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 
-const cameraprojops = @import("cameraprojops.zig");
+const buildconfig = @import("buildconfig.zig");
+
+const meshtypes = @import("meshtypes.zig");
+
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const elemtilebinning_globbuff = @import("elemtilebinning_globbuff.zig");
 const meshpipeline = @import("meshpipeline.zig");
-const shaderops = @import("shaderops.zig");
-const shadertypes = @import("shadertypes.zig");
-const distortbounds = @import("distortbounds.zig");
 
-const imageio = @import("imageio.zig");
-const parachunkexec = @import("parachunkexec.zig");
 const saveoverlap = @import("saveoverlap.zig");
 const scalingpolicy = @import("scalingpolicy.zig");
-const rendergroups = @import("rendergroups.zig");
 const report = @import("report.zig");
-const validatearrays = @import("validatearrays.zig");
 const validateinput = @import("validateinput.zig");
 
 const geometrykernels = @import("geometrykernels.zig");
@@ -49,7 +40,7 @@ pub const RasterAdvancedOptions = struct {
     render_groups: union(enum) {
         from_config,
         /// Borrow caller-owned groups, which must stay valid until rendering returns.
-        supplied: []const rendergroups.RenderGroup,
+        supplied: []const luca.rendergroups.RenderGroup,
     } = .from_config,
     /// Optional benchmark destination in frame-major, camera-minor order.
     bench_capture: ?[]report.FrameBenchCapture = null,
@@ -67,11 +58,11 @@ pub const RasterAdvancedOptions = struct {
 pub fn raster(
     outer_alloc: std.mem.Allocator,
     user_io: std.Io,
-    cam_inps: []const cameratypes.CameraInput,
-    meshes: []const meshtypes.MeshInput,
+    cam_inps: []const luca.CameraInput,
+    meshes: []const luca.MeshInput,
     config: rasterconfig.RasterConfig,
     out_dir_path: ?[]const u8,
-) !?ndarray.NDArray(F) {
+) !?lm.NDArray(F) {
     return rasterAdvanced(
         outer_alloc,
         user_io,
@@ -88,11 +79,11 @@ pub fn raster(
 pub fn rasterInto(
     outer_alloc: std.mem.Allocator,
     user_io: std.Io,
-    cam_inps: []const cameratypes.CameraInput,
-    meshes: []const meshtypes.MeshInput,
+    cam_inps: []const luca.CameraInput,
+    meshes: []const luca.MeshInput,
     config: rasterconfig.RasterConfig,
     out_dir_path: ?[]const u8,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
 ) !void {
     try rasterAdvancedInto(
         outer_alloc,
@@ -109,21 +100,21 @@ pub fn rasterInto(
 pub fn rasterAdvanced(
     outer_alloc: std.mem.Allocator,
     user_io: std.Io,
-    cam_inps: []const cameratypes.CameraInput,
-    meshes: []const meshtypes.MeshInput,
+    cam_inps: []const luca.CameraInput,
+    meshes: []const luca.MeshInput,
     config: rasterconfig.RasterConfig,
     out_dir_path: ?[]const u8,
     options: RasterAdvancedOptions,
-) !?ndarray.NDArray(F) {
+) !?lm.NDArray(F) {
     try checkSceneCounts(meshes.len, cam_inps.len);
 
-    var managed_groups: ?rendergroups.ManagedRenderGroups = null;
+    var managed_groups: ?luca.rendergroups.ManagedRenderGroups = null;
     defer if (managed_groups) |*groups| groups.deinit(outer_alloc);
 
-    const render_groups: []const rendergroups.RenderGroup = switch (options.render_groups) {
+    const render_groups: []const luca.rendergroups.RenderGroup = switch (options.render_groups) {
         .from_config => blk: {
             const plan = resolveRenderParallelPlan(cam_inps, meshes, config);
-            managed_groups = try rendergroups.ManagedRenderGroups.init(
+            managed_groups = try luca.rendergroups.ManagedRenderGroups.init(
                 outer_alloc,
                 null,
                 plan.total_threads,
@@ -146,11 +137,11 @@ pub fn rasterAdvanced(
         options.bench_capture,
     );
 
-    var images_arr_opt: ?ndarray.NDArray(F) = null;
+    var images_arr_opt: ?lm.NDArray(F) = null;
     if (config.save_strategy == .memory or config.save_strategy == .both) {
-        images_arr_opt = try ndarray.NDArray(F).initFlat(
+        images_arr_opt = try luca.imageops.initImageBatchArray(
             outer_alloc,
-            valid_summary.img_dims[0..],
+            valid_summary.img_dims,
         );
     }
     errdefer if (images_arr_opt) |*images_arr| {
@@ -179,22 +170,22 @@ pub fn rasterAdvanced(
 pub fn rasterAdvancedInto(
     outer_alloc: std.mem.Allocator,
     user_io: std.Io,
-    cam_inps: []const cameratypes.CameraInput,
-    meshes: []const meshtypes.MeshInput,
+    cam_inps: []const luca.CameraInput,
+    meshes: []const luca.MeshInput,
     config: rasterconfig.RasterConfig,
     out_dir_path: ?[]const u8,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
     options: RasterAdvancedOptions,
 ) !void {
     try checkSceneCounts(meshes.len, cam_inps.len);
 
-    var managed_groups: ?rendergroups.ManagedRenderGroups = null;
+    var managed_groups: ?luca.rendergroups.ManagedRenderGroups = null;
     defer if (managed_groups) |*groups| groups.deinit(outer_alloc);
 
-    const render_groups: []const rendergroups.RenderGroup = switch (options.render_groups) {
+    const render_groups: []const luca.rendergroups.RenderGroup = switch (options.render_groups) {
         .from_config => blk: {
             const plan = resolveRenderParallelPlan(cam_inps, meshes, config);
-            managed_groups = try rendergroups.ManagedRenderGroups.init(
+            managed_groups = try luca.rendergroups.ManagedRenderGroups.init(
                 outer_alloc,
                 null,
                 plan.total_threads,
@@ -253,8 +244,8 @@ pub fn getThreadedIo(
 /// Return the image batch shape `[camera][frame][channel][row][column]`.
 /// Cameras follow input order; channel, row and column extents are their scene-wide maxima.
 pub fn calcAllFramesImageDims(
-    cam_inps: []const cameratypes.CameraInput,
-    meshes: []const meshtypes.MeshInput,
+    cam_inps: []const luca.CameraInput,
+    meshes: []const luca.MeshInput,
     config: rasterconfig.RasterConfig,
 ) ![5]usize {
     try checkSceneCounts(meshes.len, cam_inps.len);
@@ -270,7 +261,7 @@ pub fn calcAllFramesImageDims(
     for (cam_inps) |camera| {
         var compatible = false;
         for (meshes) |mesh| {
-            if (shaderops.hasShader(mesh.shaders, camera.render_format)) {
+            if (luca.shaderops.hasShader(mesh.shaders, camera.render_format)) {
                 compatible = true;
             }
         }
@@ -301,8 +292,8 @@ pub fn checkSceneCounts(meshes_len: usize, cameras_len: usize) error{ NoMeshes, 
 }
 
 fn resolveRenderParallelPlan(
-    cam_inps: []const cameratypes.CameraInput,
-    meshes: []const meshtypes.MeshInput,
+    cam_inps: []const luca.CameraInput,
+    meshes: []const luca.MeshInput,
     config: rasterconfig.RasterConfig,
 ) scalingpolicy.RenderParallelPlan {
     const num_time = meshpipeline.countFrames(meshes, cam_inps);
@@ -325,12 +316,12 @@ fn resolveRenderParallelPlan(
 fn rasterIntoValidated(
     outer_alloc: std.mem.Allocator,
     user_io: std.Io,
-    render_groups: []const rendergroups.RenderGroup,
-    cam_inps: []const cameratypes.CameraInput,
-    meshes: []const meshtypes.MeshInput,
+    render_groups: []const luca.rendergroups.RenderGroup,
+    cam_inps: []const luca.CameraInput,
+    meshes: []const luca.MeshInput,
     config: rasterconfig.RasterConfig,
     out_dir_path: ?[]const u8,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
     bench_capt: ?[]report.FrameBenchCapture,
     end_to_end_capt: ?*report.EndToEndTimes,
     valid_summary: validateinput.ValidSummary,
@@ -366,7 +357,7 @@ fn rasterIntoValidated(
 
     // Preprocess meshes once for all frames: sub-tessellate any mesh with `subtess_divs`.
     const time_start_subtess = report.timestamp(user_io, config.report_perf);
-    const effective_meshes = try meshsubtess.preprocessMeshes(static_alloc, meshes);
+    const effective_meshes = try luca.meshsubtess.preprocessMeshes(static_alloc, meshes);
     const time_end_subtess = report.timestamp(user_io, config.report_perf);
 
     // Init. static data across all frames - here we reshape uv's once if we have them so
@@ -451,11 +442,11 @@ fn rasterIntoValidated(
 }
 
 fn validateAndSummarise(
-    render_groups: []const rendergroups.RenderGroup,
-    cam_inps: []const cameratypes.CameraInput,
-    meshes: []const meshtypes.MeshInput,
+    render_groups: []const luca.rendergroups.RenderGroup,
+    cam_inps: []const luca.CameraInput,
+    meshes: []const luca.MeshInput,
     config: rasterconfig.RasterConfig,
-    imgs_arr: ?*ndarray.NDArray(F),
+    imgs_arr: ?*lm.NDArray(F),
     require_out_buff: bool,
     bench_capt: ?[]report.FrameBenchCapture,
 ) !validateinput.ValidSummary {
@@ -484,7 +475,7 @@ fn validateAndSummarise(
                 require_out_buff,
                 bench_capt,
             );
-            try validatearrays.checkRenderArrs(meshes);
+            try luca.validatearrays.checkRenderArrs(meshes);
             break :blk summary;
         },
     };
@@ -514,14 +505,14 @@ const FrameJobErrorState = struct {
 
 const OfflineDispatchShared = struct {
     outer_alloc: std.mem.Allocator,
-    cameras: []const cameraprojops.CameraPrepared,
+    cameras: []const luca.cameraprojops.CameraPrepared,
     config: rasterconfig.RasterConfig,
     out_dir: ?std.Io.Dir,
     out_dir_path: ?[]const u8,
     num_time: usize,
     num_fields: u8,
     camera_meshes: []const []const meshtypes.MeshStatic,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
     bench_capture: ?[]report.FrameBenchCapture,
     total_scene_elems: usize,
     batch_size: usize,
@@ -531,15 +522,15 @@ const OfflineDispatchShared = struct {
 
 fn dispatchFrameJobsOffline(
     outer_alloc: std.mem.Allocator,
-    render_groups: []const rendergroups.RenderGroup,
-    cameras: []const cameraprojops.CameraPrepared,
+    render_groups: []const luca.rendergroups.RenderGroup,
+    cameras: []const luca.cameraprojops.CameraPrepared,
     config: rasterconfig.RasterConfig,
     out_dir: ?std.Io.Dir,
     out_dir_path: ?[]const u8,
     num_time: usize,
     num_fields: u8,
     camera_meshes: []const []const meshtypes.MeshStatic,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
     bench_capture: ?[]report.FrameBenchCapture,
 ) !void {
     var err_state = FrameJobErrorState{};
@@ -584,7 +575,7 @@ fn dispatchFrameJobsOffline(
 }
 
 fn processOfflineRenderGroupThread(
-    render_group: rendergroups.RenderGroup,
+    render_group: luca.rendergroups.RenderGroup,
     shared: *OfflineDispatchShared,
 ) void {
     processOfflineRenderGroupLoop(render_group, shared) catch |err| {
@@ -593,7 +584,7 @@ fn processOfflineRenderGroupThread(
 }
 
 fn processOfflineRenderGroupLoop(
-    render_group: rendergroups.RenderGroup,
+    render_group: luca.rendergroups.RenderGroup,
     shared: *OfflineDispatchShared,
 ) !void {
     var group_arena = std.heap.ArenaAllocator.init(shared.outer_alloc);
@@ -669,14 +660,14 @@ fn processOfflineRenderGroupLoop(
 
 const InOrderDispatchShared = struct {
     outer_alloc: std.mem.Allocator,
-    cameras: []const cameraprojops.CameraPrepared,
+    cameras: []const luca.cameraprojops.CameraPrepared,
     config: rasterconfig.RasterConfig,
     out_dir: ?std.Io.Dir,
     out_dir_path: ?[]const u8,
     frame_idx: usize,
     num_fields: u8,
     camera_meshes: []const []const meshtypes.MeshStatic,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
     bench_capture: ?[]report.FrameBenchCapture,
     total_scene_elems: usize,
     batch_size: usize,
@@ -687,15 +678,15 @@ const InOrderDispatchShared = struct {
 
 fn dispatchFrameJobsInOrder(
     outer_alloc: std.mem.Allocator,
-    render_groups: []const rendergroups.RenderGroup,
-    cameras: []const cameraprojops.CameraPrepared,
+    render_groups: []const luca.rendergroups.RenderGroup,
+    cameras: []const luca.cameraprojops.CameraPrepared,
     config: rasterconfig.RasterConfig,
     out_dir: ?std.Io.Dir,
     out_dir_path: ?[]const u8,
     num_time: usize,
     num_fields: u8,
     camera_meshes: []const []const meshtypes.MeshStatic,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
     bench_capture: ?[]report.FrameBenchCapture,
 ) !void {
     const total_scene_elems = maxCameraMeshElems(camera_meshes);
@@ -748,7 +739,7 @@ fn dispatchFrameJobsInOrder(
 }
 
 fn processInOrderRenderGroupThread(
-    render_group: rendergroups.RenderGroup,
+    render_group: luca.rendergroups.RenderGroup,
     shared: *InOrderDispatchShared,
 ) void {
     processInOrderRenderGroupLoop(render_group, shared) catch |err| {
@@ -757,7 +748,7 @@ fn processInOrderRenderGroupThread(
 }
 
 fn processInOrderRenderGroupLoop(
-    render_group: rendergroups.RenderGroup,
+    render_group: luca.rendergroups.RenderGroup,
     shared: *InOrderDispatchShared,
 ) !void {
     var group_arena = std.heap.ArenaAllocator.init(shared.outer_alloc);
@@ -836,13 +827,13 @@ fn processInOrderRenderGroupLoop(
 
 fn prepareJobBatch(
     group_alloc: std.mem.Allocator,
-    cameras: []const cameraprojops.CameraPrepared,
+    cameras: []const luca.cameraprojops.CameraPrepared,
     config: rasterconfig.RasterConfig,
     out_dir: ?std.Io.Dir,
     out_dir_path: ?[]const u8,
     num_fields: u8,
     camera_meshes: []const []const meshtypes.MeshStatic,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
     bench_capture: ?[]report.FrameBenchCapture,
     job_indices: []const usize,
 ) ![]PreparedFrameJob {
@@ -856,7 +847,7 @@ fn prepareJobBatch(
         }
     }
     const can_write_result_direct = images_arr != null and
-        cameraprojops.allCamerasSharePixels(cameras) and
+        luca.cameraprojops.allCamerasSharePixels(cameras) and
         all_cameras_share_channels;
 
     for (job_indices, 0..) |job_idx, ii| {
@@ -1132,7 +1123,7 @@ fn runGeometryStage(
         time_start_pfc.durationTo(time_end_pfc).raw.nanoseconds,
     );
 
-    var chunk_exec = parachunkexec.ParaChunkExecutor.init(io, geom_workers);
+    var chunk_exec = luca.parachunkexec.ParaChunkExecutor.init(io, geom_workers);
 
     var timing = report.GeomTimes{};
     const geo_res = try meshpipeline.prepMeshFrames(
@@ -1158,7 +1149,7 @@ fn runGeometryStage(
         job.ctx.prep_meshes[ii] = fm.mesh;
         job.ctx.elem_bboxes_by_mesh[ii] = fm.elem_bboxes;
         job.ctx.root_classes_by_mesh[ii] = fm.root_classes;
-        job.ctx.mesh_types[ii] = fm.mesh.mesh_type;
+        job.ctx.mesh_types[ii] = fm.mesh_type;
         job.ctx.elem_float_bboxes_by_mesh[ii] = fm.elem_float_bboxes;
         job.ctx.elems_in_image_by_mesh[ii] = fm.elems_in_image;
         job.ctx.hull_adaptive_by_mesh[ii] = fm.hull_adaptive;
@@ -1187,7 +1178,7 @@ fn sceneTileOverlapBinning(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     job: *const FrameJobDesc,
-    chunk_exec: *parachunkexec.ParaChunkExecutor,
+    chunk_exec: *luca.parachunkexec.ParaChunkExecutor,
     geom_workers: u16,
     ctx: *FrameContext,
 ) !void {
@@ -1331,7 +1322,7 @@ fn runRasterAndSaveFrame(
         job.ctx.total_nodes_num,
         job.ctx.total_elems_num,
         job.ctx.total_elems_in_image,
-        job.ctx.prep_meshes,
+        job.ctx.mesh_types,
     );
 }
 
@@ -1355,11 +1346,11 @@ fn getFrameReportPtr(
 
 fn initCameraPreparedSlice(
     allocator: std.mem.Allocator,
-    camera_inputs: []const cameratypes.CameraInput,
-) ![]cameraprojops.CameraPrepared {
-    const cameras = try allocator.alloc(cameraprojops.CameraPrepared, camera_inputs.len);
+    camera_inputs: []const luca.CameraInput,
+) ![]luca.cameraprojops.CameraPrepared {
+    const cameras = try allocator.alloc(luca.cameraprojops.CameraPrepared, camera_inputs.len);
     for (camera_inputs, 0..) |camera_input, cc| {
-        cameras[cc] = cameraprojops.CameraPrepared.init(
+        cameras[cc] = luca.cameraprojops.CameraPrepared.init(
             allocator,
             camera_input,
         ) catch |err| {
@@ -1374,12 +1365,12 @@ fn initCameraPreparedSlice(
 
 fn createMeshStaticSliceFromInput(
     allocator: std.mem.Allocator,
-    meshes: []const meshtypes.MeshInput,
-    cameras: []const cameraprojops.CameraPrepared,
+    meshes: []const luca.MeshInput,
+    cameras: []const luca.cameraprojops.CameraPrepared,
 ) ![]meshtypes.MeshStatic {
     const mesh_static = try allocator.alloc(meshtypes.MeshStatic, meshes.len);
 
-    var active_roles = shadertypes.ActiveShaderRoles.empty;
+    var active_roles = luca.shadertypes.ActiveShaderRoles.empty;
     for (cameras) |camera| {
         active_roles.insert(std.meta.activeTag(camera.render_format));
     }
@@ -1394,7 +1385,7 @@ fn createMeshStaticSliceFromInput(
 
 fn initCameraMeshSelections(
     allocator: std.mem.Allocator,
-    cameras: []const cameraprojops.CameraPrepared,
+    cameras: []const luca.cameraprojops.CameraPrepared,
     mesh_static: []const meshtypes.MeshStatic,
 ) ![]const []const meshtypes.MeshStatic {
     // Return Shape: [camera_idx][compatible_mesh_idx]
@@ -1412,7 +1403,7 @@ fn initCameraMeshSelections(
         } else {
             var count: usize = 0;
             for (mesh_static) |*mesh| {
-                if (shaderops.hasShader(mesh.shaders, camera.render_format)) {
+                if (luca.shaderops.hasShader(mesh.shaders, camera.render_format)) {
                     count += 1;
                 }
             }
@@ -1426,7 +1417,7 @@ fn initCameraMeshSelections(
             const selected = try allocator.alloc(meshtypes.MeshStatic, count);
             var nn: usize = 0;
             for (mesh_static) |*mesh| {
-                if (!shaderops.hasShader(mesh.shaders, camera.render_format)) {
+                if (!luca.shaderops.hasShader(mesh.shaders, camera.render_format)) {
                     continue;
                 }
                 selected[nn] = mesh.*;
@@ -1447,38 +1438,17 @@ fn maxCameraMeshElems(camera_meshes: []const []const meshtypes.MeshStatic) usize
     return max_elems;
 }
 
-fn calcAllFramesDimsFromPixels(
-    camera_pixels_num: []const [2]u32,
-    num_time: usize,
-    num_fields: u8,
-) [5]usize {
-    std.debug.assert(camera_pixels_num.len > 0);
-
-    var max_pixels_num = camera_pixels_num[0];
-    for (camera_pixels_num[1..]) |pixels_num| {
-        max_pixels_num[0] = @max(max_pixels_num[0], pixels_num[0]);
-        max_pixels_num[1] = @max(max_pixels_num[1], pixels_num[1]);
-    }
-
-    return .{
-        camera_pixels_num.len,
-        num_time,
-        @as(usize, num_fields),
-        max_pixels_num[1],
-        max_pixels_num[0],
-    };
-}
-
 fn getFrameImageView(
     allocator: std.mem.Allocator,
-    images_arr: *ndarray.NDArray(F),
+    images_arr: *lm.NDArray(F),
     camera_idx: usize,
     frame_idx: usize,
-) !ndarray.NDArray(F) {
-    std.debug.assert(images_arr.dims.len == 5);
-    return try images_arr.fixedPrefixView(
+) !lm.NDArray(F) {
+    return try luca.imageops.frameImageView(
         allocator,
-        &[_]usize{ camera_idx, frame_idx },
+        images_arr,
+        camera_idx,
+        frame_idx,
     );
 }
 
@@ -1495,7 +1465,7 @@ fn initFrameReportStorage(
 // Frame Assembly and Output Helpers
 // --------------------------------------------------------------------------------------
 const FrameJobDesc = struct {
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     camera_idx: usize,
     frame_idx: usize,
     num_fields: u8,
@@ -1503,7 +1473,7 @@ const FrameJobDesc = struct {
     out_dir: ?std.Io.Dir,
     out_dir_path: ?[]const u8,
     mesh_static: []const meshtypes.MeshStatic,
-    images_arr: ?*ndarray.NDArray(F),
+    images_arr: ?*lm.NDArray(F),
     bench_capture: ?[]report.FrameBenchCapture,
     cameras_num: usize,
     can_write_result_direct: bool,
@@ -1512,13 +1482,13 @@ const FrameJobDesc = struct {
 
 const FrameContext = struct {
     frame_meshes: []meshtypes.MeshFrame = &.{},
-    prep_meshes: []meshtypes.MeshPrepared = &.{},
+    prep_meshes: []?meshtypes.MeshPrepared = &.{},
     elem_bboxes_by_mesh: [][]rasterfrontend.ElemBBox = &.{},
-    elem_float_bboxes_by_mesh: []?[]distortbounds.DistortBounds = &.{},
+    elem_float_bboxes_by_mesh: []?[]luca.distortbounds.DistortBounds = &.{},
     root_classes_by_mesh: [][]rasterfrontend.ElemRootClass = &.{},
-    mesh_types: []geometrykernels.MeshType = &.{},
+    mesh_types: []luca.MeshType = &.{},
     elems_in_image_by_mesh: []usize = &.{},
-    hull_adaptive_by_mesh: []?ndarray.NDArray(F) = &.{},
+    hull_adaptive_by_mesh: []?lm.NDArray(F) = &.{},
     hull_multiroot_by_mesh: []?meshtypes.MultiRootHulls = &.{},
     tiling: ?elemtilebinning.TileElemOverlaps = null,
     total_nodes_num: usize = 0,
@@ -1526,7 +1496,7 @@ const FrameContext = struct {
     total_elems_in_image: usize = 0,
     actual_tile_size: u16 = 1,
 
-    frame_arr: ndarray.NDArray(F) = undefined,
+    frame_arr: lm.NDArray(F) = undefined,
 
     report_storage: report.FrameReportStorage = .{ .off = .{} },
     frame_times: report.FrameTimes = .{},
@@ -1565,13 +1535,13 @@ fn prepareFrameContext(
 
     const mesh_n = input.mesh_static.len;
     ctx.frame_meshes = try outer_alloc.alloc(meshtypes.MeshFrame, mesh_n);
-    ctx.prep_meshes = try outer_alloc.alloc(meshtypes.MeshPrepared, mesh_n);
+    ctx.prep_meshes = try outer_alloc.alloc(?meshtypes.MeshPrepared, mesh_n);
     ctx.elem_bboxes_by_mesh = try outer_alloc.alloc([]rasterfrontend.ElemBBox, mesh_n);
-    ctx.elem_float_bboxes_by_mesh = try outer_alloc.alloc(?[]distortbounds.DistortBounds, mesh_n);
+    ctx.elem_float_bboxes_by_mesh = try outer_alloc.alloc(?[]luca.distortbounds.DistortBounds, mesh_n);
     ctx.root_classes_by_mesh = try outer_alloc.alloc([]rasterfrontend.ElemRootClass, mesh_n);
-    ctx.mesh_types = try outer_alloc.alloc(geometrykernels.MeshType, mesh_n);
+    ctx.mesh_types = try outer_alloc.alloc(luca.MeshType, mesh_n);
     ctx.elems_in_image_by_mesh = try outer_alloc.alloc(usize, mesh_n);
-    ctx.hull_adaptive_by_mesh = try outer_alloc.alloc(?ndarray.NDArray(F), mesh_n);
+    ctx.hull_adaptive_by_mesh = try outer_alloc.alloc(?lm.NDArray(F), mesh_n);
     ctx.hull_multiroot_by_mesh = try outer_alloc.alloc(?meshtypes.MultiRootHulls, mesh_n);
 }
 
@@ -1609,7 +1579,7 @@ fn prepareFrameBuff(
             input.frame_idx,
         );
     } else {
-        ctx.frame_arr = try ndarray.NDArray(F).initFlat(
+        ctx.frame_arr = try lm.NDArray(F).initFlat(
             outer_alloc,
             dims[0..],
         );
@@ -1624,10 +1594,10 @@ fn prepareFrameBuff(
 
 fn copyFrameToImageBatch(
     background_val: F,
-    images_arr: *ndarray.NDArray(F),
+    images_arr: *lm.NDArray(F),
     camera_idx: usize,
     frame_idx: usize,
-    frame_arr: *const ndarray.NDArray(F),
+    frame_arr: *const lm.NDArray(F),
 ) void {
     std.debug.assert(images_arr.dims.len == 5);
     std.debug.assert(frame_arr.dims.len == 3);
@@ -2039,7 +2009,7 @@ fn saveFrame(
 ) !void {
     _ = outer_alloc;
     if (input.config.save_strategy == .disk or input.config.save_strategy == .both) {
-        try imageio.saveImages(
+        try luca.imageio.saveImages(
             io,
             input.out_dir,
             input.camera_idx,
@@ -2066,7 +2036,7 @@ fn saveFrame(
     }
 }
 
-fn renderGroupSaveIo(render_group: rendergroups.RenderGroup) std.Io {
+fn renderGroupSaveIo(render_group: luca.rendergroups.RenderGroup) std.Io {
     return render_group.save_frame_io orelse render_group.io;
 }
 
@@ -2080,7 +2050,6 @@ fn saveOverlapEnabled(config: rasterconfig.RasterConfig) bool {
 
 test "experimental speckles render a partial packet through direct and pipe shaders" {
     if (comptime !buildconfig.enable_all_evaluators) return error.SkipZigTest;
-    const speckleops = @import("speckleops.zig");
     const outer_alloc = std.testing.allocator;
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
     defer arena.deinit();
@@ -2095,9 +2064,9 @@ test "experimental speckles render a partial packet through direct and pipe shad
     const cams = try initCameraPreparedSlice(static_alloc, &.{.{
         .pixels_num = .{ cols, rows },
         .pixels_size = .{ pitch, pitch },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
-        .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
         .focal_length = 2,
         .sub_sample = 2,
         .background_value = -1,
@@ -2114,25 +2083,25 @@ test "experimental speckles render a partial packet through direct and pipe shad
     };
     var nodes = [_]usize{ 0, 1, 2, 0, 2, 3 };
     var uv_values = [_]F{ 0, 0, 1, 0, 1, 1, 0, 1 };
-    const direct: shadertypes.ShaderMonoInput = .{ .speckle = .{
-        .uvs = try ndarray.NDArray(F).init(static_alloc, &uv_values, &.{ 4, 2 }),
+    const direct: luca.ShaderMonoInput = .{ .speckle = .{
+        .uvs = try lm.NDArray(F).init(static_alloc, &uv_values, &.{ 4, 2 }),
         .params = .{ .perlin = .{ .cell_size = 0.25 } },
         .bits = null,
     } };
-    var mock_resources = try speckleops.Resources.init(outer_alloc, .{ .evaluator = .mock });
+    var mock_resources = try luca.speckleops.Resources.init(outer_alloc, .{ .evaluator = .mock });
     defer mock_resources.deinit(outer_alloc);
     var pixels: [rows * cols]F = undefined;
-    var image = try ndarray.NDArray(F).init(static_alloc, &pixels, &.{ 1, 1, 1, rows, cols });
+    var image = try lm.NDArray(F).init(static_alloc, &pixels, &.{ 1, 1, 1, rows, cols });
 
     for ([_]bool{ false, true }) |piped| {
-        var input_stages: [1]shadertypes.ShaderPipeStageInput = undefined;
-        const mesh = meshtypes.MeshInput{
+        var input_stages: [1]luca.ShaderPipeStageInput = undefined;
+        const mesh = luca.MeshInput{
             .mesh_type = .tri3,
-            .coords = meshtypes.Coords.init(&coords, 4),
-            .connect = meshtypes.Connect.init(&nodes, 2, 3),
+            .coords = luca.Coords.init(&coords, 4),
+            .connect = luca.Connect.init(&nodes, 2, 3),
             .disp = null,
             .shaders = if (piped)
-                .{ .mono_pipe = shaderops.identityMulti(1, shaderops.monoToPipeSource(direct), &input_stages) }
+                .{ .mono_pipe = luca.shaderops.identityMulti(1, luca.shaderops.monoToPipeSource(direct), &input_stages) }
             else
                 .{ .mono_direct = direct },
         };
@@ -2145,7 +2114,7 @@ test "experimental speckles render a partial packet through direct and pipe shad
             .pipe => |pipe| pipe.stages[0].shader.shader.speckle.*,
         };
         mock.resources = mock_resources;
-        var stage: [1]shadertypes.ShaderPipeStageStatic = undefined;
+        var stage: [1]luca.shadertypes.ShaderPipeStageStatic = undefined;
         switch (shader.*) {
             .direct => |*mono| mono.speckle = &mock,
             .pipe => |*pipe| {
@@ -2186,11 +2155,11 @@ test "public render and dimension queries reject empty scenes with validation of
     const outer_alloc = std.testing.allocator;
     const io = std.testing.io;
     // The nonempty input must not be inspected when the other input is empty.
-    const mesh: meshtypes.MeshInput = undefined;
-    const camera: cameratypes.CameraInput = undefined;
+    const mesh: luca.MeshInput = undefined;
+    const camera: luca.CameraInput = undefined;
     const cases = [_]struct {
-        meshes: []const meshtypes.MeshInput,
-        cameras: []const cameratypes.CameraInput,
+        meshes: []const luca.MeshInput,
+        cameras: []const luca.CameraInput,
         err: anyerror,
     }{
         .{ .meshes = &.{mesh}, .cameras = &.{}, .err = error.NoCameras },
@@ -2209,23 +2178,23 @@ test "public render and dimension queries reject empty scenes with validation of
 test "dimension query rejects zero camera pixels with validation off" {
     var coords = [_]F{ -0.5, -0.5, 0, 0.5, -0.5, 0, 0, 0.5, 0 };
     var nodes = [_]usize{ 0, 1, 2 };
-    const meshes = [_]meshtypes.MeshInput{.{
+    const meshes = [_]luca.MeshInput{.{
         .mesh_type = .tri3,
-        .coords = meshtypes.Coords.init(&coords, 3),
-        .connect = meshtypes.Connect.init(&nodes, 1, 3),
+        .coords = luca.Coords.init(&coords, 3),
+        .connect = luca.Connect.init(&nodes, 1, 3),
         .disp = null,
         .shaders = .{ .mono_direct = .{ .func = .{ .builtin = .constant } } },
     }};
-    const camera = cameratypes.CameraInput{
+    const camera = luca.CameraInput{
         .pixels_num = .{ 8, 6 },
         .pixels_size = .{ 0.01, 0.01 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 1 }),
-        .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 1 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
         .focal_length = 1,
         .sub_sample = 1,
     };
-    var cameras = [_]cameratypes.CameraInput{ camera, camera };
+    var cameras = [_]luca.CameraInput{ camera, camera };
     const config = rasterconfig.RasterConfig{ .validation = .off, .save_strategy = .memory };
     for (0..2) |axis| {
         cameras[1].pixels_num = camera.pixels_num;
@@ -2236,10 +2205,10 @@ test "dimension query rejects zero camera pixels with validation off" {
 }
 
 test "render group save I/O prefers the supplied override" {
-    var groups = try rendergroups.ManagedRenderGroups.init(std.testing.allocator, null, 1, null);
+    var groups = try luca.rendergroups.ManagedRenderGroups.init(std.testing.allocator, null, 1, null);
     defer groups.deinit(std.testing.allocator);
 
-    const group = rendergroups.RenderGroup{ .io = std.testing.io, .workers = 1 };
+    const group = luca.rendergroups.RenderGroup{ .io = std.testing.io, .workers = 1 };
     try std.testing.expectEqual(group.io.userdata, renderGroupSaveIo(group).userdata);
 
     var overridden = group;
@@ -2252,20 +2221,20 @@ test "render group save I/O prefers the supplied override" {
 
 test "ideal sensor bounds are prepared once per camera with effective halo" {
     const outer_alloc = std.testing.allocator;
-    const base_input = cameratypes.CameraInput{
+    const base_input = luca.CameraInput{
         .pixels_num = .{ 8, 6 },
         .pixels_size = .{ 0.01, 0.01 },
-        .pos_world = vecstack.Vec3F.initSlice(&.{ 0.0, 0.0, 1.0 }),
-        .rot_world = rotation.Rotation.init(0.0, 0.0, 0.0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .pos_world = luca.Vec3F.initSlice(&.{ 0.0, 0.0, 1.0 }),
+        .rot_world = luca.Rotation.init(0.0, 0.0, 0.0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
         .focal_length = 1.0,
         .sub_sample = 2,
     };
-    const undistorted = try cameraprojops.CameraPrepared.init(outer_alloc, base_input);
+    const undistorted = try luca.cameraprojops.CameraPrepared.init(outer_alloc, base_input);
     defer undistorted.deinit(outer_alloc);
     try std.testing.expect(undistorted.ideal_sensor_bounds == null);
 
-    for ([_]cameratypes.SubPixelCenterMap{ .full_in_mem, .per_tile }) |map_mode| {
+    for ([_]luca.SubPixelCenterMap{ .full_in_mem, .per_tile }) |map_mode| {
         for ([_]?u16{ null, 0, 3 }) |halo_override| {
             var distorted_input = base_input;
             distorted_input.subpixel_center_map = map_mode;
@@ -2275,11 +2244,11 @@ test "ideal sensor bounds are prepared once per camera with effective halo" {
                 .supp_rad_px = 2.0,
                 .halo_px_override = halo_override,
             } };
-            const distorted = try cameraprojops.CameraPrepared.init(outer_alloc, distorted_input);
+            const distorted = try luca.cameraprojops.CameraPrepared.init(outer_alloc, distorted_input);
             defer distorted.deinit(outer_alloc);
 
             const effective_halo = distorted.prep_psf.halo_px;
-            const expected = try distortbounds.idealSensorBounds(&distorted, effective_halo);
+            const expected = try luca.distortbounds.idealSensorBounds(&distorted, effective_halo);
             try std.testing.expectEqualDeep(expected, distorted.ideal_sensor_bounds.?);
         }
     }
@@ -2300,10 +2269,10 @@ test "principal point aligns a known material point after lens distortion" {
         -0.5, 0,    0,
     };
     var nodes = [_]usize{ 0, 1, 2, 3, 4, 5, 6, 7 };
-    const mesh = meshtypes.MeshInput{
+    const mesh = luca.MeshInput{
         .mesh_type = .quad8,
-        .coords = meshtypes.Coords.init(&coords, 8),
-        .connect = meshtypes.Connect.init(&nodes, 1, 8),
+        .coords = luca.Coords.init(&coords, 8),
+        .connect = luca.Connect.init(&nodes, 1, 8),
         .disp = null,
         .shaders = .{ .mono_direct = .{ .func = .{
             .uvs = null,
@@ -2317,13 +2286,13 @@ test "principal point aligns a known material point after lens distortion" {
     for ([_]F{ 0, 4 }) |k1| {
         // At (u,v) = (0.25,-0.25), the normalized raster coordinates are (1/16,1/16).
         const offset = 2 * (1 + k1 * (2.0 / 256.0));
-        var cameras = [_]cameratypes.CameraInput{
+        var cameras = [_]luca.CameraInput{
             .{
                 .pixels_num = .{ cols, rows },
                 .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
-                .pos_world = vecstack.Vec3F.initSlice(&.{ 0, 0, 2 }),
-                .rot_world = rotation.Rotation.init(0, 0, 0),
-                .roi_cent_world = vecstack.Vec3F.initZeros(),
+                .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+                .rot_world = luca.Rotation.init(0, 0, 0),
+                .roi_cent_world = luca.Vec3F.initZeros(),
                 .focal_length = 1,
                 .sub_sample = 1,
                 .background_value = -1,
@@ -2352,4 +2321,207 @@ test "principal point aligns a known material point after lens distortion" {
         }
         try std.testing.expect(covered > 100);
     }
+}
+
+test "elem shader renders per-element constants in direct mono and RGB pipe" {
+    const allocator = std.testing.allocator;
+    var coords = [_]F{
+        -1.0, -0.5, 0.0,
+        0.0,  -0.5, 0.0,
+        0.0,  0.5,  0.0,
+        -1.0, 0.5,  0.0,
+        1.0,  -0.5, 0.0,
+        1.0,  0.5,  0.0,
+    };
+    var nodes = [_]usize{
+        0, 1, 2, 3,
+        1, 4, 5, 2,
+    };
+
+    var mono_vals = [_]F{
+        10.0, 20.0,
+        30.0, 40.0,
+    };
+    const mono_field = luca.Field{
+        .array = try lm.NDArray(F).init(allocator, &mono_vals, &.{ 2, 2, 1 }),
+        .array_mem = &mono_vals,
+    };
+    defer mono_field.array.deinit(allocator);
+
+    var rgb_vals = [_]F{
+        0.1, 0.2, 0.3,
+        0.7, 0.8, 0.9,
+    };
+    const rgb_field = luca.Field{
+        .array = try lm.NDArray(F).init(allocator, &rgb_vals, &.{ 1, 2, 3 }),
+        .array_mem = &rgb_vals,
+    };
+    defer rgb_field.array.deinit(allocator);
+
+    const ch0 = luca.Register{ .kind = .channel, .index = 0 };
+    const ch1 = luca.Register{ .kind = .channel, .index = 1 };
+    const ch2 = luca.Register{ .kind = .channel, .index = 2 };
+    const rgb_stages = [_]luca.ShaderPipeStageInput{
+        .{ .shader = .{
+            .shader = .{ .elem = .{ .field = rgb_field } },
+            .register_dest = ch0,
+        } },
+    };
+    const rgb_out = [_]luca.Register{ ch0, ch1, ch2 };
+
+    const mesh = luca.MeshInput{
+        .mesh_type = .quad4,
+        .coords = luca.Coords.init(&coords, 6),
+        .connect = luca.Connect.init(&nodes, 2, 4),
+        .disp = null,
+        .shaders = .{
+            .mono_direct = .{ .elem = .{
+                .field = mono_field,
+                .output_gain = 2.0,
+                .output_offset = 1.0,
+            } },
+            .rgb_pipe = .{
+                .stages = &rgb_stages,
+                .resolver = .{ .identity = &rgb_out },
+            },
+        },
+    };
+
+    const cam_mono = luca.CameraInput{
+        .pixels_num = .{ 32, 16 },
+        .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
+        .focal_length = 1,
+        .sub_sample = 2,
+        .background_value = -1.0,
+        .render_format = .mono,
+    };
+    var cam_rgb = cam_mono;
+    cam_rgb.render_format = .rgb;
+    const cameras = [_]luca.CameraInput{ cam_mono, cam_rgb };
+
+    const config: rasterconfig.RasterConfig = .{ .save_strategy = .memory };
+    const images = (try raster(
+        allocator,
+        std.testing.io,
+        &cameras,
+        &.{mesh},
+        config,
+        null,
+    )).?;
+    defer {
+        allocator.free(images.slice);
+        images.deinit(allocator);
+    }
+
+    const tol: F = 1e-6;
+    // Left element interior (row 8, col 8), right element interior (row 8, col 24).
+    try std.testing.expectApproxEqAbs(@as(F, 21.0), images.get(&.{ 0, 0, 0, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 41.0), images.get(&.{ 0, 0, 0, 8, 24 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 61.0), images.get(&.{ 0, 1, 0, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 81.0), images.get(&.{ 0, 1, 0, 8, 24 }), tol);
+
+    // RGB pipe channels for left and right elements.
+    try std.testing.expectApproxEqAbs(@as(F, 0.1), images.get(&.{ 1, 0, 0, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.2), images.get(&.{ 1, 0, 1, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.3), images.get(&.{ 1, 0, 2, 8, 8 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.7), images.get(&.{ 1, 0, 0, 8, 24 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.8), images.get(&.{ 1, 0, 1, 8, 24 }), tol);
+    try std.testing.expectApproxEqAbs(@as(F, 0.9), images.get(&.{ 1, 0, 2, 8, 24 }), tol);
+}
+
+test "angle_avg normal type shades lambertian mesh without error" {
+    const allocator = std.testing.allocator;
+    var coords = [_]F{
+        -0.5, -0.5, 0.0,
+        0.5,  -0.5, 0.0,
+        0.5,  0.5,  0.0,
+        -0.5, 0.5,  0.0,
+        0.0,  0.0,  0.2,
+    };
+    var nodes = [_]usize{
+        0, 1, 4,
+        1, 2, 4,
+        2, 3, 4,
+        3, 0, 4,
+    };
+
+    const mesh = luca.MeshInput{
+        .mesh_type = .tri3,
+        .normal_type = .angle_avg,
+        .coords = luca.Coords.init(&coords, 5),
+        .connect = luca.Connect.init(&nodes, 4, 3),
+        .disp = null,
+        .shaders = .{ .mono_direct = .{ .func = .{
+            .coord_mode = .para,
+            .builtin = .lambertian_normal_z,
+            .params = .{ .settings = .{ .lambertian_normal_z = .{} } },
+        } } },
+    };
+
+    const camera = luca.CameraInput{
+        .pixels_num = .{ 24, 24 },
+        .pixels_size = .{ 1.0 / 32.0, 1.0 / 32.0 },
+        .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
+        .focal_length = 1,
+        .sub_sample = 1,
+        .background_value = -1.0,
+    };
+
+    const config: rasterconfig.RasterConfig = .{ .save_strategy = .memory };
+    const images_angle = (try raster(
+        allocator,
+        std.testing.io,
+        &.{camera},
+        &.{mesh},
+        config,
+        null,
+    )).?;
+    defer {
+        allocator.free(images_angle.slice);
+        images_angle.deinit(allocator);
+    }
+
+    var mesh_avg = mesh;
+    mesh_avg.normal_type = .avg;
+    const images_avg = (try raster(
+        allocator,
+        std.testing.io,
+        &.{camera},
+        &.{mesh_avg},
+        config,
+        null,
+    )).?;
+    defer {
+        allocator.free(images_avg.slice);
+        images_avg.deinit(allocator);
+    }
+
+    var mesh_exact = mesh;
+    mesh_exact.normal_type = .exact;
+    const images_exact = (try raster(
+        allocator,
+        std.testing.io,
+        &.{camera},
+        &.{mesh_exact},
+        config,
+        null,
+    )).?;
+    defer {
+        allocator.free(images_exact.slice);
+        images_exact.deinit(allocator);
+    }
+
+    // Symmetric pyramid: angle_avg matches avg, and differs from flat exact normals.
+    const tol: F = 1e-6;
+    const center_angle = images_angle.get(&.{ 0, 0, 0, 12, 12 });
+    const center_avg = images_avg.get(&.{ 0, 0, 0, 12, 12 });
+    const center_exact = images_exact.get(&.{ 0, 0, 0, 12, 12 });
+    try std.testing.expect(center_angle != -1.0);
+    try std.testing.expectApproxEqAbs(center_avg, center_angle, tol);
+    try std.testing.expect(@abs(center_angle - center_exact) > 1e-4);
 }

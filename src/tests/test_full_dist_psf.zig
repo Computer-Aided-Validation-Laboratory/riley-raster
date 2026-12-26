@@ -6,12 +6,10 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const common_full = @import("../dev_support/fullfixtures.zig");
 const common_test = @import("../dev_support/tests.zig");
 const fullcase_dist_psf = @import("fullcase_dist_psf.zig");
@@ -22,8 +20,8 @@ const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 const Timestamp = std.Io.Clock.Timestamp;
 
 pub const BufferModeCase = struct {
@@ -169,9 +167,9 @@ pub fn runFullDistPsfCaseTest(
             false,
         );
         var base_gold = if (std.mem.endsWith(u8, base_gold_path, ".fimg"))
-            try @import("../riley/zig/imageio.zig").loadFIMG(aa, io, base_gold_path)
+            try luca.imageio.loadFIMG(aa, io, base_gold_path)
         else
-            try @import("../riley/zig/csvio.zig").loadScalarCsv2D(aa, io, base_gold_path);
+            try luca.csvio.loadScalarCsv2D(aa, io, base_gold_path);
         defer {
             aa.free(base_gold.slice);
             base_gold.deinit(aa);
@@ -247,7 +245,7 @@ fn runAdditionalDistPsfTests(
 
     const extra_dist_cases = [_]struct {
         tag: []const u8,
-        distort: cameramodels.DistortParams,
+        distort: luca.DistortParams,
     }{
         .{
             .tag = "standalone_poly",
@@ -281,7 +279,7 @@ fn runAdditionalDistPsfTests(
 
     const extra_psf_cases = [_]struct {
         tag: []const u8,
-        psf: cameramodels.PointSpreadFunc,
+        psf: luca.PointSpreadFunc,
     }{
         .{
             .tag = "rotated_anisotropic_gaussian",

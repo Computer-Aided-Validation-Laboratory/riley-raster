@@ -1,4 +1,4 @@
-/* Generated C compiler reference for test_c_abi.zig. */
+/* Generated C compiler reference by lagobind. */
 #include "riley.h"
 
 size_t rileyTestAbiLayout(size_t index) {
@@ -131,9 +131,6 @@ size_t rileyTestAbiLayout(size_t index) {
         offsetof(CFuncChannel, scaling_min),
         offsetof(CFuncChannel, scaling_max),
         sizeof(CTextureData), _Alignof(CTextureData),
-        offsetof(CTextureData, f),
-        offsetof(CTextureData, u8),
-        offsetof(CTextureData, u16),
         sizeof(CTextureInput), _Alignof(CTextureInput),
         offsetof(CTextureInput, uvs),
         offsetof(CTextureInput, data),
@@ -166,10 +163,6 @@ size_t rileyTestAbiLayout(size_t index) {
         offsetof(CSpeckleInput, foreground),
         offsetof(CSpeckleInput, background),
         sizeof(CShaderPayload), _Alignof(CShaderPayload),
-        offsetof(CShaderPayload, texture),
-        offsetof(CShaderPayload, nodal),
-        offsetof(CShaderPayload, func),
-        offsetof(CShaderPayload, speckle),
         sizeof(CShaderInput), _Alignof(CShaderInput),
         offsetof(CShaderInput, shader_tag),
         offsetof(CShaderInput, output_gain),
@@ -229,8 +222,6 @@ size_t rileyTestAbiLayout(size_t index) {
         offsetof(CPipe, constants),
         offsetof(CPipe, constants_len),
         sizeof(CShaderExecution), _Alignof(CShaderExecution),
-        offsetof(CShaderExecution, direct),
-        offsetof(CShaderExecution, pipe),
         sizeof(CShaderEntry), _Alignof(CShaderEntry),
         offsetof(CShaderEntry, format_tag),
         offsetof(CShaderEntry, execution_tag),

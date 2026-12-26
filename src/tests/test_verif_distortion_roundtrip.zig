@@ -7,7 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
-const cam = @import("../riley/zig/cameraprojops.zig");
+const luca = @import("luca");
 const tcfg = @import("../dev_support/testconfig.zig");
 const vconst = @import("../dev_support/verifconstants.zig");
 const dist_verif = @import("../verif_5_dist_roundtrip.zig");
@@ -32,7 +32,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
         defer arena.deinit();
         const local_alloc = arena.allocator();
         const camera_input = vconst.cameraInputWithDistort(camera_base, distort_case);
-        const camera = try cam.CameraPrepared.init(local_alloc, camera_input);
+        const camera = try luca.cameraprojops.CameraPrepared.init(local_alloc, camera_input);
 
         for (points, 0..) |point, point_idx| {
             const record = dist_verif.evalPixelSample(

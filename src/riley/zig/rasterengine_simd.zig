@@ -6,15 +6,13 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("matslice.zig");
-const ndarray = @import("ndarray.zig");
 const patchcertificate = @import("patchcertificate.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const meshtypes = @import("meshtypes.zig");
-const shadertypes = @import("shadertypes.zig");
 const std = @import("std");
-const cameraprojops = @import("cameraprojops.zig");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
@@ -26,12 +24,10 @@ const VecSU8 = buildconfig.VecSU8;
 
 const rasterconfig = @import("rasterconfig.zig");
 const tol = cfg.tol;
-const shapefun = @import("shapefun.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const report = @import("report.zig");
 const rasterengine_common = @import("rasterengine_common.zig");
-const simdops = @import("simdops.zig");
 
 const geometrykernels = @import("geometrykernels.zig");
 const newton = @import("newton.zig");
@@ -44,8 +40,8 @@ pub const SubpxScratchBuffs = struct {
 
     stride_subpx: usize,
     inv_z: []align(64) F,
-    image: matslice.MatSlice(F),
-    filter_tmp: matslice.MatSlice(F),
+    image: lm.MatSlice(F),
+    filter_tmp: lm.MatSlice(F),
     simd_chunks: []SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
     multi_root_remaining: []u8,
@@ -133,7 +129,7 @@ pub fn initSubpxScratch(
         mem_align,
         (subpx_tile_total_padded + S) * @as(usize, fields_num),
     );
-    const subpx_image_scratch = matslice.MatSlice(F).init(
+    const subpx_image_scratch = lm.MatSlice(F).init(
         subpx_img_mem,
         @as(usize, fields_num),
         subpx_tile_total_padded + S,
@@ -143,7 +139,7 @@ pub fn initSubpxScratch(
         mem_align,
         (subpx_tile_total_padded + S) * @as(usize, fields_num),
     );
-    const filter_tmp = matslice.MatSlice(F).init(
+    const filter_tmp = lm.MatSlice(F).init(
         filter_tmp_mem,
         @as(usize, fields_num),
         subpx_tile_total_padded + S,
@@ -210,7 +206,7 @@ pub fn RasterEngine(
         pub const HullType = if (root_class == .multi_root)
             *const meshtypes.MultiRootHulls
         else
-            ?*const ndarray.NDArray(F);
+            ?*const lm.NDArray(F);
 
         pub fn rasterElemInTile(
             comptime report_mode: rasterconfig.ReportMode,
@@ -218,7 +214,7 @@ pub fn RasterEngine(
             ctx_report: report.ReportContext(report_mode),
             tile: elemtilebinning.ActiveTile,
             overlap: elemtilebinning.OverlapBBox,
-            coords: *const ndarray.NDArray(F),
+            coords: *const lm.NDArray(F),
             hull: HullType,
             shader: *const ShaderData,
             shader_buf: *const ShaderKern.LocalBuff,
@@ -358,7 +354,7 @@ pub fn RasterEngine(
             ctx_report: report.ReportContext(report_mode),
             tile: elemtilebinning.ActiveTile,
             overlap: elemtilebinning.OverlapBBox,
-            hull_adaptive: ?*const ndarray.NDArray(F),
+            hull_adaptive: ?*const lm.NDArray(F),
             subpx_dom: rasterengine_common.SubpxDom,
             rast_bounds: rasterengine_common.RasterBounds,
             nodes_coords: rasterfrontend.Vec3Slices(F),
@@ -429,8 +425,8 @@ inline fn loadIdealCenterPacket(
     lanes_num: usize,
 ) struct { x: VecSF, y: VecSF } {
     if (lanes_num == S) return .{
-        .x = simdops.loadVecSF(ideal_x, scratch_idx),
-        .y = simdops.loadVecSF(ideal_y, scratch_idx),
+        .x = luca.simdops.loadVecSF(ideal_x, scratch_idx),
+        .y = luca.simdops.loadVecSF(ideal_y, scratch_idx),
     };
 
     // A partial packet can end at unwritten camera scratch. Duplicate a valid
@@ -530,10 +526,10 @@ fn rasterDirectSIMDImpl(
 
     const v_start_x_u: VecSU = @splat(rast_bounds.start_x_u);
     const v_end_x_u: VecSU = @splat(rast_bounds.end_x_u);
-    const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
+    const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
-    const ideal_y_plane = cameraprojops.getIdealYPlaneScratch(
+    const ideal_y_plane = luca.cameraprojops.getIdealYPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
 
@@ -571,7 +567,7 @@ fn rasterDirectSIMDImpl(
                 v_nodes_inv_z,
                 res.v_weights,
             );
-            const v_old_inv_z = simdops.loadVecSF(
+            const v_old_inv_z = luca.simdops.loadVecSF(
                 subpx_scratch.inv_z,
                 scratch_idx,
             );
@@ -585,7 +581,7 @@ fn rasterDirectSIMDImpl(
 
             const v_new_inv_z = @select(F, v_depth_mask, v_inv_z, v_old_inv_z);
 
-            simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
+            luca.simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
 
             const shading = interpolateTri3ShadePacket(
                 .direct,
@@ -614,7 +610,7 @@ fn rasterDirectSIMDImpl(
             const v_hit_count = @select(u8, v_depth_mask, v_hit_one, v_hit_zero);
             shaded_px += @intCast(@reduce(.Add, v_hit_count));
 
-            const ctx_shade = shadertypes.ShadeContext{
+            const ctx_shade = luca.shadertypes.ShadeContext{
                 .frame_idx = ctx_rast.frame_idx,
                 .elem_idx = overlap.elem_idx,
                 .fields_num = fields_num,
@@ -696,10 +692,10 @@ fn rasterNewtonMultiSIMDImpl(
     const seeds = @import("hullmultiroot_common.zig").selectSeeds(N, solver_mode);
     const progress = rasterconfig.multirootProgressRule(solver_mode);
 
-    const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
+    const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
-    const ideal_y_plane = cameraprojops.getIdealYPlaneScratch(
+    const ideal_y_plane = luca.cameraprojops.getIdealYPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
 
@@ -908,7 +904,7 @@ fn solveMultiRootChunk(
     var v_weights: [N]VecSF = undefined;
     var v_dNu: [N]VecSF = undefined;
     var v_dNv: [N]VecSF = undefined;
-    shapefun.shapeFuncSIMD(
+    luca.shapefun.shapeFuncSIMD(
         N,
         result.v_xi_out,
         result.v_eta_out,
@@ -982,7 +978,7 @@ fn rasterNewtonSIMDImpl(
     ctx_report: report.ReportContext(report_mode),
     tile: elemtilebinning.ActiveTile,
     overlap: elemtilebinning.OverlapBBox,
-    hull_adaptive: ?*const ndarray.NDArray(F),
+    hull_adaptive: ?*const lm.NDArray(F),
     subpx_dom: rasterengine_common.SubpxDom,
     rast_bounds: rasterengine_common.RasterBounds,
     nodes_coords: rasterfrontend.Vec3Slices(F),
@@ -1019,10 +1015,10 @@ fn rasterNewtonSIMDImpl(
     const v_start_x_u: VecSU = @splat(rast_bounds.start_x_u);
     const v_bounds_end_x_u: VecSU = @splat(rast_bounds.end_x_u);
 
-    const ideal_x_plane = cameraprojops.getIdealXPlaneScratch(
+    const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
-    const ideal_y_plane = cameraprojops.getIdealYPlaneScratch(
+    const ideal_y_plane = luca.cameraprojops.getIdealYPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
 
@@ -1283,8 +1279,8 @@ inline fn loadNewtonWinnerPacket(
     };
     if (@reduce(.And, active)) return .{
         .active = active,
-        .xi = simdops.loadVecSF(xi, 0),
-        .eta = simdops.loadVecSF(eta, 0),
+        .xi = luca.simdops.loadVecSF(xi, 0),
+        .eta = luca.simdops.loadVecSF(eta, 0),
     };
 
     const first = std.simd.firstTrue(active) orelse return null;
@@ -1349,13 +1345,13 @@ inline fn shadeNewtonWinnersSIMD(
             var v_weights: [N]VecSF = undefined;
             var v_dNu: [N]VecSF = undefined;
             var v_dNv: [N]VecSF = undefined;
-            shapefun.shapeFuncSIMD(N, v_xi, v_eta, &v_weights, &v_dNu, &v_dNv);
+            luca.shapefun.shapeFuncSIMD(N, v_xi, v_eta, &v_weights, &v_dNu, &v_dNv);
 
             var v_sum_z: VecSF = @splat(0.0);
             inline for (0..N) |nn| v_sum_z += v_weights[nn] * v_nodes_z[nn];
             const v_inv_z: VecSF = @as(VecSF, @splat(1.0)) / v_sum_z;
 
-            const v_old_inv_z = simdops.loadVecSF(
+            const v_old_inv_z = luca.simdops.loadVecSF(
                 subpx_scratch.inv_z,
                 scratch_idx,
             );
@@ -1366,7 +1362,7 @@ inline fn shadeNewtonWinnersSIMD(
 
             const v_new_inv_z = @select(F, v_depth_mask, v_inv_z, v_old_inv_z);
 
-            simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
+            luca.simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
             const v_subpx_z: VecSF = @as(VecSF, @splat(1.0)) / v_inv_z;
 
             const lane_depth_mask: [S]bool = v_depth_mask;
@@ -1387,7 +1383,7 @@ inline fn shadeNewtonWinnersSIMD(
             const v_hit_count = @select(u8, v_depth_mask, v_hit_one, v_hit_zero);
             shaded_px += @intCast(@reduce(.Add, v_hit_count));
 
-            const ctx_shade = shadertypes.ShadeContext{
+            const ctx_shade = luca.shadertypes.ShadeContext{
                 .frame_idx = ctx_rast.frame_idx,
                 .elem_idx = overlap.elem_idx,
                 .fields_num = fields_num,
@@ -1625,13 +1621,13 @@ fn rasterSteppedSIMDFixP(
                     );
             }
 
-            const v_old_inv_z = simdops.loadVecSF(subpx_scratch.inv_z, scratch_idx);
+            const v_old_inv_z = luca.simdops.loadVecSF(subpx_scratch.inv_z, scratch_idx);
             const v_depth_tol: VecSF = @splat(tol.geometry.depth_buff_inv_z_cmp);
             const v_depth_mask = v_mask_active & (v_inv_z + v_depth_tol >= v_old_inv_z);
             if (!@reduce(.Or, v_depth_mask)) continue;
 
             const v_new_inv_z = @select(F, v_depth_mask, v_inv_z, v_old_inv_z);
-            simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
+            luca.simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
 
             const shading = interpolateTri3ShadePacket(
                 .stepped,
@@ -1660,7 +1656,7 @@ fn rasterSteppedSIMDFixP(
             const v_hit_count = @select(u8, v_depth_mask, v_hit_one, v_hit_zero);
             shaded_px += @intCast(@reduce(.Add, v_hit_count));
 
-            const ctx_shade = shadertypes.ShadeContext{
+            const ctx_shade = luca.shadertypes.ShadeContext{
                 .frame_idx = ctx_rast.frame_idx,
                 .elem_idx = overlap.elem_idx,
                 .fields_num = fields_num,
@@ -1865,14 +1861,14 @@ fn rasterSteppedSIMDFloat(
 
             if (!@reduce(.Or, v_mask_active)) continue;
 
-            const v_old_inv_z = simdops.loadVecSF(subpx_scratch.inv_z, scratch_idx);
+            const v_old_inv_z = luca.simdops.loadVecSF(subpx_scratch.inv_z, scratch_idx);
             const v_depth_tol: VecSF = @splat(tol.geometry.depth_buff_inv_z_cmp);
             const v_depth_mask = v_mask_active & (v_inv_z + v_depth_tol >= v_old_inv_z);
 
             if (!@reduce(.Or, v_depth_mask)) continue;
 
             const v_new_inv_z = @select(F, v_depth_mask, v_inv_z, v_old_inv_z);
-            simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
+            luca.simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
 
             const shading = interpolateTri3ShadePacket(
                 .stepped,
@@ -1901,7 +1897,7 @@ fn rasterSteppedSIMDFloat(
             const v_hit_count = @select(u8, v_depth_mask, v_hit_one, v_hit_zero);
             shaded_px += @intCast(@reduce(.Add, v_hit_count));
 
-            const ctx_shade = shadertypes.ShadeContext{
+            const ctx_shade = luca.shadertypes.ShadeContext{
                 .frame_idx = ctx_rast.frame_idx,
                 .elem_idx = overlap.elem_idx,
                 .fields_num = fields_num,

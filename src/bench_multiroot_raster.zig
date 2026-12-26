@@ -6,25 +6,19 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameratypes = @import("riley/zig/cameratypes.zig");
 const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const riley = @import("riley/zig/riley.zig");
-const cam = @import("riley/zig/cameraprojops.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
 const meshpipe = @import("riley/zig/meshpipeline.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const frontend = @import("riley/zig/rasterfrontend.zig");
 const report = @import("riley/zig/report.zig");
 const orch = @import("dev_support/orchestration.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
 const F = @import("riley/zig/buildconfig.zig").F;
 const Timestamp = std.Io.Clock.Timestamp;
-
-const shadertypes = @import("riley/zig/shadertypes.zig");
-const texturetypes = @import("riley/zig/texturetypes.zig");
-const fieldtypes = @import("riley/zig/fieldtypes.zig");
-const ndarray = @import("riley/zig/ndarray.zig");
 
 const SceneKind = enum { multi_root, one_root, cylinder, sphere200, sphere2000 };
 const MeshFrame = enum { initial, deformed };
@@ -159,7 +153,7 @@ fn fillClipCoords(
     args: BenchArgs,
     output: *[N][3]F,
 ) void {
-    const parents = comptime gk.parentNodeCoords(N);
+    const parents = comptime luca.shapefun.parentNodeCoords(N);
     const global_idx = group_idx * args.elements_per_type + element_idx;
     const theta_centers = [_]F{ -1, -0.7, 0.7, 1 };
     const secondary_values = [_]F{ -0.55, 0, 0.55 };
@@ -275,10 +269,10 @@ fn fillClipCoords(
 fn makeMesh(
     comptime N: usize,
     outer_alloc: std.mem.Allocator,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     group_idx: usize,
     args: BenchArgs,
-) !meshtypes.MeshInput {
+) !luca.MeshInput {
     const coord_values = try outer_alloc.alloc(F, args.elements_per_type * N * 3);
     const connect_values = try outer_alloc.alloc(
         usize,
@@ -304,14 +298,14 @@ fn makeMesh(
             connect_values[node_idx] = node_idx;
         }
     }
-    var shaders: shadertypes.MeshShaderSetInput = .{};
+    var shaders: luca.MeshShaderSetInput = .{};
     if (args.shader == .checker) {
         shaders.mono_direct = .{ .func = checker };
     } else {
         const nodes_num = args.elements_per_type * N;
-        const nodal_field = try fieldtypes.Field.initAlloc(outer_alloc, 1, nodes_num, 1);
-        const uvs = try ndarray.NDArray(F).initFlat(outer_alloc, &.{ nodes_num, 2 });
-        const parents = comptime gk.parentNodeCoords(N);
+        const nodal_field = try luca.Field.initAlloc(outer_alloc, 1, nodes_num, 1);
+        const uvs = try lm.NDArray(F).initFlat(outer_alloc, &.{ nodes_num, 2 });
+        const parents = comptime luca.shapefun.parentNodeCoords(N);
         for (0..args.elements_per_type) |ee| {
             for (parents, 0..) |parent, nn| {
                 const index = ee * N + nn;
@@ -322,18 +316,18 @@ fn makeMesh(
                 nodal_field.array_mem[index] = 0.1 + 0.35 * u + 0.45 * v;
             }
         }
-        const nodal = shadertypes.NodalInput{ .field = nodal_field, .scaling = .none };
+        const nodal = luca.NodalInput{ .field = nodal_field, .scaling = .none };
         if (args.shader == .nodal) {
             shaders.mono_direct = .{ .nodal = nodal };
         } else {
-            var texture = try texturetypes.TexDataFix(u8, 1).init(outer_alloc, 256, 256);
+            var texture = try luca.TexDataFix(u8, 1).init(outer_alloc, 256, 256);
             for (0..256) |row| {
                 for (0..256) |col| {
                     const value = (row *% 73 +% col *% 151 +% ((row *% col) ^ 173)) % 256;
                     texture.setVal(0, row, col, @intCast(value));
                 }
             }
-            const texture_input = shadertypes.TexInput(texturetypes.TexDataFix(u8, 1)){
+            const texture_input = luca.TexInput(luca.TexDataFix(u8, 1)){
                 .tex = texture,
                 .uvs = uvs,
                 .samp_cfg = .{ .sample = .cubic_catmull_rom, .mode = .direct },
@@ -343,7 +337,7 @@ fn makeMesh(
             if (args.shader == .texture) {
                 shaders.mono_direct = .{ .tex_u8 = texture_input };
             } else {
-                const stages = try outer_alloc.alloc(shadertypes.ShaderPipeStageInput, 5);
+                const stages = try outer_alloc.alloc(luca.ShaderPipeStageInput, 5);
                 stages[0] = .{ .shader = .{
                     .shader = .{ .tex_u8 = texture_input },
                     .register_dest = .{ .kind = .channel, .index = 0 },
@@ -368,7 +362,7 @@ fn makeMesh(
                     .gain = 0.2,
                     .offset = 0.8,
                 } };
-                const sources = try outer_alloc.alloc(@import("riley/zig/shaderpipe.zig").Register, 1);
+                const sources = try outer_alloc.alloc(luca.Register, 1);
                 sources[0] = .{ .kind = .channel, .index = 1 };
                 shaders.mono_pipe = .{
                     .stages = stages,
@@ -382,14 +376,14 @@ fn makeMesh(
     }
     return .{
         .mesh_type = mesh_type,
-        .coords = meshtypes.Coords.init(coord_values, args.elements_per_type * N),
-        .connect = meshtypes.Connect.init(connect_values, args.elements_per_type, N),
+        .coords = luca.Coords.init(coord_values, args.elements_per_type * N),
+        .connect = luca.Connect.init(connect_values, args.elements_per_type, N),
         .disp = null,
         .shaders = shaders,
     };
 }
 
-pub const checker: shadertypes.FuncInput = .{
+pub const checker: luca.FuncInput = .{
     .coord_mode = .world_reference,
     .builtin = .checker,
     .params = .{
@@ -400,8 +394,8 @@ pub const checker: shadertypes.FuncInput = .{
 };
 
 pub const MeshCase = struct {
-    mesh: meshtypes.MeshInput,
-    camera: cameratypes.CameraInput,
+    mesh: luca.MeshInput,
+    camera: luca.CameraInput,
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -431,7 +425,7 @@ pub fn run(init: std.process.Init, comptime load_mesh: anytype) !void {
     const local_alloc = arena.allocator();
 
     const all_types = [_]ElementMix{ .quad4, .tri6, .quad8, .quad9 };
-    var mesh_storage: [all_types.len]meshtypes.MeshInput = undefined;
+    var mesh_storage: [all_types.len]luca.MeshInput = undefined;
     const meshes = mesh_storage[0..if (mesh_benchmark) 1 else if (args.element_mix == .mixed) all_types.len else 1];
     const camera = if (mesh_benchmark) camera: {
         const fixture = try load_mesh(local_alloc, io, args);
@@ -448,11 +442,11 @@ pub fn run(init: std.process.Init, comptime load_mesh: anytype) !void {
                 .mixed => unreachable,
             };
         }
-        break :camera cameratypes.CameraInput{
+        break :camera luca.CameraInput{
             .pixels_num = .{ args.width, args.height },
             .pixels_size = .{ 1, 1 },
             .pos_world = .{ .vec = .{ 0, 0, 0 } },
-            .rot_world = Rotation.init(0, 0, 0),
+            .rot_world = luca.Rotation.init(0, 0, 0),
             .roi_cent_world = .{ .vec = .{ 0, 0, -2.2 } },
             .focal_length = 1,
             .sub_sample = args.sub_sample,

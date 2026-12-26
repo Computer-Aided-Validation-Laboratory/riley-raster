@@ -7,8 +7,8 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const cam = @import("../riley/zig/cameraprojops.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 const verif = @import("../dev_support/verif.zig");
@@ -34,7 +34,7 @@ const quad_points = [_]verif.SamplePoint{
 };
 
 fn checkCase(
-    comptime mesh_type: gk.MeshType,
+    comptime mesh_type: luca.MeshType,
     allocator: std.mem.Allocator,
     io: std.Io,
     case_spec: vconst.DistortCase,
@@ -44,7 +44,7 @@ fn checkCase(
     defer arena.deinit();
     const local_alloc = arena.allocator();
 
-    const camera = try cam.CameraPrepared.init(local_alloc, case_spec.camera_input);
+    const camera = try luca.cameraprojops.CameraPrepared.init(local_alloc, case_spec.camera_input);
     const sim_data = try orch.loadData(local_alloc, io, case_spec.data_dir);
     // The middle deformation step is regular for the generated bulge fixtures;
     // early quad8/quad9 steps can have a singular in-plane mapping.

@@ -7,8 +7,8 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("meshtypes.zig");
-const shadertypes = @import("shadertypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
@@ -19,11 +19,9 @@ const rasterconfig = @import("rasterconfig.zig");
 const report = @import("report.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
-const shaderops = @import("shaderops.zig");
 const geometrykernels = @import("geometrykernels.zig");
 const shaderkernels = @import("shaderkernels.zig");
 const shaderpipekernels = @import("shaderpipekernels.zig");
-const speckleops = @import("speckleops.zig");
 
 // --------------------------------------------------------------------------------------
 // Public Constants & Public Types
@@ -301,7 +299,7 @@ pub fn rasterTileCore(
     ctx_report: report.ReportContext(report_mode),
     tile: elemtilebinning.ActiveTile,
     overlaps_all: []const elemtilebinning.OverlapBBox,
-    meshes: []const meshtypes.MeshPrepared,
+    meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
     subpx_scratch: *RasterBackend.SubpxScratchBuffs,
     subpx_tile_size: usize,
@@ -326,12 +324,12 @@ pub fn rasterTileCore(
 
         for (overlaps) |ov| {
             const mesh_idx: usize = ov.mesh_idx;
-            const mesh_ptr = &meshes[mesh_idx];
+            const mesh_ptr = &meshes[mesh_idx].?;
             std.debug.assert(mesh_ptr.mesh_type == geom_tag);
 
-            const selected = shaderops.selectShader(
-                shadertypes.ShaderMonoPrepared,
-                shadertypes.ShaderPipePrepared,
+            const selected = luca.shaderops.selectShader(
+                luca.shadertypes.ShaderMonoPrepared,
+                luca.shadertypes.ShaderPipePrepared,
                 &mesh_ptr.shaders,
                 std.meta.activeTag(ctx_rast.camera.render_format),
             ) orelse continue;
@@ -394,6 +392,7 @@ pub fn rasterTileCore(
                         @intCast(s.elem_field.dims[1])
                     else
                         @intCast(s.elem_field.dims[2]),
+                    .elem => |s| @intCast(s.elem_field.dims[1]),
                     .tex_u8, .tex_u16, .tex_f, .func, .speckle => 1,
                 },
             };
@@ -406,7 +405,7 @@ pub fn rasterTileCore(
                     shaded_px += try RasterBackend.RasterEngine(
                         GK,
                         shaderpipekernels.PipeKernel(N),
-                        shadertypes.ShaderPipePrepared,
+                        luca.shadertypes.ShaderPipePrepared,
                         root_class,
                     ).rasterElemInTile(
                         report_mode,
@@ -423,7 +422,7 @@ pub fn rasterTileCore(
                 },
                 .direct => |direct| switch (direct.*) {
                     .nodal => |*shader| {
-                        var local_shader_buf: shadertypes.LocalShaderBuff(N) = .{};
+                        var local_shader_buf: luca.shadertypes.LocalShaderBuff(N) = .{};
 
                         const start_idx = if (shader.elem_field.dims.len == 3)
                             shader.elem_field.getFlatIdx(
@@ -448,7 +447,35 @@ pub fn rasterTileCore(
                         shaded_px += try RasterBackend.RasterEngine(
                             GK,
                             shaderkernels.NodalKernel(N),
-                            shadertypes.NodalPrepared,
+                            luca.shadertypes.NodalPrepared,
+                            root_class,
+                        ).rasterElemInTile(
+                            report_mode,
+                            ctx_rast,
+                            ctx_report,
+                            tile,
+                            ov,
+                            coords,
+                            hull,
+                            shader,
+                            &local_shader_buf,
+                            subpx_scratch,
+                        );
+                    },
+                    .elem => |*shader| {
+                        var local_shader_buf: luca.shadertypes.LocalShaderBuff(N) = .{};
+                        const fields_count = @as(usize, mesh_fields_num);
+                        const start_idx = ov.elem_idx * fields_count;
+                        local_shader_buf.actual_fields = mesh_fields_num;
+                        @memcpy(
+                            local_shader_buf.data[0..fields_count],
+                            shader.elem_field.slice[start_idx .. start_idx + fields_count],
+                        );
+
+                        shaded_px += try RasterBackend.RasterEngine(
+                            GK,
+                            shaderkernels.ElemKernel(N),
+                            luca.shadertypes.ElemPrepared,
                             root_class,
                         ).rasterElemInTile(
                             report_mode,
@@ -464,7 +491,7 @@ pub fn rasterTileCore(
                         );
                     },
                     .tex_u8 => |*shader| {
-                        var local_shader_buf: shadertypes.LocalShaderBuff(N) = .{};
+                        var local_shader_buf: luca.shadertypes.LocalShaderBuff(N) = .{};
                         local_shader_buf.load(
                             shader.elem_uvs,
                             ov.elem_idx * 2 * N,
@@ -474,7 +501,7 @@ pub fn rasterTileCore(
                         shaded_px += try RasterBackend.RasterEngine(
                             GK,
                             shaderkernels.TexKernel(N, u8, 1),
-                            shadertypes.TexPrepared(u8, 1),
+                            luca.shadertypes.TexPrepared(u8, 1),
                             root_class,
                         ).rasterElemInTile(
                             report_mode,
@@ -490,7 +517,7 @@ pub fn rasterTileCore(
                         );
                     },
                     .tex_u16 => |*shader| {
-                        var local_shader_buf: shadertypes.LocalShaderBuff(N) = .{};
+                        var local_shader_buf: luca.shadertypes.LocalShaderBuff(N) = .{};
                         local_shader_buf.load(
                             shader.elem_uvs,
                             ov.elem_idx * 2 * N,
@@ -500,7 +527,7 @@ pub fn rasterTileCore(
                         shaded_px += try RasterBackend.RasterEngine(
                             GK,
                             shaderkernels.TexKernel(N, u16, 1),
-                            shadertypes.TexPrepared(u16, 1),
+                            luca.shadertypes.TexPrepared(u16, 1),
                             root_class,
                         ).rasterElemInTile(
                             report_mode,
@@ -516,13 +543,13 @@ pub fn rasterTileCore(
                         );
                     },
                     .tex_f => |*shader| {
-                        var local_shader_buf: shadertypes.LocalShaderBuff(N) = .{};
+                        var local_shader_buf: luca.shadertypes.LocalShaderBuff(N) = .{};
                         local_shader_buf.load(shader.elem_uvs, ov.elem_idx * 2 * N, 2);
 
                         shaded_px += try RasterBackend.RasterEngine(
                             GK,
                             shaderkernels.TexKernel(N, F, 1),
-                            shadertypes.TexPrepared(F, 1),
+                            luca.shadertypes.TexPrepared(F, 1),
                             root_class,
                         ).rasterElemInTile(
                             report_mode,
@@ -539,13 +566,13 @@ pub fn rasterTileCore(
                     },
                     .speckle => |*shader| {
                         @setEvalBranchQuota(buildconfig.comptime_eval_branch_quota);
-                        var local_shader_buf: shadertypes.LocalShaderBuff(N) = .{};
+                        var local_shader_buf: luca.shadertypes.LocalShaderBuff(N) = .{};
                         local_shader_buf.loadFuncCoords(shader.elem_uvs, ov.elem_idx * 2 * N, 2);
                         shaded_px += try switch (shader.resources.kernel_index.?) {
-                            inline 0...speckleops.kernel_configs.len - 1 => |kernel_index| RasterBackend.RasterEngine(
+                            inline 0...luca.speckleops.kernel_configs.len - 1 => |kernel_index| RasterBackend.RasterEngine(
                                 GK,
                                 shaderkernels.SpeckleKernel(N, kernel_index),
-                                shadertypes.SpecklePrepared,
+                                luca.shadertypes.SpecklePrepared,
                                 root_class,
                             ).rasterElemInTile(
                                 report_mode,
@@ -563,7 +590,7 @@ pub fn rasterTileCore(
                         };
                     },
                     .func => |*shader| {
-                        var local_shader_buf: shadertypes.LocalShaderBuff(N) = .{};
+                        var local_shader_buf: luca.shadertypes.LocalShaderBuff(N) = .{};
 
                         switch (shader.coord_mode) {
                             .uv => {
@@ -599,7 +626,7 @@ pub fn rasterTileCore(
                         shaded_px += try RasterBackend.RasterEngine(
                             GK,
                             shaderkernels.FuncKernel(N, 1),
-                            shadertypes.FuncPrepared,
+                            luca.shadertypes.FuncPrepared,
                             root_class,
                         ).rasterElemInTile(
                             report_mode,

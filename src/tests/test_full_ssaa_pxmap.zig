@@ -7,23 +7,22 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const common_full = @import("../dev_support/fullfixtures.zig");
 const common_test = @import("../dev_support/tests.zig");
 const fullcase_ssaa_pxmap = @import("fullcase_ssaa_pxmap.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 const Timestamp = std.Io.Clock.Timestamp;
 
 pub fn runFullSsaaPxmapCaseTest(
@@ -183,12 +182,12 @@ fn runPxmapEquivalenceTests(
     const meshes = [_]MeshInput{mesh};
 
     // 1. No-distortion control: full_in_mem and per_tile must match exactly.
-    const pxmap_modes = [_]cameratypes.SubPixelCenterMap{
+    const pxmap_modes = [_]luca.SubPixelCenterMap{
         .full_in_mem,
         .per_tile,
     };
 
-    var base_renders: [2]?ndarray.NDArray(F) = [_]?ndarray.NDArray(F){ null, null };
+    var base_renders: [2]?lm.NDArray(F) = [_]?lm.NDArray(F){ null, null };
     var arenas: [2]std.heap.ArenaAllocator = undefined;
     defer {
         for (0..2) |ii| {

@@ -1,18 +1,15 @@
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const fixture = @import("../dev_support/fullfixtures.zig");
 const geom = @import("../riley/zig/geometrykernels.zig");
 const meshpipe = @import("../riley/zig/meshpipeline.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shaderpipe = @import("../riley/zig/shaderpipe.zig");
 const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 const F = buildconfig.F;
 const policy = @import("../dev_support/testpolicy.zig");
 const common = @import("../dev_support/tests.zig");
-const imageio = @import("../riley/zig/imageio.zig");
 
 pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     try runCase(allocator, io, false);
@@ -26,7 +23,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     const parity_tol: F = if (F == f32) 1e-5 else 1e-9;
     var textures = try fixture.FullTextures.init(allocator, io);
     defer textures.deinit(allocator);
-    const mesh_types = [_]geom.MeshType{ .tri3, .tri6, .quad4, .quad8, .quad9 };
+    const mesh_types = [_]luca.MeshType{ .tri3, .tri6, .quad4, .quad8, .quad9 };
     for (mesh_types) |mesh_type| {
         var scene = try fixture.prepareScene0(allocator, io, mesh_type);
         defer scene.deinit(allocator);
@@ -34,7 +31,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         defer arena.deinit();
         const aa = arena.allocator();
 
-        const sphere_stages = [_]shadertypes.ShaderPipeStageInput{
+        const sphere_stages = [_]luca.ShaderPipeStageInput{
             .{ .shader = .{ .shader = .{ .tex_u8 = .{
                 .uvs = scene.sphere_uvs.array,
                 .tex = textures.tex_u8_mono,
@@ -51,7 +48,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
                 },
             } }, .register_dest = .{ .kind = .parameter, .index = 0 } } },
         };
-        const cylinder_stages = [_]shadertypes.ShaderPipeStageInput{
+        const cylinder_stages = [_]luca.ShaderPipeStageInput{
             .{ .shader = .{ .shader = .{ .tex_u8 = .{
                 .uvs = scene.cylinder_uvs.array,
                 .tex = textures.tex_u8_mono,
@@ -68,20 +65,20 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
                 },
             } }, .register_dest = .{ .kind = .parameter, .index = 0 } } },
         };
-        const channel_slots = [_]shaderpipe.Register{.{ .kind = .channel, .index = 0 }};
-        const resolver: shaderpipe.ResolverInput = .{ .modulate = .{
+        const channel_slots = [_]luca.Register{.{ .kind = .channel, .index = 0 }};
+        const resolver: luca.ResolverInput = .{ .modulate = .{
             .register_sources = &channel_slots,
             .factor = .{ .kind = .parameter, .index = 0 },
         } };
-        const sphere_pipes = [_]shadertypes.ShaderPipeInput{.{
+        const sphere_pipes = [_]luca.ShaderPipeInput{.{
             .stages = &sphere_stages,
             .resolver = resolver,
         }};
-        const cylinder_pipes = [_]shadertypes.ShaderPipeInput{.{
+        const cylinder_pipes = [_]luca.ShaderPipeInput{.{
             .stages = &cylinder_stages,
             .resolver = resolver,
         }};
-        const meshes = [_]meshtypes.MeshInput{
+        const meshes = [_]luca.MeshInput{
             .{
                 .mesh_type = mesh_type,
                 .coords = scene.sphere_coords,
@@ -175,20 +172,20 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
                 }
             }
 
-            const operations = [_]shaderpipe.ResolverOp{
+            const operations = [_]luca.ResolverOp{
                 .{ .load = .{ .kind = .channel, .index = 0 } },
                 .{ .load = .{ .kind = .parameter, .index = 0 } },
                 .multiply,
                 .{ .store = 0 },
             };
-            const expression_resolver: shaderpipe.ResolverInput = .{
+            const expression_resolver: luca.ResolverInput = .{
                 .expression = .{ .operations = &operations },
             };
-            const sphere_expr = [_]shadertypes.ShaderPipeInput{.{
+            const sphere_expr = [_]luca.ShaderPipeInput{.{
                 .stages = &sphere_stages,
                 .resolver = expression_resolver,
             }};
-            const cylinder_expr = [_]shadertypes.ShaderPipeInput{.{
+            const cylinder_expr = [_]luca.ShaderPipeInput{.{
                 .stages = &cylinder_stages,
                 .resolver = expression_resolver,
             }};

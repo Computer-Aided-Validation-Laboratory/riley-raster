@@ -7,16 +7,14 @@
 #
 # Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 # ------------------------------------------------------------------------------
-"""Compile all Riley paper benchmark binaries using ziglang from the venv."""
+"""Compile Riley paper benchmark binaries with the checkout's Zig toolchain."""
 from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import importlib.util
 import json
 import pathlib
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +25,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from bench_common import native_exe  # noqa: E402
+from checkout_zig import build_command, zig_runner  # noqa: E402
 from benchmark_catalog import (  # noqa: E402
     CYLINDER_TESS_BENCHMARKS,
     PAPER_SIMD_BENCHMARK,
@@ -37,20 +36,6 @@ from benchmark_catalog import (  # noqa: E402
 from paper_run_common import PAPER_BENCH_BINARIES, riley_version  # noqa: E402
 
 ALL_GROUPS = ("paper_bench", "cylinder_tess", "paper_bench6_simd")
-
-
-def zig_command() -> list[str]:
-    """Return the zig invocation, preferring the venv's ziglang package."""
-    if importlib.util.find_spec("ziglang") is not None:
-        return [sys.executable, "-m", "ziglang"]
-    zig_exe = shutil.which("zig")
-    if zig_exe is not None:
-        return [zig_exe]
-    raise RuntimeError(
-        "No Zig compiler found. Install riley with dev extras "
-        "(pip install -e '.[dev]') so the ziglang package is available, "
-        "or put zig on PATH."
-    )
 
 
 def compile_paper_bench(
@@ -70,7 +55,6 @@ def compile_paper_bench(
             ]
             cmd = [
                 *zig_cmd,
-                "build",
                 *targets,
                 "--prefix",
                 str(prefix),
@@ -115,7 +99,6 @@ def compile_cylinder_tess(
     def run_build(prefix: pathlib.Path) -> None:
         cmd = [
             *zig_cmd,
-            "build",
             *targets,
             "--prefix",
             str(prefix),
@@ -163,7 +146,6 @@ def compile_paper_simd(
     ) -> list[str]:
         cmd = [
             *zig_cmd,
-            "build",
             "install-bench-sphere2000",
             "--prefix",
             str(prefix),
@@ -274,8 +256,8 @@ def main() -> int:
     if args.jobs < 1:
         parser.error("--jobs must be positive")
 
-    zig_cmd = zig_command()
-    print(f"Using Zig: {shlex.join(zig_cmd)}", flush=True)
+    zig_cmd = build_command(zig_runner())
+    print(f"Build command: {shlex.join(zig_cmd)}", flush=True)
     bin_dir = args.bin_dir.resolve()
     selected = tuple(args.groups) if args.groups else ALL_GROUPS
 

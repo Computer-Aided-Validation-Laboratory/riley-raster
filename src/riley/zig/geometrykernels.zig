@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
@@ -30,42 +31,14 @@ pub const TRI_CENTROID_ETA: F = 1.0 / 3.0;
 pub const QUAD_CENTROID_XI: F = 0.0;
 pub const QUAD_CENTROID_ETA: F = 0.0;
 
-/// Supported finite element topologies and their rasterisation variants.
-/// The selected type determines the expected number and ordering of nodes
-/// in each connectivity row.
-pub const MeshType = enum(u8) {
-    /// Three-node linear triangle.
-    tri3 = 0,
-    /// Three-node linear triangle using the optimised triangle rasteriser.
-    tri3opt = 1,
-    /// Six-node quadratic triangle.
-    tri6 = 2,
-    /// Four-node bilinear quadrilateral.
-    quad4 = 4,
-    /// Eight-node serendipity quadrilateral.
-    quad8 = 5,
-    /// Nine-node biquadratic quadrilateral with a centre node.
-    quad9 = 6,
-
-    pub inline fn getNodesNum(self: MeshType) usize {
-        return switch (self) {
-            .tri3, .tri3opt => 3,
-            .tri6 => 6,
-            .quad4 => 4,
-            .quad8 => 8,
-            .quad9 => 9,
-        };
-    }
-
-    pub inline fn getNumHullPoints(self: MeshType) usize {
-        return switch (self) {
-            .tri3, .tri3opt => 0,
-            .tri6 => 6,
-            .quad4 => 4,
-            .quad8, .quad9 => 8,
-        };
-    }
-};
+pub fn getNumHullPoints(mesh_type: luca.MeshType) usize {
+    return switch (mesh_type) {
+        .tri3, .tri3opt => 0,
+        .tri6 => 6,
+        .quad4 => 4,
+        .quad8, .quad9 => 8,
+    };
+}
 
 pub const SolverKind = enum {
     hyperb,
@@ -130,28 +103,6 @@ pub const NewtonParams = struct {
     w_const: F,
 };
 
-pub fn parentNodeCoords(comptime N: usize) [N][2]F {
-    return switch (N) {
-        4 => .{
-            .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 },
-        },
-        6 => .{
-            .{ 0, 0 },   .{ 1, 0 },     .{ 0, 1 },
-            .{ 0.5, 0 }, .{ 0.5, 0.5 }, .{ 0, 0.5 },
-        },
-        8 => .{
-            .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 },
-            .{ 0, -1 },  .{ 1, 0 },  .{ 0, 1 }, .{ -1, 0 },
-        },
-        9 => .{
-            .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 },
-            .{ 0, -1 },  .{ 1, 0 },  .{ 0, 1 }, .{ -1, 0 },
-            .{ 0, 0 },
-        },
-        else => @compileError("parentNodeCoords requires a Newton element with 4,6,8,9 nodes"),
-    };
-}
-
 pub fn multiRootSeedCount(comptime N: usize) usize {
     return switch (N) {
         4, 6, 8 => 2 * N + 1,
@@ -163,7 +114,7 @@ pub fn multiRootSeedCount(comptime N: usize) usize {
 pub fn multiRootSeedCoords(comptime N: usize, index: u8) [2]F {
     std.debug.assert(index < multiRootSeedCount(N));
 
-    const parents = comptime parentNodeCoords(N);
+    const parents = comptime luca.shapefun.parentNodeCoords(N);
 
     const center: F = if (N == 6) 1.0 / 3.0 else 0;
 

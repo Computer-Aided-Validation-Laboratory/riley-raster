@@ -62,6 +62,7 @@ pub const ShaderPipeInput = core.ShaderPipeInput;
 pub const ShaderPipeStageInput = core.ShaderPipeStageInput;
 pub const PipeSourceInput = core.PipeSourceInput;
 pub const NodalInput = core.NodalInput;
+pub const ElemInput = core.ElemInput;
 pub const FuncInput = core.FuncInput;
 pub const FuncMultiInput = core.FuncMultiInput;
 pub const TexInput = core.TexInput;

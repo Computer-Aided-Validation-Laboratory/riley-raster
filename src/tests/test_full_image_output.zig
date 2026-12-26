@@ -6,20 +6,16 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const rendergroups = @import("../riley/zig/rendergroups.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const common = @import("../dev_support/tests.zig");
 const common_full = @import("../dev_support/fullfixtures.zig");
 const gengold_io = @import("../gengold/gen_gold_full_image_output.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("../riley/zig/imageio.zig");
-const imageops = @import("../riley/zig/imageops.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
@@ -28,9 +24,9 @@ const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
-const NDArray = ndarray.NDArray(F);
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
+const NDArray = lm.NDArray(F);
 const Timestamp = std.Io.Clock.Timestamp;
 
 const save_strategies = [_]rastcfg.SaveStrategy{
@@ -40,7 +36,7 @@ const save_strategies = [_]rastcfg.SaveStrategy{
     .none,
 };
 
-const test_formats = [_]iio.ImageFormat{
+const test_formats = [_]luca.ImageFormat{
     .fimg,
     .csv,
     .bmp,
@@ -287,7 +283,7 @@ fn runFactorialFormatsAndModes(
             };
             const meshes = if (is_rgb) &meshes_rgb else &meshes_mono;
             var selected_camera = common_full.createScene2ImageOutputCamera(meshes);
-            const file_options = [_]iio.ImageSaveOpts{.{
+            const file_options = [_]luca.ImageSaveOpts{.{
                 .format = fmt,
                 .file_bits = bits,
                 .scaling = .none,
@@ -332,7 +328,7 @@ fn runFactorialScalingAndReports(
             var run_config = config;
             run_config.save_strategy = .memory;
             run_config.report_perf = rep_mode;
-            const scaling: imageops.ScaleStrategy = switch (scale_strat) {
+            const scaling: luca.ScaleStrategy = switch (scale_strat) {
                 .none => .none,
                 .auto => .auto,
                 .fixed => .{ .fixed = .{ 0.0, 255.0 } },
@@ -482,7 +478,7 @@ fn runEntryPointEquivalence(
 
     // The caller I/O opens the directory, while this supplied threaded group
     // renders and saves the frame through its own I/O context.
-    var groups = try rendergroups.ManagedRenderGroups.init(allocator, null, 2, 1);
+    var groups = try luca.rendergroups.ManagedRenderGroups.init(allocator, null, 2, 1);
     defer groups.deinit(allocator);
 
     var disk_config = run_config;
@@ -558,11 +554,11 @@ fn runPerFileAdcOutput(
     var config = base_config;
     config.save_strategy = .both;
 
-    for ([_]iio.CodePacking{ .lower, .upper, .spread }, 0..) |packing, index| {
+    for ([_]luca.CodePacking{ .lower, .upper, .spread }, 0..) |packing, index| {
         const out_dir = try std.fmt.allocPrint(aa, "temp-tests/image_output_adc_{d}", .{index});
         var dir = try orch.openDirEnsured(io, out_dir);
         dir.close(io);
-        const file_options = [_]iio.ImageSaveOpts{
+        const file_options = [_]luca.ImageSaveOpts{
             .{ .format = .csv, .file_bits = null },
             .{ .format = .tiff, .file_bits = 16, .adc_bits = 12, .scaling = .{ .fixed = .{ 0, 255 } }, .packing = packing },
         };
@@ -571,9 +567,9 @@ fn runPerFileAdcOutput(
             return error.NoResult;
         const csv_path = try std.fmt.allocPrint(aa, "{s}/cam0_frame0_field0.csv", .{out_dir});
         const tiff_path = try std.fmt.allocPrint(aa, "{s}/cam0_frame0_field0.tiff", .{out_dir});
-        var csv = try iio.loadImage(F, 1, aa, io, csv_path, .csv);
+        var csv = try luca.imageio.loadImage(F, 1, aa, io, csv_path, .csv);
         defer csv.deinit(aa);
-        var tiff = try iio.loadImage(u16, 1, aa, io, tiff_path, .tiff);
+        var tiff = try luca.imageio.loadImage(u16, 1, aa, io, tiff_path, .tiff);
         defer tiff.deinit(aa);
         for (0..camera_input.pixels_num[1]) |row| {
             for (0..camera_input.pixels_num[0]) |col| {
@@ -766,7 +762,7 @@ fn runAdditionalImageOutputTests(
             "{s}/cam0_frame0_field0.fimg",
             .{out_subdir},
         );
-        var disk_img = try iio.loadFIMG(aa, io, fimg_path);
+        var disk_img = try luca.imageio.loadFIMG(aa, io, fimg_path);
         defer {
             aa.free(disk_img.slice);
             disk_img.deinit(aa);

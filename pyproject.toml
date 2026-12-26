@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel", "Cython", "numpy", "ziglang==0.17.1"]
+requires = ["setuptools>=61.0", "wheel", "Cython", "numpy", "ziglang==0.17.1", "lagobind"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "riley-raster"
-version = "2026.12.2"
+version = "2026.12.3"
 description = "A Zig software rasteriser for DIC UQ."
 authors = [
   { name = "scepticalrabbit (Lloyd Fletcher)", email = "thescepticalrabbit@gmail.com" },
@@ -20,6 +20,7 @@ classifiers = [
   "License :: OSI Approved :: MIT License",
 ]
 dependencies = [
+  "lagobind>=2026.12.0",
   "netCDF4>=1.7.0",
   "numpy>=2.0.0",
   "Pillow>=10.0.0",
@@ -80,3 +81,50 @@ filterwarnings = [
 archs = ["AMD64"]
 # build_py places c_riley.dll alongside the extension, where Python can load it.
 repair-wheel-command = "delvewheel repair -w {dest_dir} --add-path src\\riley\\cython --ignore-existing -v {wheel}"
+
+[tool.lagobind]
+zig-abi-file = "src/riley/zig/c_riley.zig"
+header-out = "src/riley/cython/riley.h"
+pxd-out = "src/riley/cython/riley.pxd"
+header-guard = "RILEY_H"
+header-include = "riley.h"
+constant-prefix = "RILEY_"
+type-prefix = "C"
+type-aliases = { F = "double" }
+license-banner = [
+    "--------------------------------------------------------------------------------------",
+    "Riley: A High Performance Rasteriser for DIC UQ",
+    "",
+    "Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis",
+    "Licensed under the MIT License (see LICENSE file for details)",
+    "",
+    "Authors: scepticalrabbit (Lloyd Fletcher), James Panayis",
+    "--------------------------------------------------------------------------------------",
+]
+constants-out = "src/riley/_speckle_defaults.py"
+constants-include = [
+    "RILEY_SPECKLE_DEFAULT_SEED",
+    "RILEY_PERLIN_DEFAULT_TRANSITION_WIDTH",
+]
+layout-test-c-out = "src/tests/c_abi_layout.c"
+layout-test-fn = "rileyTestAbiLayout"
+
+zig-build-step = "python-library"
+zig-static-build-step = "python-static-library"
+lib-name = "c_riley"
+link-mode = "dynamic"
+optimize = "ReleaseFast"
+strip = true
+package-lib-dir = "src/riley/cython"
+forks-env-var = "RILEY_ZIG_FORKS"
+cpu-x86-64 = "x86_64_v3"
+macos-min-version = "11.0"
+
+[[tool.lagobind.extensions]]
+name = "riley.cython.riley"
+sources = ["src/riley/cython/riley.py"]
+include-dirs = ["src", "src/riley/cython", "src/riley/zig"]
+use-numpy = true
+annotate = true
+extra-compile-args-unix = ["-ffast-math", "-O3"]
+extra-compile-args-windows = ["/fp:fast", "/O2"]

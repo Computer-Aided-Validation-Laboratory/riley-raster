@@ -65,7 +65,7 @@ def binary():
     bin_dir = Path(
         os.environ.get("RILEY_VERIF_BIN_DIR", ROOT / "zig-out" / "bin")
     )
-    return bin_dir / "verif_atof_driver"
+    return bin_dir / ("verif_atof_driver.exe" if os.name == "nt" else "verif_atof_driver")
 
 
 def preflight(cases):
@@ -82,7 +82,7 @@ def preflight(cases):
     if not os.access(driver, os.X_OK):
         raise SystemExit(
             f"Missing executable:\n{driver}\n"
-            "Run python verif/verif_compile.py"
+            "Run python verif/compile_verif.py"
         )
     if set(cases)&{"A1","A2"}:
         manifest=A1_A2_INPUTS
@@ -190,10 +190,10 @@ def summarize_modes(path, rows):
 
 
 class Case:
-    def __init__(self, case, smoke, directory=None):
+    def __init__(self, case, smoke, directory=None, *, output_path=None):
         self.case = case
         self.smoke = smoke
-        self.path = case_output_path(case, smoke, directory)
+        self.path = Path(output_path) if output_path is not None else case_output_path(case, smoke, directory)
         self.path.mkdir(parents=True, exist_ok=True)
         self.failures = self.path / "failures"
         self.failures.mkdir(exist_ok=True)
@@ -280,7 +280,7 @@ class Case:
                         python=sys.version, numpy=np.__version__, scipy=scipy.__version__,
                         commit=git("rev-parse", "HEAD"), dirty=git("status", "--porcelain"),
                         build_mode=p.BUILD_MODE, target=p.BUILD_TARGET, precision="f64",
-                        simd=True, binary_sha256=digest(binary()),
+                        simd=True, binary_sha256=digest(binary()), accuracy_px=p.ACCURACY,
                         native_seconds=self.native_seconds, elapsed_seconds=time.perf_counter()-self.start,
                         failure_artifacts=self.images, omitted_failure_artifacts=self.omitted_images)
         build = binary().parent / "verif_build.json"
@@ -297,9 +297,14 @@ def launch(case_id, run):
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke", action="store_true", default=p.SMOKE_MODE)
     parser.add_argument("--output")
+    parser.add_argument("--accuracy-px", type=float, default=p.ACCURACY,
+                        help="Acceptance threshold for reprojection and material-point errors")
     if case_id == "D":
         parser.add_argument("--verbose", action="store_true", help="Show comparison progress and tracebacks")
     args = parser.parse_args()
+    if not math.isfinite(args.accuracy_px) or args.accuracy_px <= 0:
+        parser.error("--accuracy-px must be finite and positive")
+    p.ACCURACY = args.accuracy_px
     preflight((case_id,))
     case = Case(case_id, args.smoke, args.output)
     if case_id == "D":

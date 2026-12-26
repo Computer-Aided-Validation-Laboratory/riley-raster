@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const benchargs = @import("dev_support/benchargs.zig");
 const benchstats = @import("dev_support/benchstats.zig");
 const common = @import("dev_support/benchcommon.zig");
@@ -15,9 +16,6 @@ const buildconfig = @import("riley/zig/buildconfig.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const riley = @import("riley/zig/riley.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const iio = @import("riley/zig/imageio.zig");
-const textypes = @import("riley/zig/texturetypes.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
 const F = buildconfig.F;
 
 const config = common.BenchConfig{ .run = .all };
@@ -35,7 +33,7 @@ const DEFAULT_PIXELS_SIZE = [2]F{
 const DEFAULT_FOV_SCALE: F = 1.0;
 const DEFAULT_TEX_GREY_PATH = "texture/speckle_mono.bmp";
 const DEFAULT_TEX_RGB_PATH = "texture/speckle_rgb.bmp";
-const DEFAULT_ROT = Rotation.init(0, 0, 0);
+const DEFAULT_ROT = luca.Rotation.init(0, 0, 0);
 
 pub fn main(init: std.process.Init) !void {
     const outer_alloc = init.gpa;
@@ -71,7 +69,7 @@ pub fn main(init: std.process.Init) !void {
         .rot = DEFAULT_ROT,
     };
 
-    const texture_grey = try iio.loadImage(
+    const texture_grey = try luca.imageio.loadImage(
         u8,
         1,
         outer_alloc,
@@ -80,7 +78,7 @@ pub fn main(init: std.process.Init) !void {
         .bmp,
     );
     defer texture_grey.deinit(outer_alloc);
-    const texture_rgb = try iio.loadImage(
+    const texture_rgb = try luca.imageio.loadImage(
         u8,
         3,
         outer_alloc,
@@ -90,7 +88,7 @@ pub fn main(init: std.process.Init) !void {
     );
     defer texture_rgb.deinit(outer_alloc);
 
-    const mesh_types = comptime std.enums.values(gk.MeshType);
+    const mesh_types = comptime std.enums.values(luca.MeshType);
     const shader_types = [_]common.ShaderType{
         .nodal_grey,
         .nodal_rgb,
@@ -101,7 +99,7 @@ pub fn main(init: std.process.Init) !void {
         .func,
         .func_rgb,
     };
-    const samp_cfgs = [_]textypes.TexSampConfig{
+    const samp_cfgs = [_]luca.TexSampConfig{
         .{ .sample = .linear, .mode = .direct },
         .{ .sample = .cubic_catmull_rom, .mode = .direct },
         .{ .sample = .cubic_catmull_rom, .mode = .direct },
@@ -175,7 +173,7 @@ pub fn main(init: std.process.Init) !void {
                 const data_dir = try std.fmt.bufPrint(
                     &data_dir_buf,
                     "data/bench/{s}_{s}",
-                    .{ @tagName(if (mt == .tri3opt) gk.MeshType.tri3 else mt), bench_args.data_suffix },
+                    .{ @tagName(if (mt == .tri3opt) luca.MeshType.tri3 else mt), bench_args.data_suffix },
                 );
 
                 if (common.shouldRun(config, mt, st, sc, data_dir)) {
@@ -267,7 +265,7 @@ pub fn main(init: std.process.Init) !void {
                 const data_dir = try std.fmt.bufPrint(
                     &data_dir_buf,
                     "data/bench/{s}_{s}",
-                    .{ @tagName(if (mt == .tri3opt) gk.MeshType.tri3 else mt), bench_args.data_suffix },
+                    .{ @tagName(if (mt == .tri3opt) luca.MeshType.tri3 else mt), bench_args.data_suffix },
                 );
 
                 const case_name = try common.calcCaseName(

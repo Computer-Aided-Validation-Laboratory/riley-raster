@@ -6,13 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const ndarray = @import("ndarray.zig");
-
-const matstack = @import("matstack.zig");
 
 // --------------------------------------------------------------------------------------
 // Public Entry-Point Func
 // --------------------------------------------------------------------------------------
+
+const lm = @import("luca").lagomath;
 
 pub fn Vec3SIMD(comptime N: usize, comptime T: type) type {
     return struct {
@@ -91,7 +90,7 @@ pub fn Vec3SIMD(comptime N: usize, comptime T: type) type {
 pub fn loadElemVec3SIMD(
     comptime N: usize,
     comptime T: type,
-    elem_array: *const ndarray.NDArray(T),
+    elem_array: *const lm.NDArray(T),
     elem_idx: usize,
 ) !Vec3SIMD(N, T) {
     var start_slice: usize = elem_array.getFlatIdx(&[_]usize{ elem_idx, 0, 0 });
@@ -113,7 +112,7 @@ pub fn loadElemVec3SIMD(
 pub fn saveElemVec3SIMD(
     comptime N: usize,
     comptime T: type,
-    elem_array: *ndarray.NDArray(T),
+    elem_array: *lm.NDArray(T),
     elem_idx: usize,
     vec: Vec3SIMD(N, T),
 ) !void {
@@ -131,7 +130,7 @@ pub fn saveElemVec3SIMD(
 pub fn mat44Mul(
     comptime N: usize,
     comptime T: type,
-    mat: matstack.Mat44T(T),
+    mat: lm.Mat44T(T),
     vec: Vec3SIMD(N, T),
 ) Vec3SIMD(N, T) {
     var vec_res: Vec3SIMD(N, T) = undefined;
@@ -217,7 +216,7 @@ pub fn loadVecSIMDFromElemArray(
     comptime D: usize,
     comptime N: usize,
     comptime T: type,
-    elem_array: *const ndarray.NDArray(T),
+    elem_array: *const lm.NDArray(T),
     elem_idx: usize,
 ) !VecSIMD(D, N, T) {
     const stride = elem_array.strides[1];
@@ -235,7 +234,7 @@ pub fn saveVecSIMDToElemArray(
     comptime D: usize,
     comptime N: usize,
     comptime T: type,
-    elem_array: *ndarray.NDArray(T),
+    elem_array: *lm.NDArray(T),
     elem_idx: usize,
     vec: VecSIMD(D, N, T),
 ) !void {
