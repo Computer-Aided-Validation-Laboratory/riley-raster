@@ -1,6 +1,6 @@
 const std = @import("std");
 const c = @import("riley_c");
-const abi = @import("riley/zig/c-riley.zig");
+const abi = @import("riley/zig/c_riley.zig");
 
 extern fn rileyTestAbiLayout(index: usize) usize;
 

@@ -687,7 +687,7 @@ fn addRileySharedLibrary(
             strip,
             build_options_module,
             riley_module,
-            "src/riley/zig/c-riley.zig",
+            "src/riley/zig/c_riley.zig",
             true,
             .library,
         ),
