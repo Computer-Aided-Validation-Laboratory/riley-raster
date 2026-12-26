@@ -162,7 +162,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Computer-Aided-Validation-Laboratory/luca-render
-          ref: v2026.12.0
+          ref: v2026.12.1
           path: _editable/luca-render
 
       - name: Checkout sibling lagomath for editable check (macOS)
@@ -250,7 +250,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Computer-Aided-Validation-Laboratory/luca-render
-          ref: v2026.12.0
+          ref: v2026.12.1
           path: luca-render
       - uses: actions/checkout@v4
         with:
