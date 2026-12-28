@@ -1091,9 +1091,9 @@ fn testNonFiniteUvs(
     switch (mesh_inps[1].shaders.mono_direct.?) {
         .func => |*func_shader| {
             if (func_shader.uvs) |uvs| {
-                const orig_uv = uvs.slice[0];
-                uvs.slice[0] = std.math.nan(F);
-                defer uvs.slice[0] = orig_uv;
+                const orig_uv = uvs.nodal.slice[0];
+                uvs.nodal.slice[0] = std.math.nan(F);
+                defer uvs.nodal.slice[0] = orig_uv;
 
                 try expectRenderInputError(
                     io,
@@ -1129,7 +1129,7 @@ fn testNonFiniteTexels(
 
     mesh_inps[2].shaders = .{ .mono_direct = .{
         .tex_f = .{
-            .uvs = fixture.prep.meshes[2].uvs.array,
+            .uvs = .{ .nodal = fixture.prep.meshes[2].uvs.array },
             .tex = .{
                 .array = float_tex_arr,
                 .rows_num = 2,

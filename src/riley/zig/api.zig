@@ -16,6 +16,7 @@
 // The root source directory sets the boundary for relative imports. Keep this
 // root beside the implementation so api/core.zig and the facade namespaces
 // can import their ../ implementation modules within that boundary.
+const luca = @import("luca");
 const core = @import("api/core.zig");
 
 pub const dataio = core.dataio;
@@ -27,6 +28,10 @@ pub const calcAllFramesImageDims = core.calcAllFramesImageDims;
 pub const MeshInput = core.MeshInput;
 pub const MeshType = core.MeshType;
 pub const NormalType = core.NormalType;
+pub const NormalInput = luca.NormalInput;
+pub const NormalConnect = luca.NormalConnect;
+pub const UVInput = luca.UVInput;
+pub const IndexTable = luca.IndexTable;
 pub const Coords = core.Coords;
 pub const Connect = core.Connect;
 pub const Field = core.Field;

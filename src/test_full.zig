@@ -11,6 +11,7 @@ const testsuites = @import("dev_support/testsuites.zig");
 
 const input_verif_suite = @import("tests/test_full_input_verif.zig");
 const shader_suite = @import("tests/test_full_shader.zig");
+const uv_normals_suite = @import("tests/test_uv_normals.zig");
 const texture_suite = @import("tests/test_full_texture.zig");
 const dist_psf_suite = @import("tests/test_full_dist_psf.zig");
 const dist_frontend_suite = @import("tests/test_full_dist_frontend.zig");
@@ -36,6 +37,7 @@ test "full test suite" {
     try testsuites.runSuite("shader", allocator, io, shader_suite.run);
     try testsuites.runSuite("shaderpipe", allocator, io, shaderpipe_suite.run);
     try testsuites.runSuite("texture", allocator, io, texture_suite.run);
+    try testsuites.runSuite("uv_normals", allocator, io, uv_normals_suite.run);
     try testsuites.runSuite("dist_psf", allocator, io, dist_psf_suite.run);
     try testsuites.runSuite(
         "dist_frontend",

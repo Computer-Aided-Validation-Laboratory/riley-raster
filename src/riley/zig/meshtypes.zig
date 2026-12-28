@@ -24,12 +24,11 @@ const meshhit = @import("meshhit.zig");
 // luca.Coords/Fields: Node-order [total_nodes, ...]
 // Shader UVs: Elem-order (gathered during static init as they are usually static).
 pub const MeshStatic = struct {
-    referenced_nodes_num: usize = 0,
     hit_selections: std.EnumArray(luca.shadertypes.RenderRole, luca.meshhit.MeshHitSelection) =
         .initFill(luca.meshhit.MeshHitSelection.empty),
     scene_mesh_idx: usize = 0,
     mesh_type: luca.MeshType,
-    normal_type: luca.NormalType = .exact,
+    normals: luca.NormalStatic = .exact,
     coords_orig: luca.Coords,
     connect: luca.Connect,
     disp: ?luca.Field,

@@ -159,7 +159,7 @@ pub fn main(init: std.process.Init) !void {
 
                     if (std.mem.eql(u8, shader_name, "funcconst")) {
                         mesh_input.shaders = .{ .mono_direct = .{ .func = .{
-                            .uvs = uv_map.array,
+                            .uvs = .{ .nodal = uv_map.array },
                             .coord_mode = .uv,
                             .builtin = .constant,
                             .params = .{},
@@ -168,7 +168,7 @@ pub fn main(init: std.process.Init) !void {
                         } } };
                     } else {
                         mesh_input.shaders = .{ .mono_direct = .{ .tex_u8 = .{
-                            .uvs = uv_map.array,
+                            .uvs = .{ .nodal = uv_map.array },
                             .tex = texture,
                             .samp_cfg = .{
                                 .sample = .cubic_catmull_rom,

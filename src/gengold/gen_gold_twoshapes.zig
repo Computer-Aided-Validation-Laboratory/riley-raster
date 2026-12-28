@@ -152,14 +152,14 @@ fn loadShapeMesh(
                 .scale_over = .over_frames,
             } },
             .tex_u8_rgb_catmull_direct => .{ .tex_rgb_u8 = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .tex = texture_u8_rgb,
                 .samp_cfg = .{ .sample = .cubic_catmull_rom, .mode = .direct },
                 .output_gain = 255.0,
                 .scaling = .auto,
             } },
             .func_rgb_checker_uvs => .{ .func_rgb = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .coord_mode = .uv,
                 .builtin = .checker,
                 .params = .{
@@ -188,42 +188,42 @@ fn loadShapeMesh(
                 .scale_over = .over_frames,
             } },
             .tex_u8_mono_catmull_direct => .{ .tex_u8 = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .tex = texture_u8_grey,
                 .samp_cfg = .{ .sample = .cubic_catmull_rom, .mode = .direct },
                 .output_gain = 255.0,
                 .scaling = .auto,
             } },
             .tex_u8_mono_catmull_lutlerp => .{ .tex_u8 = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .tex = texture_u8_grey,
                 .samp_cfg = .{ .sample = .cubic_catmull_rom, .mode = .lut_lerp },
                 .output_gain = 255.0,
                 .scaling = .auto,
             } },
             .tex_u8_mono_linear_direct => .{ .tex_u8 = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .tex = texture_u8_grey,
                 .samp_cfg = .{ .sample = .linear, .mode = .direct },
                 .output_gain = 255.0,
                 .scaling = .auto,
             } },
             .tex_u16_mono_catmull_direct => .{ .tex_u16 = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .tex = texture_u16_grey,
                 .samp_cfg = .{ .sample = .cubic_catmull_rom, .mode = .direct },
                 .output_gain = 65535.0,
                 .scaling = .auto,
             } },
             .tex_f64_mono_catmull_direct => .{ .tex_f = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .tex = texture_f64_grey,
                 .samp_cfg = .{ .sample = .cubic_catmull_rom, .mode = .direct },
                 .output_gain = 255.0,
                 .scaling = .auto,
             } },
             .func_checker_uvs => .{ .func = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .coord_mode = .uv,
                 .builtin = .checker,
                 .params = .{
@@ -268,8 +268,8 @@ fn loadShapeMesh(
 
     return .{
         .mesh_type = mesh_type,
-        .normal_type = switch (shader_kind) {
-            .func_lambertian_normavg => .avg,
+        .normals = switch (shader_kind) {
+            .func_lambertian_normavg => .{ .avg = null },
             .func_lambertian_normexact => .exact,
             else => .none,
         },

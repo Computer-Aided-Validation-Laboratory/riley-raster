@@ -138,7 +138,7 @@ fn textureShaderMono(
         .mode = if (linear) .direct else .lut_lerp,
     };
     const input = luca.TexInput(luca.TexDataFix(u8, 1)){
-        .uvs = uvs.array,
+        .uvs = .{ .nodal = uvs.array },
         .tex = texture,
         .samp_cfg = samp_cfg,
         .output_gain = luca.imageops.getScaleMax(bits),
@@ -158,7 +158,7 @@ fn textureShaderRGB(
         .mode = if (linear) .direct else .lut_lerp,
     };
     const input = luca.TexInput(luca.TexDataFix(u8, 3)){
-        .uvs = uvs.array,
+        .uvs = .{ .nodal = uvs.array },
         .tex = texture,
         .samp_cfg = samp_cfg,
         .output_gain = luca.imageops.getScaleMax(bits),
@@ -209,10 +209,10 @@ fn loadZooMesh(
     const temp = try sliceFieldToTwoFrames(allocator, raw_temp);
     const disp = try sliceFieldToTwoFrames(allocator, raw_disp);
 
-    const normal_type: luca.NormalType = switch (case_index % 3) {
+    const normal_input: luca.NormalInput = switch (case_index % 3) {
         0 => .none,
         1 => .exact,
-        else => .avg,
+        else => .{ .avg = null },
     };
 
     const shaders: luca.MeshShaderSetInput = if (C == 3) blk: {
@@ -330,7 +330,7 @@ fn loadZooMesh(
 
     return .{
         .mesh_type = case.mesh_type,
-        .normal_type = normal_type,
+        .normals = normal_input,
         .coords = sim.coords,
         .connect = sim.connect,
         .disp = if (case_index % 2 == 1) disp else null,

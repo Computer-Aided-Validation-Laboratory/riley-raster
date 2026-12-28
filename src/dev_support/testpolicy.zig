@@ -23,6 +23,7 @@ pub const GoldSuite = enum {
     basic,
     full_shader,
     full_shaderpipe,
+    full_uv_normals,
     full_texture,
     full_dist_psf,
     full_dist_frontend,
@@ -50,6 +51,7 @@ pub fn suiteDirName(comptime suite: GoldSuite) []const u8 {
         .basic => "basic",
         .full_shader => "full_shader",
         .full_shaderpipe => "full_shaderpipe",
+        .full_uv_normals => "full_uv_normals",
         .full_texture => "full_texture",
         .full_dist_psf => "full_dist_psf",
         .full_dist_frontend => "full_dist_frontend",
@@ -72,6 +74,7 @@ pub fn goldRoot(comptime suite: GoldSuite) []const u8 {
             "gold/full_shaderpipe"
         else
             "gold/full_shaderpipe_f32",
+        .full_uv_normals => if (F == f64) "gold/full_uv_normals" else "gold/full_uv_normals_f32",
         .full_texture => if (F == f64)
             "gold/full_texture"
         else

@@ -838,7 +838,7 @@ test "speckle pipe dispatch preserves hit geometry and exact unclamped source va
     for (stages[0..2], registers[0..2], params) |*stage, dest, param| {
         stage.* = .{ .shader = .{
             .shader = .{ .speckle = .{
-                .uvs = uvs,
+                .uvs = .{ .nodal = uvs },
                 .params = param,
                 .output_gain = 2,
                 .output_offset = 0.5,

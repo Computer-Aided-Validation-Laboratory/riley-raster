@@ -256,7 +256,7 @@ pub fn prepareBenchmark(
         .connect = sim_data.connect,
         .disp = sim_data.disp,
         .shaders = .{ .mono_direct = .{ .tex_u8 = .{
-            .uvs = uvs.array,
+            .uvs = .{ .nodal = uvs.array },
             .tex = texture,
             .samp_cfg = samp_cfg,
 

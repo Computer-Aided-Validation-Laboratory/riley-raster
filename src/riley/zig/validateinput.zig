@@ -32,7 +32,7 @@ const MIN_CAMERA_ROI_DIST: F = 1.0e-6;
 // Public Error Set & Summary Types
 // --------------------------------------------------------------------------------------
 
-pub const InputValidationError = luca.speckleparams.ValidationError || error{
+pub const InputValidationError = luca.speckleparams.ValidationError || luca.uvtypes.UVError || error{
     NoRenderGroups,
     InvalidRenderGroupWorkers,
     NoCameras,
@@ -54,7 +54,6 @@ pub const InputValidationError = luca.speckleparams.ValidationError || error{
     InvalidDisplacementDimensions,
     InvalidNodalFieldDimensions,
     InvalidElemFieldDimensions,
-    InvalidUvDimensions,
     InvalidTextureDimensions,
     InvalidTexSampleConfig,
     InvalidShaderOutputMap,
@@ -418,23 +417,22 @@ fn checkMeshesMetadata(
         if ((shaders.mono_direct != null and shaders.mono_pipe != null) or
             (shaders.ir_direct != null and shaders.ir_pipe != null))
             return error.DuplicateShaderFormat;
-        const elems_num = mesh.connect.getElemsNum();
         if (shaders.mono_direct) |shader|
-            try checkShaderMonoMetadata(shader, mesh.coords.mat.rows_num, elems_num);
+            try checkShaderMonoMetadata(shader, mesh.coords.mat.rows_num, &mesh.connect);
         if (shaders.mono_pipe) |pipe|
-            try checkPipeMetadata(pipe, mesh.coords.mat.rows_num, elems_num, 1);
+            try checkPipeMetadata(pipe, mesh.coords.mat.rows_num, &mesh.connect, 1);
         if (shaders.rgb_pipe) |pipe|
-            try checkPipeMetadata(pipe, mesh.coords.mat.rows_num, elems_num, 3);
+            try checkPipeMetadata(pipe, mesh.coords.mat.rows_num, &mesh.connect, 3);
         if (shaders.ir_direct) |shader|
-            try checkShaderMonoMetadata(shader, mesh.coords.mat.rows_num, elems_num);
+            try checkShaderMonoMetadata(shader, mesh.coords.mat.rows_num, &mesh.connect);
         if (shaders.ir_pipe) |pipe|
-            try checkPipeMetadata(pipe, mesh.coords.mat.rows_num, elems_num, 1);
+            try checkPipeMetadata(pipe, mesh.coords.mat.rows_num, &mesh.connect, 1);
         if (shaders.multifield_pipe) |pipe| {
             // Full validation scans all supplied sources, even when no camera uses this pipe.
             const written = try checkPipeStageMetadata(
                 pipe,
                 mesh.coords.mat.rows_num,
-                elems_num,
+                &mesh.connect,
             );
             var checked_channels: [(max_channels + 1)]bool = @splat(false);
             for (cam_inps) |camera| {
@@ -633,23 +631,23 @@ fn checkGlobalSubpxAlignment(
 fn checkPipeMetadata(
     pipe: luca.ShaderPipeInput,
     coords_num: usize,
-    elems_num: usize,
+    connect: *const luca.Connect,
     channels: u8,
 ) InputValidationError!void {
-    const written = try checkPipeStageMetadata(pipe, coords_num, elems_num);
+    const written = try checkPipeStageMetadata(pipe, coords_num, connect);
     try checkPipeResolverMetadata(pipe, written, channels);
 }
 
 fn checkPipeStageMetadata(
     pipe: luca.ShaderPipeInput,
     coords_num: usize,
-    elems_num: usize,
+    connect: *const luca.Connect,
 ) InputValidationError!luca.shaderpipe.RegistersWritten {
     if (pipe.stages.len == 0 or pipe.stages.len > pipe_cfg.max_stages) return error.InvalidShaderPipe;
     var written: luca.shaderpipe.RegistersWritten = .{};
     for (pipe.stages) |stage| switch (stage) {
         .shader => |src| {
-            try checkPipeSourceMetadata(src.shader, coords_num, elems_num);
+            try checkPipeSourceMetadata(src.shader, coords_num, connect);
             const count = pipeSourceChannels(src.shader);
             for (0..count) |offset| {
                 var dest = src.register_dest;
@@ -740,53 +738,54 @@ fn checkPipeResolverMetadata(
 fn checkShaderMonoMetadata(
     shader: luca.ShaderMonoInput,
     coords_num: usize,
-    elems_num: usize,
+    connect: *const luca.Connect,
 ) InputValidationError!void {
     switch (shader) {
-        .tex_u8 => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num),
-        .speckle => |speckle| try checkSpeckleMetadata(speckle, coords_num),
-        .tex_u16 => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num),
-        .tex_f => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num),
+        .tex_u8 => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num, connect),
+        .speckle => |speckle| try checkSpeckleMetadata(speckle, coords_num, connect),
+        .tex_u16 => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num, connect),
+        .tex_f => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num, connect),
         .nodal => |nodal_shader| {
             try checkNodalShaderMetadata(nodal_shader, coords_num);
             if (nodal_shader.field.getFieldsN() != 1) return error.UnsuppedImageModeFieldCount;
         },
         .elem => |elem_shader| {
-            try checkElemShaderMetadata(elem_shader, elems_num);
+            try checkElemShaderMetadata(elem_shader, connect.getElemsNum());
             if (elem_shader.field.getFieldsN() != 1) return error.UnsuppedImageModeFieldCount;
         },
-        .func => |func_shader| try checkFuncShaderMetadata(func_shader, coords_num),
+        .func => |func_shader| try checkFuncShaderMetadata(func_shader, coords_num, connect),
     }
 }
 
 fn checkPipeSourceMetadata(
     source: luca.PipeSourceInput,
     coords_num: usize,
-    elems_num: usize,
+    connect: *const luca.Connect,
 ) InputValidationError!void {
     switch (source) {
-        .tex_u8 => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num),
-        .speckle => |speckle| try checkSpeckleMetadata(speckle, coords_num),
-        .tex_u16 => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num),
-        .tex_f => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num),
-        .tex_rgb_u8 => |tex_shader| try checkTexShaderMetadata(tex_shader, 3, coords_num),
-        .tex_rgb_u16 => |tex_shader| try checkTexShaderMetadata(tex_shader, 3, coords_num),
-        .tex_rgb_f => |tex_shader| try checkTexShaderMetadata(tex_shader, 3, coords_num),
-        .tex_multi_u8 => |t| try checkTexMultiMetadata(t, coords_num),
-        .tex_multi_u16 => |t| try checkTexMultiMetadata(t, coords_num),
-        .tex_multi_f => |t| try checkTexMultiMetadata(t, coords_num),
+        .tex_u8 => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num, connect),
+        .speckle => |speckle| try checkSpeckleMetadata(speckle, coords_num, connect),
+        .tex_u16 => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num, connect),
+        .tex_f => |tex_shader| try checkTexShaderMetadata(tex_shader, 1, coords_num, connect),
+        .tex_rgb_u8 => |tex_shader| try checkTexShaderMetadata(tex_shader, 3, coords_num, connect),
+        .tex_rgb_u16 => |tex_shader| try checkTexShaderMetadata(tex_shader, 3, coords_num, connect),
+        .tex_rgb_f => |tex_shader| try checkTexShaderMetadata(tex_shader, 3, coords_num, connect),
+        .tex_multi_u8 => |t| try checkTexMultiMetadata(t, coords_num, connect),
+        .tex_multi_u16 => |t| try checkTexMultiMetadata(t, coords_num, connect),
+        .tex_multi_f => |t| try checkTexMultiMetadata(t, coords_num, connect),
         .nodal => |nodal_shader| try checkNodalShaderMetadata(nodal_shader, coords_num),
-        .elem => |elem_shader| try checkElemShaderMetadata(elem_shader, elems_num),
-        .func, .func_rgb => |func_shader| try checkFuncShaderMetadata(func_shader, coords_num),
-        .func_multi => |multi| try checkFuncMultiShaderMetadata(multi, coords_num),
+        .elem => |elem_shader| try checkElemShaderMetadata(elem_shader, connect.getElemsNum()),
+        .func, .func_rgb => |func_shader| try checkFuncShaderMetadata(func_shader, coords_num, connect),
+        .func_multi => |multi| try checkFuncMultiShaderMetadata(multi, coords_num, connect),
     }
 }
 
 fn checkSpeckleMetadata(
     speckle: luca.SpeckleInput,
     coords_num: usize,
+    connect: *const luca.Connect,
 ) InputValidationError!void {
-    try luca.validatearrays.checkUvLayout(&speckle.uvs, coords_num);
+    try luca.uvtypes.validateLayout(speckle.uvs, connect, coords_num);
     if (speckle.bits) |bits| switch (bits) {
         8, 10, 12, 14, 16 => {},
         else => return error.InvalidShaderBitDepth,
@@ -801,9 +800,10 @@ fn checkTexShaderMetadata(
     tex_shader: anytype,
     expected_channels: usize,
     coords_num: usize,
+    connect: *const luca.Connect,
 ) InputValidationError!void {
     try checkTexMetadata(tex_shader.tex, expected_channels);
-    try luca.validatearrays.checkUvLayout(&tex_shader.uvs, coords_num);
+    try luca.uvtypes.validateLayout(tex_shader.uvs, connect, coords_num);
     try checkSampCfg(tex_shader.samp_cfg);
     if (!std.math.isFinite(tex_shader.output_gain) or
         !std.math.isFinite(tex_shader.output_offset)) return error.InvalidShaderOutputMap;
@@ -849,9 +849,10 @@ fn checkElemShaderMetadata(
 fn checkFuncShaderMetadata(
     func_shader: anytype,
     coords_num: usize,
+    connect: *const luca.Connect,
 ) InputValidationError!void {
     const require_uvs = func_shader.coord_mode == .uv;
-    try checkOptionalUvMetadata(func_shader.uvs, coords_num, require_uvs);
+    try checkOptionalUvMetadata(func_shader.uvs, coords_num, connect, require_uvs);
     if (!std.math.isFinite(func_shader.output_gain) or
         !std.math.isFinite(func_shader.output_offset)) return error.InvalidShaderOutputMap;
     try checkScaling(func_shader.scaling);
@@ -861,10 +862,11 @@ fn checkFuncShaderMetadata(
 fn checkFuncMultiShaderMetadata(
     multi: luca.FuncMultiInput,
     coords_num: usize,
+    connect: *const luca.Connect,
 ) InputValidationError!void {
     if (multi.channels.len == 0 or multi.channels.len > max_channels)
         return error.UnsuppedImageModeFieldCount;
-    try checkOptionalUvMetadata(multi.uvs, coords_num, multi.coord_mode == .uv);
+    try checkOptionalUvMetadata(multi.uvs, coords_num, connect, multi.coord_mode == .uv);
     for (multi.channels) |ch| {
         if (!std.math.isFinite(ch.output_gain) or
             !std.math.isFinite(ch.output_offset)) return error.InvalidShaderOutputMap;
@@ -873,9 +875,9 @@ fn checkFuncMultiShaderMetadata(
     }
 }
 
-fn checkTexMultiMetadata(t: anytype, coords_num: usize) InputValidationError!void {
+fn checkTexMultiMetadata(t: anytype, coords_num: usize, connect: *const luca.Connect) InputValidationError!void {
     try luca.validatearrays.checkTexMultiLayout(t.tex);
-    try luca.validatearrays.checkUvLayout(&t.uvs, coords_num);
+    try luca.uvtypes.validateLayout(t.uvs, connect, coords_num);
     try checkSampCfg(t.samp_cfg);
     if (!std.math.isFinite(t.output_gain) or
         !std.math.isFinite(t.output_offset)) return error.InvalidShaderOutputMap;
@@ -896,12 +898,13 @@ fn checkTexMetadata(tex: anytype, expected_channels: usize) InputValidationError
 }
 
 fn checkOptionalUvMetadata(
-    uvs_opt: ?lm.NDArray(F),
+    uvs_opt: ?luca.UVInput,
     coords_num: usize,
+    connect: *const luca.Connect,
     required: bool,
 ) InputValidationError!void {
     if (uvs_opt) |uvs| {
-        try luca.validatearrays.checkUvLayout(&uvs, coords_num);
+        try luca.uvtypes.validateLayout(uvs, connect, coords_num);
     } else if (required) {
         return error.MissingUvs;
     }
@@ -1220,6 +1223,8 @@ test "pipe metadata validates every distinct requested multifield channel count"
 }
 
 test "generic pipe stages validate ordered reads and single writers" {
+    var indices_1 = [_]usize{ 0, 1, 2 };
+    const connect = luca.Connect.init(&indices_1, 1, 3);
     const ch0 = luca.Register{ .kind = .channel, .index = 0 };
     const ch1 = luca.Register{ .kind = .channel, .index = 1 };
     const ch2 = luca.Register{ .kind = .channel, .index = 2 };
@@ -1246,30 +1251,30 @@ test "generic pipe stages validate ordered reads and single writers" {
         .stages = &stages,
         .resolver = .{ .identity = &result },
     };
-    try checkPipeMetadata(pipe, 3, 1, 1);
+    try checkPipeMetadata(pipe, 3, &connect, 1);
 
     stages[1] = .{ .affine_map = .{ .register_source = f1, .register_dest = f0, .gain = 1, .offset = 0 } };
-    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, 1, 1));
+    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, &connect, 1));
     stages[1] = .{ .affine_map = .{ .register_source = ch0, .register_dest = f0, .gain = std.math.nan(F), .offset = 0 } };
-    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, 1, 1));
+    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, &connect, 1));
     stages[1] = original[1];
 
     stages[2] = .{ .lut_map = .{ .register_source = f0, .register_dest = f1, .lookup = .{ .first = 0, .step = 0, .values = &table } } };
-    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, 1, 1));
+    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, &connect, 1));
     stages[2] = original[2];
 
     stages[3] = .{ .blend = .{ .a = ch1, .b = f1, .register_dest = f2, .alpha = .{ .register = .{ .kind = .parameter, .index = 9 } } } };
-    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, 1, 1));
+    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, &connect, 1));
     stages[3] = .{ .blend = .{ .a = ch1, .b = f1, .register_dest = f2, .alpha = .{ .fixed = std.math.inf(F) } } };
-    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, 1, 1));
+    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, &connect, 1));
     stages[3] = original[3];
 
     stages[4] = .{ .normalise = .{ .register_source = ch0, .register_dest = p0, .components = 4 } };
-    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, 1, 1));
+    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, &connect, 1));
     stages[4] = .{ .normalise = .{ .register_source = ch0, .register_dest = ch2, .components = 3 } };
-    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, 1, 1));
+    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, &connect, 1));
     stages[4] = .{ .normalise = .{ .register_source = ch0, .register_dest = .{ .kind = .parameter, .index = 15 }, .components = 2 } };
-    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, 1, 1));
+    try std.testing.expectError(error.InvalidShaderPipe, checkPipeMetadata(pipe, 3, &connect, 1));
 }
 
 test "texture and function validation checks strided UV bounds before scanning logical entries" {
@@ -1305,19 +1310,19 @@ test "texture and function validation checks strided UV bounds before scanning l
             var stages: [1]luca.ShaderPipeStageInput = undefined;
             const ch0 = luca.Register{ .kind = .channel, .index = 0 };
             switch (source) {
-                .texture => mesh.shaders.mono_direct = .{ .tex_u8 = .{ .uvs = uvs, .tex = tex } },
+                .texture => mesh.shaders.mono_direct = .{ .tex_u8 = .{ .uvs = .{ .nodal = uvs }, .tex = tex } },
                 .function => mesh.shaders.mono_direct = .{ .func = .{
-                    .uvs = uvs,
+                    .uvs = .{ .nodal = uvs },
                     .builtin = .constant,
                     .coord_mode = .uv,
                 } },
                 .texture_multi, .function_multi => {
                     stages[0] = .{ .shader = .{
                         .shader = if (source == .texture_multi)
-                            .{ .tex_multi_u8 = .{ .uvs = uvs, .tex = multi } }
+                            .{ .tex_multi_u8 = .{ .uvs = .{ .nodal = uvs }, .tex = multi } }
                         else
                             .{ .func_multi = .{
-                                .uvs = uvs,
+                                .uvs = .{ .nodal = uvs },
                                 .coord_mode = .uv,
                                 .channels = &.{.{ .builtin = .constant }},
                             } },
@@ -1340,73 +1345,79 @@ test "texture and function validation checks strided UV bounds before scanning l
 }
 
 test "speckle metadata validates shapes and parameters without scanning UV payloads" {
+    var indices_1 = [_]usize{ 0, 1, 2 };
+    const connect = luca.Connect.init(&indices_1, 1, 3);
     const alloc = std.testing.allocator;
     var values = [_]F{ std.math.nan(F), 0, 1, 0, 0, 1 };
     const uvs = try lm.NDArray(F).init(alloc, &values, &.{ 3, 2 });
     defer uvs.deinit(alloc);
     const valid = luca.SpeckleInput{
-        .uvs = uvs,
+        .uvs = .{ .nodal = uvs },
         .params = .{ .disk = .{ .coverage = 0.5, .radius = 0.1 } },
     };
-    try checkShaderMonoMetadata(.{ .speckle = valid }, 3, 1);
-    try checkPipeSourceMetadata(.{ .speckle = valid }, 3, 1);
+    try checkShaderMonoMetadata(.{ .speckle = valid }, 3, &connect);
+    try checkPipeSourceMetadata(.{ .speckle = valid }, 3, &connect);
     try std.testing.expectEqual(@as(u8, 1), pipeSourceChannels(.{ .speckle = valid }));
-    try std.testing.expectError(error.InvalidUvDimensions, checkShaderMonoMetadata(.{ .speckle = valid }, 4, 1));
+    try std.testing.expectError(error.InvalidUvDimensions, checkShaderMonoMetadata(.{ .speckle = valid }, 4, &connect));
     var malformed = valid;
     var dims = [_]usize{3};
-    malformed.uvs.dims = &dims;
-    try std.testing.expectError(error.InvalidUvDimensions, checkShaderMonoMetadata(.{ .speckle = malformed }, 3, 1));
+    malformed.uvs.nodal.dims = &dims;
+    try std.testing.expectError(error.InvalidUvDimensions, checkShaderMonoMetadata(.{ .speckle = malformed }, 3, &connect));
     var wrong_width = [_]usize{ 3, 1 };
-    malformed.uvs.dims = &wrong_width;
-    try std.testing.expectError(error.InvalidUvDimensions, checkShaderMonoMetadata(.{ .speckle = malformed }, 3, 1));
+    malformed.uvs.nodal.dims = &wrong_width;
+    try std.testing.expectError(error.InvalidUvDimensions, checkShaderMonoMetadata(.{ .speckle = malformed }, 3, &connect));
 
     for ([_]F{ std.math.nan(F), std.math.inf(F), -std.math.inf(F) }) |invalid| {
         var shader = valid;
         shader.output_gain = invalid;
-        try std.testing.expectError(error.InvalidSpeckleOutputTransform, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+        try std.testing.expectError(error.InvalidSpeckleOutputTransform, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
         shader = valid;
         shader.output_offset = invalid;
-        try std.testing.expectError(error.InvalidSpeckleOutputTransform, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+        try std.testing.expectError(error.InvalidSpeckleOutputTransform, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
         shader = valid;
         shader.params.disk.radius = invalid;
-        try std.testing.expectError(error.InvalidSpeckleRadius, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+        try std.testing.expectError(error.InvalidSpeckleRadius, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
     }
     for ([_][2]F{ .{ 0, 0 }, .{ -0.0, 0 }, .{ 0.375, 0.375 }, .{ 1, 1 } }) |colors| {
         var shader = valid;
         shader.params.disk.foreground = colors[0];
         shader.params.disk.background = colors[1];
-        try std.testing.expectError(error.SpeckleColorsMustDiffer, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+        try std.testing.expectError(error.SpeckleColorsMustDiffer, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
     }
     var shader = valid;
     shader.params.disk.foreground = 0.375;
     shader.params.disk.background = std.math.nextAfter(F, 0.375, 1);
-    try checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1);
+    try checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect);
     shader = valid;
     shader.params.disk.radius = 0;
-    try std.testing.expectError(error.InvalidSpeckleRadius, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+    try std.testing.expectError(error.InvalidSpeckleRadius, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
     shader.params = .{ .perlin = .{ .cell_size = 0 } };
-    try std.testing.expectError(error.InvalidSpeckleCellSize, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+    try std.testing.expectError(error.InvalidSpeckleCellSize, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
     shader = valid;
     shader.params.disk.occupancy = 0;
-    try std.testing.expectError(error.InvalidSpeckleOccupancy, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+    try std.testing.expectError(error.InvalidSpeckleOccupancy, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
     shader = valid;
     shader.params.disk.foreground = 1.1;
-    try std.testing.expectError(error.InvalidSpeckleForeground, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+    try std.testing.expectError(error.InvalidSpeckleForeground, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
     shader = valid;
     shader.bits = 7;
-    try std.testing.expectError(error.InvalidShaderBitDepth, checkPipeSourceMetadata(.{ .speckle = shader }, 3, 1));
-    try std.testing.expectError(error.InvalidShaderBitDepth, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+    try std.testing.expectError(error.InvalidShaderBitDepth, checkPipeSourceMetadata(.{ .speckle = shader }, 3, &connect));
+    try std.testing.expectError(error.InvalidShaderBitDepth, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
     shader = valid;
     shader.scaling = .{ .fixed = .{ 1, 0 } };
-    try std.testing.expectError(error.InvalidScalingBounds, checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1));
+    try std.testing.expectError(error.InvalidScalingBounds, checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect));
     shader = valid;
     shader.output_gain = -2;
     shader.output_offset = -0.5;
     shader.bits = null;
-    try checkShaderMonoMetadata(.{ .speckle = shader }, 3, 1);
+    try checkShaderMonoMetadata(.{ .speckle = shader }, 3, &connect);
 }
 
 test "elem shader metadata validation checks element dimensions and channels" {
+    var indices_2 = [_]usize{ 0, 1, 2, 0, 2, 3 };
+    const connect = luca.Connect.init(&indices_2, 2, 3);
+    var indices_3 = [_]usize{ 0, 1, 2, 0, 2, 3, 0, 3, 1 };
+    const three_elems = luca.Connect.init(&indices_3, 3, 3);
     const alloc = std.testing.allocator;
     var vals_mono = [_]F{ 1.0, 2.0 };
     const field_mono = luca.Field{
@@ -1425,23 +1436,23 @@ test "elem shader metadata validation checks element dimensions and channels" {
     const valid_mono = luca.ElemInput{ .field = field_mono };
     const valid_rgb = luca.ElemInput{ .field = field_rgb };
 
-    try checkShaderMonoMetadata(.{ .elem = valid_mono }, 4, 2);
-    try checkPipeSourceMetadata(.{ .elem = valid_rgb }, 4, 2);
+    try checkShaderMonoMetadata(.{ .elem = valid_mono }, 4, &connect);
+    try checkPipeSourceMetadata(.{ .elem = valid_rgb }, 4, &connect);
     try std.testing.expectEqual(@as(u8, 3), pipeSourceChannels(.{ .elem = valid_rgb }));
 
     try std.testing.expectError(
         error.InvalidElemFieldDimensions,
-        checkShaderMonoMetadata(.{ .elem = valid_mono }, 4, 3),
+        checkShaderMonoMetadata(.{ .elem = valid_mono }, 4, &three_elems),
     );
     try std.testing.expectError(
         error.UnsuppedImageModeFieldCount,
-        checkShaderMonoMetadata(.{ .elem = valid_rgb }, 4, 2),
+        checkShaderMonoMetadata(.{ .elem = valid_rgb }, 4, &connect),
     );
 
     var bad_gain = valid_mono;
     bad_gain.output_gain = std.math.nan(F);
     try std.testing.expectError(
         error.InvalidShaderOutputMap,
-        checkShaderMonoMetadata(.{ .elem = bad_gain }, 4, 2),
+        checkShaderMonoMetadata(.{ .elem = bad_gain }, 4, &connect),
     );
 }

@@ -165,7 +165,7 @@ test "direct and pipe speckles validate strided UVs without scanning padding" {
     scene.mesh_input.mesh_type = .tri3;
     scene.mesh_input.connect = riley.Connect.init(&corners, 1, 3);
     const direct = scene.mesh_input.shaders.mono_direct.?;
-    const uvs = direct.speckle.uvs;
+    const uvs = direct.speckle.uvs.nodal;
     const expected = try renderSpeckleMesh(alloc, scene.camera_input, scene.mesh_input, .tile_local, 1);
 
     // Padded component planes: the last usable V is exactly at the end of the view.
@@ -203,7 +203,7 @@ test "direct and pipe speckles validate strided UVs without scanning padding" {
         for (std.enums.values(Role)) |role| {
             for (inputs, 0..) |input, ii| {
                 var shader = direct;
-                shader.speckle.uvs = input;
+                shader.speckle.uvs = .{ .nodal = input };
                 var stages: [1]riley.ShaderPipeStageInput = undefined;
                 var mesh = scene.mesh_input;
                 var camera = scene.camera_input;
@@ -243,6 +243,9 @@ test "direct and pipe speckles validate strided UVs without scanning padding" {
                     try std.testing.expectError(error.NonFiniteUvs, rendered);
                 } else if (ii == malformed.len + 1 and !unused) {
                     try std.testing.expectError(error.InvalidSpeckleUvDomain, rendered);
+                } else if (ii == malformed.len + 2 and !unused) {
+                    // Luca checks all logical UV values when preparing an active source.
+                    try std.testing.expectError(error.NonFiniteUvs, rendered);
                 } else {
                     try specklefixture.expectImagesWithin(expected, (try rendered) orelse return error.NoResult, 0);
                 }
@@ -309,7 +312,7 @@ test "planar speckle fields agree across surface element types" {
                 .coords = riley.Coords.init(&coords, 9),
                 .connect = riley.Connect.init(mesh.nodes, mesh.nodes.len / nodes_per_elem, nodes_per_elem),
                 .disp = null,
-                .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = uvs, .params = params } } },
+                .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = .{ .nodal = uvs }, .params = params } } },
             };
             const image = try renderSpeckleMesh(alloc, cam_input, mesh_input, .tile_local, 1);
             try std.testing.expectEqualSlices(usize, &.{ 1, 1, 1, rows, cols }, image.dims);
@@ -375,7 +378,7 @@ test "tilted triangle speckles use perspective-correct UVs" {
         .coords = riley.Coords.init(&coords, 3),
         .connect = riley.Connect.init(&nodes, 1, 3),
         .disp = null,
-        .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = uvs, .params = params } } },
+        .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = .{ .nodal = uvs }, .params = params } } },
     };
     const direct = try renderSpeckleMesh(alloc, cam_input, mesh, .tile_local, 1);
     var stages: [1]riley.ShaderPipeStageInput = undefined;
@@ -383,7 +386,7 @@ test "tilted triangle speckles use perspective-correct UVs" {
     const pipe = try renderSpeckleMesh(alloc, cam_input, mesh, .tile_local, 1);
 
     // Reuse material calibration and sampling, but no projection or interpolation code.
-    const grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &uvs);
+    const grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, .{ .nodal = uvs });
     var resources = try luca.speckleops.Resources.init(alloc, grid);
     defer resources.deinit(alloc);
     const index = comptime luca.speckleconfig.sampleConfigIndex(buildconfig.enable_all_evaluators, .gradient_lattice);
@@ -439,7 +442,7 @@ test "folded projection speckles shade the nearest geometric root" {
     const uvs = try lm.NDArray(F).init(alloc, &uv_values, &.{ 8, 2 });
     const params: Params = .{ .perlin = .{ .cell_size = 0.45, .transition_width = 0.6, .seed = fixture_params.seed } };
     var stages: [1]riley.ShaderPipeStageInput = undefined;
-    const source = riley.ops.monoToPipeSource(.{ .speckle = .{ .uvs = uvs, .params = params } });
+    const source = riley.ops.monoToPipeSource(.{ .speckle = .{ .uvs = .{ .nodal = uvs }, .params = params } });
     const mesh: riley.MeshInput = .{
         .mesh_type = .quad8,
         .coords = riley.Coords.init(&coords, 8),
@@ -452,7 +455,7 @@ test "folded projection speckles shade the nearest geometric root" {
     // On the centre ray, x=y=0 gives xi=eta and xi*(xi^2-1/4)=0.
     // The projected Jacobian is negative at both outer roots (front-facing).
     // There, depth is 1+xi/4, so xi=-1/2 wins over xi=+1/2.
-    const grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &uvs);
+    const grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, .{ .nodal = uvs });
     var resources = try luca.speckleops.Resources.init(alloc, grid);
     defer resources.deinit(alloc);
     const index = comptime luca.speckleconfig.sampleConfigIndex(buildconfig.enable_all_evaluators, .gradient_lattice);
@@ -521,7 +524,7 @@ test "public physical disk render recovers nominal coverage and reference scale"
             .coords = riley.Coords.init(&coords, 4),
             .connect = riley.Connect.init(&connect, 1, 4),
             .disp = null,
-            .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = uvs, .params = .{ .disk = .{
+            .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = .{ .nodal = uvs }, .params = .{ .disk = .{
                 .seed = fixture_params.seed,
                 .radius = radius,
                 .occupancy = case.occupancy,
@@ -584,7 +587,7 @@ fn expectPlanarExecutionParity(
     if (comptime buildconfig.enable_all_evaluators) {
         // Use the same calibrated field, but sample it independently of rasterisation and
         // with a different analytic evaluator: exhaustive dots or uncached Perlin.
-        var grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, &direct.speckle.uvs);
+        var grid = try luca.speckleparams.resolveForMesh(params, mesh.mesh_type, &mesh.coords, &mesh.connect, direct.speckle.uvs);
         grid.evaluator = if (params == .perlin) .cell_hash else .list_naive;
         var resources = try luca.speckleops.Resources.init(alloc, grid);
         defer resources.deinit(alloc);

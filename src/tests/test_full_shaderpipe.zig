@@ -33,7 +33,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
 
         const sphere_stages = [_]luca.ShaderPipeStageInput{
             .{ .shader = .{ .shader = .{ .tex_u8 = .{
-                .uvs = scene.sphere_uvs.array,
+                .uvs = .{ .nodal = scene.sphere_uvs.array },
                 .tex = textures.tex_u8_mono,
                 .samp_cfg = .{ .sample = .linear, .mode = .direct },
             } }, .register_dest = .{ .kind = .channel, .index = 0 } } },
@@ -50,7 +50,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
         };
         const cylinder_stages = [_]luca.ShaderPipeStageInput{
             .{ .shader = .{ .shader = .{ .tex_u8 = .{
-                .uvs = scene.cylinder_uvs.array,
+                .uvs = .{ .nodal = scene.cylinder_uvs.array },
                 .tex = textures.tex_u8_mono,
                 .samp_cfg = .{ .sample = .linear, .mode = .direct },
             } }, .register_dest = .{ .kind = .channel, .index = 0 } } },

@@ -566,7 +566,7 @@ pub fn prepareScene1(
         .disp = null,
         .shaders = .{ .mono_direct = .{
             .func = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .builtin = .checker,
                 .params = .{
                     .coord_scale = .{ 24.0, 24.0 },
@@ -645,7 +645,7 @@ pub fn buildScene2Meshes(
 ) [2]MeshInput {
     const sphere1_shader = luca.ShaderMonoInput{
         .func = .{
-            .uvs = prep.sphere1_uvs.array,
+            .uvs = .{ .nodal = prep.sphere1_uvs.array },
             .builtin = .checker,
             .params = .{
                 .coord_scale = .{ 10.0, 10.0 },
@@ -660,7 +660,7 @@ pub fn buildScene2Meshes(
 
     const sphere2_shader = luca.ShaderMonoInput{
         .tex_u8 = .{
-            .uvs = prep.sphere2_uvs.array,
+            .uvs = .{ .nodal = prep.sphere2_uvs.array },
             .tex = textures.tex_u8_mono,
             .samp_cfg = .{
                 .sample = .cubic_catmull_rom,
@@ -1089,7 +1089,7 @@ pub fn buildScene3Meshes(
             },
             1 => .{
                 .func = .{
-                    .uvs = prep.meshes[ii].uvs.array,
+                    .uvs = .{ .nodal = prep.meshes[ii].uvs.array },
                     .builtin = .checker,
                     .params = .{
                         .coord_scale = .{ 16.0, 16.0 },
@@ -1103,7 +1103,7 @@ pub fn buildScene3Meshes(
             },
             2 => .{
                 .tex_u8 = .{
-                    .uvs = prep.meshes[ii].uvs.array,
+                    .uvs = .{ .nodal = prep.meshes[ii].uvs.array },
                     .tex = textures.tex_u8_mono,
                     .samp_cfg = .{
                         .sample = .cubic_catmull_rom,
@@ -1115,7 +1115,7 @@ pub fn buildScene3Meshes(
             },
             3 => .{
                 .func = .{
-                    .uvs = prep.meshes[ii].uvs.array,
+                    .uvs = .{ .nodal = prep.meshes[ii].uvs.array },
                     .builtin = .eggbox,
                     .params = .{
                         .coord_scale = .{ 16.0, 16.0 },
@@ -1137,7 +1137,7 @@ pub fn buildScene3Meshes(
             },
             5 => .{
                 .tex_u16 = .{
-                    .uvs = prep.meshes[ii].uvs.array,
+                    .uvs = .{ .nodal = prep.meshes[ii].uvs.array },
                     .tex = textures.tex_u16_mono,
                     .samp_cfg = .{
                         .sample = .linear,
@@ -1149,7 +1149,7 @@ pub fn buildScene3Meshes(
             },
             6 => .{
                 .func = .{
-                    .uvs = prep.meshes[ii].uvs.array,
+                    .uvs = .{ .nodal = prep.meshes[ii].uvs.array },
                     .builtin = .checker_smooth,
                     .params = .{
                         .coord_scale = .{ 16.0, 16.0 },
@@ -1163,7 +1163,7 @@ pub fn buildScene3Meshes(
             },
             7 => .{
                 .tex_f = .{
-                    .uvs = prep.meshes[ii].uvs.array,
+                    .uvs = .{ .nodal = prep.meshes[ii].uvs.array },
                     .tex = textures.tex_f64_mono,
                     .samp_cfg = .{
                         .sample = .cubic_catmull_rom,
@@ -1367,7 +1367,7 @@ pub fn buildScene2ImageOutputMeshes(
     if (is_rgb) {
         const sphere1_source: luca.PipeSourceInput = .{
             .func_rgb = .{
-                .uvs = prep.sphere1_uvs.array,
+                .uvs = .{ .nodal = prep.sphere1_uvs.array },
                 .builtin = .checker,
                 .params = .{
                     .coord_scale = .{ 10.0, 10.0 },
@@ -1387,7 +1387,7 @@ pub fn buildScene2ImageOutputMeshes(
         const sphere2_source: luca.PipeSourceInput = if (is_u16)
             .{
                 .tex_rgb_u16 = .{
-                    .uvs = prep.sphere2_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere2_uvs.array },
                     .tex = textures.tex_u16_rgb,
                     .samp_cfg = .{
                         .sample = .cubic_catmull_rom,
@@ -1400,7 +1400,7 @@ pub fn buildScene2ImageOutputMeshes(
         else
             .{
                 .tex_rgb_u8 = .{
-                    .uvs = prep.sphere2_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere2_uvs.array },
                     .tex = textures.tex_u8_rgb,
                     .samp_cfg = .{
                         .sample = .cubic_catmull_rom,
@@ -1445,7 +1445,7 @@ pub fn buildScene2ImageOutputMeshes(
     } else {
         const sphere1_mono: luca.ShaderMonoInput = .{
             .func = .{
-                .uvs = prep.sphere1_uvs.array,
+                .uvs = .{ .nodal = prep.sphere1_uvs.array },
                 .builtin = .checker,
                 .params = .{
                     .coord_scale = .{ 10.0, 10.0 },
@@ -1460,7 +1460,7 @@ pub fn buildScene2ImageOutputMeshes(
         const sphere2_mono: luca.ShaderMonoInput = if (is_u16)
             .{
                 .tex_u16 = .{
-                    .uvs = prep.sphere2_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere2_uvs.array },
                     .tex = textures.tex_u16_mono,
                     .samp_cfg = .{
                         .sample = .cubic_catmull_rom,
@@ -1473,7 +1473,7 @@ pub fn buildScene2ImageOutputMeshes(
         else
             .{
                 .tex_u8 = .{
-                    .uvs = prep.sphere2_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere2_uvs.array },
                     .tex = textures.tex_u8_mono,
                     .samp_cfg = .{
                         .sample = .cubic_catmull_rom,

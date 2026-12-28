@@ -329,7 +329,7 @@ fn makeMesh(
             }
             const texture_input = luca.TexInput(luca.TexDataFix(u8, 1)){
                 .tex = texture,
-                .uvs = uvs,
+                .uvs = .{ .nodal = uvs },
                 .samp_cfg = .{ .sample = .cubic_catmull_rom, .mode = .direct },
                 .scaling = .none,
                 .output_gain = 1.0 / 255.0,

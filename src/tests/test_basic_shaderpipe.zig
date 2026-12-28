@@ -295,7 +295,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     );
     @memset(texture_uvs.slice, 0.5);
     const texture_source: luca.PipeSourceInput = .{ .tex_multi_f = .{
-        .uvs = texture_uvs,
+        .uvs = .{ .nodal = texture_uvs },
         .tex = multifield_tex,
         .samp_cfg = .{ .sample = .nearest },
         .output_gain = 2,
@@ -350,7 +350,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
     eight_camera.render_format = .{ .multifield = 8 };
     var eight_stages = [_]luca.ShaderPipeStageInput{.{ .shader = .{
         .shader = .{ .tex_multi_u8 = .{
-            .uvs = texture_uvs,
+            .uvs = .{ .nodal = texture_uvs },
             .tex = eight_tex,
             .samp_cfg = .{ .sample = .nearest },
         } },
@@ -506,7 +506,7 @@ fn runCase(allocator: std.mem.Allocator, io: std.Io, generate_gold: bool) !void 
             .scaling = .none,
         } }, .register_dest = .{ .kind = .field, .index = 0 } } },
         .{ .shader = .{ .shader = .{ .tex_u8 = .{
-            .uvs = prepared.uvs.array,
+            .uvs = .{ .nodal = prepared.uvs.array },
             .tex = speckle,
             .samp_cfg = .{ .sample = .linear, .mode = .direct },
 
@@ -1302,7 +1302,7 @@ fn runAngleAvgNormalsCase(
 
     const mesh_angle = luca.MeshInput{
         .mesh_type = .tri3,
-        .normal_type = .angle_avg,
+        .normals = .{ .angle_avg = null },
         .coords = luca.Coords.init(&coords, 5),
         .connect = luca.Connect.init(&nodes, 4, 3),
         .disp = null,
@@ -1319,7 +1319,7 @@ fn runAngleAvgNormalsCase(
     defer allocator.free(img_angle.slice);
 
     var mesh_avg = mesh_angle;
-    mesh_avg.normal_type = .avg;
+    mesh_avg.normals = .{ .avg = null };
     const img_avg = (try riley.raster(
         allocator,
         io,
@@ -1331,7 +1331,7 @@ fn runAngleAvgNormalsCase(
     defer allocator.free(img_avg.slice);
 
     var mesh_exact = mesh_angle;
-    mesh_exact.normal_type = .exact;
+    mesh_exact.normals = .exact;
     const img_exact = (try riley.raster(
         allocator,
         io,
@@ -1365,7 +1365,7 @@ fn runAngleAvgNormalsCase(
     var tri6_nodes = [_]usize{ 0, 1, 2, 3, 4, 5 };
     const tri6_mesh = luca.MeshInput{
         .mesh_type = .tri6,
-        .normal_type = .angle_avg,
+        .normals = .{ .angle_avg = null },
         .coords = luca.Coords.init(&tri6_coords, 6),
         .connect = luca.Connect.init(&tri6_nodes, 1, 6),
         .disp = null,

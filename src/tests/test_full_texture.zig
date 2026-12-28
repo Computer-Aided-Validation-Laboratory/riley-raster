@@ -540,7 +540,7 @@ fn runUVBoundaryRasterPipelineTests(
                 .disp = prep.sphere_disp,
                 .shaders = .{ .mono_direct = .{
                     .tex_u8 = .{
-                        .uvs = out_of_range_uvs,
+                        .uvs = .{ .nodal = out_of_range_uvs },
                         .tex = tex_small,
                         .samp_cfg = samp_cfg,
                     },

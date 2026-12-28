@@ -433,7 +433,7 @@ pub fn buildMixedMeshInputs(
             .connect = sim_datas[ii].connect,
             .disp = sim_datas[ii].field,
             .shaders = .{ .mono_direct = .{ .tex_u8 = .{
-                .uvs = uvs.array,
+                .uvs = .{ .nodal = uvs.array },
                 .tex = texture,
                 .samp_cfg = .{
                     .sample = .cubic_catmull_rom,
@@ -471,7 +471,7 @@ pub fn buildMixedRgbMeshInputs(
 
         const stages = try allocator.alloc(luca.ShaderPipeStageInput, 1);
         stages[0] = luca.shaderops.stageSource(.{ .tex_rgb_u8 = .{
-            .uvs = uvs.array,
+            .uvs = .{ .nodal = uvs.array },
             .tex = texture,
             .samp_cfg = .{
                 .sample = .cubic_catmull_rom,

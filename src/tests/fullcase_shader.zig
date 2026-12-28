@@ -233,7 +233,7 @@ pub fn buildShaderCaseMeshes(
             return [_]MeshInput{
                 .{
                     .mesh_type = mesh_type,
-                    .normal_type = n.normal_type,
+                    .normals = normalInput(n.normal_type),
                     .coords = prep.sphere_coords,
                     .connect = prep.sphere_connect,
                     .disp = prep.sphere_disp,
@@ -241,7 +241,7 @@ pub fn buildShaderCaseMeshes(
                 },
                 .{
                     .mesh_type = mesh_type,
-                    .normal_type = n.normal_type,
+                    .normals = normalInput(n.normal_type),
                     .coords = prep.cylinder_coords,
                     .connect = prep.cylinder_connect,
                     .disp = prep.cylinder_disp,
@@ -300,7 +300,7 @@ pub fn buildShaderCaseMeshes(
             return [_]MeshInput{
                 .{
                     .mesh_type = mesh_type,
-                    .normal_type = e.normal_type,
+                    .normals = normalInput(e.normal_type),
                     .coords = prep.sphere_coords,
                     .connect = prep.sphere_connect,
                     .disp = prep.sphere_disp,
@@ -308,7 +308,7 @@ pub fn buildShaderCaseMeshes(
                 },
                 .{
                     .mesh_type = mesh_type,
-                    .normal_type = e.normal_type,
+                    .normals = normalInput(e.normal_type),
                     .coords = prep.cylinder_coords,
                     .connect = prep.cylinder_connect,
                     .disp = prep.cylinder_disp,
@@ -324,34 +324,34 @@ pub fn buildShaderCaseMeshes(
 
             const sphere_source: luca.PipeSourceInput = switch (t.dtype) {
                 .u8 => .{ .tex_rgb_u8 = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_u8_rgb,
                     .samp_cfg = samp_cfg,
                 } },
                 .u16 => .{ .tex_rgb_u16 = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_u16_rgb,
                     .samp_cfg = samp_cfg,
                 } },
                 .f64 => .{ .tex_rgb_f = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_f64_rgb,
                     .samp_cfg = samp_cfg,
                 } },
             };
             const cyl_source: luca.PipeSourceInput = switch (t.dtype) {
                 .u8 => .{ .tex_rgb_u8 = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_u8_rgb,
                     .samp_cfg = samp_cfg,
                 } },
                 .u16 => .{ .tex_rgb_u16 = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_u16_rgb,
                     .samp_cfg = samp_cfg,
                 } },
                 .f64 => .{ .tex_rgb_f = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_f64_rgb,
                     .samp_cfg = samp_cfg,
                 } },
@@ -359,34 +359,34 @@ pub fn buildShaderCaseMeshes(
 
             const sphere_mono: luca.ShaderMonoInput = switch (t.dtype) {
                 .u8 => .{ .tex_u8 = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_u8_mono,
                     .samp_cfg = samp_cfg,
                 } },
                 .u16 => .{ .tex_u16 = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_u16_mono,
                     .samp_cfg = samp_cfg,
                 } },
                 .f64 => .{ .tex_f = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_f64_mono,
                     .samp_cfg = samp_cfg,
                 } },
             };
             const cyl_mono: luca.ShaderMonoInput = switch (t.dtype) {
                 .u8 => .{ .tex_u8 = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_u8_mono,
                     .samp_cfg = samp_cfg,
                 } },
                 .u16 => .{ .tex_u16 = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_u16_mono,
                     .samp_cfg = samp_cfg,
                 } },
                 .f64 => .{ .tex_f = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_f64_mono,
                     .samp_cfg = samp_cfg,
                 } },
@@ -404,7 +404,7 @@ pub fn buildShaderCaseMeshes(
             return [_]MeshInput{
                 .{
                     .mesh_type = mesh_type,
-                    .normal_type = t.normal_type,
+                    .normals = normalInput(t.normal_type),
                     .coords = prep.sphere_coords,
                     .connect = prep.sphere_connect,
                     .disp = prep.sphere_disp,
@@ -412,7 +412,7 @@ pub fn buildShaderCaseMeshes(
                 },
                 .{
                     .mesh_type = mesh_type,
-                    .normal_type = t.normal_type,
+                    .normals = normalInput(t.normal_type),
                     .coords = prep.cylinder_coords,
                     .connect = prep.cylinder_connect,
                     .disp = prep.cylinder_disp,
@@ -440,7 +440,7 @@ pub fn buildShaderCaseMeshes(
             else
                 null;
             const sphere_func_input = luca.FuncInput{
-                .uvs = sphere_uvs,
+                .uvs = if (sphere_uvs) |uv| .{ .nodal = uv } else null,
                 .coord_mode = f.coord,
                 .builtin = f.builtin,
                 .params = params,
@@ -450,7 +450,7 @@ pub fn buildShaderCaseMeshes(
             else
                 null;
             const cyl_func_input = luca.FuncInput{
-                .uvs = cyl_uvs,
+                .uvs = if (cyl_uvs) |uv| .{ .nodal = uv } else null,
                 .coord_mode = f.coord,
                 .builtin = f.builtin,
                 .params = params,
@@ -481,7 +481,7 @@ pub fn buildShaderCaseMeshes(
             return [_]MeshInput{
                 .{
                     .mesh_type = mesh_type,
-                    .normal_type = f.normal_type,
+                    .normals = normalInput(f.normal_type),
                     .coords = prep.sphere_coords,
                     .connect = prep.sphere_connect,
                     .disp = prep.sphere_disp,
@@ -489,7 +489,7 @@ pub fn buildShaderCaseMeshes(
                 },
                 .{
                     .mesh_type = mesh_type,
-                    .normal_type = f.normal_type,
+                    .normals = normalInput(f.normal_type),
                     .coords = prep.cylinder_coords,
                     .connect = prep.cylinder_connect,
                     .disp = prep.cylinder_disp,
@@ -525,4 +525,13 @@ fn buildElemFieldFromNodal(
         }
     }
     return elem_field;
+}
+
+fn normalInput(mode: luca.NormalType) luca.NormalInput {
+    return switch (mode) {
+        .none => .none,
+        .exact => .exact,
+        .avg => .{ .avg = null },
+        .angle_avg => .{ .angle_avg = null },
+    };
 }

@@ -70,7 +70,7 @@ pub fn run(init: std.process.Init, args: []const []const u8) !void {
         .connect = sim_data.connect,
         .disp = disp,
         .shaders = .{ .mono_direct = .{ .speckle = .{
-            .uvs = uvs.array,
+            .uvs = .{ .nodal = uvs.array },
             .params = params,
             .scaling = .auto,
         } } },

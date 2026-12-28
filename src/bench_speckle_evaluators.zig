@@ -660,9 +660,9 @@ const Scene = struct {
 
     fn mesh(self: Scene, alloc: std.mem.Allocator, opts: Options, params: ?luca.SpeckleParams, texture: ?luca.TexDataFix(u8, 1)) !luca.MeshInput {
         const shader: luca.ShaderMonoInput = if (texture) |tex|
-            .{ .tex_u8 = .{ .uvs = self.uvs.array, .tex = tex, .samp_cfg = opts.textureConfig() } }
+            .{ .tex_u8 = .{ .uvs = .{ .nodal = self.uvs.array }, .tex = tex, .samp_cfg = opts.textureConfig() } }
         else
-            .{ .speckle = .{ .uvs = self.uvs.array, .params = params.?, .bits = null } };
+            .{ .speckle = .{ .uvs = .{ .nodal = self.uvs.array }, .params = params.?, .bits = null } };
         // Zero displacement preserves production per-frame geometry preparation.
         return .{ .mesh_type = .tri6, .coords = self.sim.coords, .connect = self.sim.connect, .disp = try luca.Field.initAlloc(alloc, opts.frames, self.sim.coords.mat.rows_num, 3), .shaders = .{ .mono_direct = shader } };
     }

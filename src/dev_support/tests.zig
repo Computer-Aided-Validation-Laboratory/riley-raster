@@ -1075,7 +1075,7 @@ pub fn runSingleMeshSuiteDriver(
                     .disp = if (add_disp) prepared.sim_data.field else null,
                     .shaders = .{ .mono_direct = .{
                         .tex_u8 = .{
-                            .uvs = prepared.uvs.array,
+                            .uvs = .{ .nodal = prepared.uvs.array },
                             .tex = texture,
                             .samp_cfg = sc,
                         },

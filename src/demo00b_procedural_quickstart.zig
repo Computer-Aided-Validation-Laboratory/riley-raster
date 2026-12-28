@@ -73,7 +73,7 @@ pub fn run(init: std.process.Init, args: []const []const u8) !void {
         .connect = riley.Connect.init(&connect, 1, 4),
         .disp = null,
         .shaders = .{ .mono_direct = .{ .speckle = .{
-            .uvs = try maths.NDArray(maths.F).init(local_alloc, &uv, &.{ 4, 2 }),
+            .uvs = .{ .nodal = try maths.NDArray(maths.F).init(local_alloc, &uv, &.{ 4, 2 }) },
             .params = params,
             .scaling = .none,
         } } },

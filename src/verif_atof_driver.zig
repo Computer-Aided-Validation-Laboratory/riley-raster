@@ -206,7 +206,7 @@ fn render(alloc: std.mem.Allocator, io: std.Io, request: Request, writer: *std.I
             }, stage) } else if (request.fields) .{ .multifield_pipe = luca.shaderops.identityMulti(3, .{
                 .func_multi = .{ .channels = &channels },
             }, stage) } else if (source.shader_kind == .checker) .{ .mono_direct = .{ .func = .{
-                .uvs = uv_arrays[i],
+                .uvs = .{ .nodal = uv_arrays[i] },
                 .coord_mode = if (uv_arrays[i] != null) .uv else .world_reference,
                 .builtin = .checker,
                 .params = .{

@@ -232,7 +232,7 @@ pub fn meshInputFromSimDataSlice(
             );
 
             mesh_inputs[ii].shaders.mono_direct = .{ .tex_u8 = .{
-                .uvs = uvmap.array,
+                .uvs = .{ .nodal = uvmap.array },
                 .tex = tex,
                 .samp_cfg = .{ .sample = .cubic_catmull_rom, .mode = .direct },
             } };
@@ -310,21 +310,19 @@ pub fn createMeshStaticFromInput(
         .initFill(luca.meshhit.MeshHitSelection.empty);
     var needs_normals = false;
     for (std.enums.values(luca.shadertypes.RenderRole)) |role| {
-        const selection = shaderSetHitSelection(shaders, role, mesh_input.normal_type);
+        const selection = shaderSetHitSelection(shaders, role, mesh_input.normals);
         hit_selections.set(role, selection);
         needs_normals = needs_normals or selection.contains(.surf_norm);
     }
-    const referenced_nodes_num = if (needs_normals and
-        mesh_input.normal_type.needsNodeAccumulation())
-        luca.normals.getConnectNodesNum(&mesh_input.connect)
+    const normal_static = if (needs_normals)
+        try luca.normals.createNormalStaticFromInput(allocator, mesh_input.normals, &mesh_input.connect)
     else
-        0;
+        .none;
 
     return .{
-        .referenced_nodes_num = referenced_nodes_num,
         .hit_selections = hit_selections,
         .mesh_type = mesh_input.mesh_type,
-        .normal_type = mesh_input.normal_type,
+        .normals = normal_static,
         .coords_orig = coords_orig,
         .connect = mesh_input.connect,
         .disp = mesh_input.disp,
@@ -422,6 +420,7 @@ fn createTextureStaticFromInput(
     allocator: std.mem.Allocator,
     input: luca.TexInput(luca.TexDataFix(T, C)),
     connect: *const luca.Connect,
+    coords_num: usize,
 ) !luca.shadertypes.TexStatic(T, C) {
     const factors = luca.imageops.getScaleFactors(input.scaling, null, luca.imageops.getScalingParamsTex(
         T,
@@ -430,7 +429,7 @@ fn createTextureStaticFromInput(
         input.scaling,
     ));
     return .{
-        .elem_uvs = try prepUVs(allocator, &input.uvs, connect),
+        .elem_uvs = try luca.createUVStaticFromInput(allocator, input.uvs, connect, coords_num),
         .tex = input.tex,
         .samp_cfg = input.samp_cfg,
         .output_gain = input.output_gain,
@@ -447,6 +446,7 @@ fn createShaderMonoStaticFromInput(
     mesh_input: *const luca.MeshInput,
 ) !luca.shadertypes.ShaderMonoStatic {
     const connect = &mesh_input.connect;
+    const coords_num = mesh_input.coords.mat.rows_num;
     return switch (input) {
         .speckle => |speckle| .{ .speckle = try createSpeckleStaticFromInput(allocator, speckle, mesh_input) },
         .nodal => |n| .{ .nodal = createNodalStaticFromInput(n) },
@@ -457,6 +457,7 @@ fn createShaderMonoStaticFromInput(
             allocator,
             t,
             connect,
+            coords_num,
         ) },
         .tex_u16 => |t| .{ .tex_u16 = try createTextureStaticFromInput(
             u16,
@@ -464,9 +465,10 @@ fn createShaderMonoStaticFromInput(
             allocator,
             t,
             connect,
+            coords_num,
         ) },
-        .tex_f => |t| .{ .tex_f = try createTextureStaticFromInput(F, 1, allocator, t, connect) },
-        .func => |f| .{ .func = try createFuncStaticFromInput(allocator, f, connect) },
+        .tex_f => |t| .{ .tex_f = try createTextureStaticFromInput(F, 1, allocator, t, connect, coords_num) },
+        .func => |f| .{ .func = try createFuncStaticFromInput(allocator, f, connect, coords_num) },
     };
 }
 
@@ -480,13 +482,13 @@ fn createSpeckleStaticFromInput(
         mesh_input.mesh_type,
         &mesh_input.coords,
         &mesh_input.connect,
-        &input.uvs,
+        input.uvs,
     );
     const payload = try outer_alloc.create(luca.shadertypes.SpeckleStatic);
     errdefer outer_alloc.destroy(payload);
     payload.resources = try luca.speckleparams.initResources(outer_alloc, params);
     errdefer payload.resources.deinit(outer_alloc);
-    payload.elem_uvs = try prepUVs(outer_alloc, &input.uvs, &mesh_input.connect);
+    payload.elem_uvs = try luca.createUVStaticFromInput(outer_alloc, input.uvs, &mesh_input.connect, mesh_input.coords.mat.rows_num);
     payload.output_gain = input.output_gain;
     payload.output_offset = input.output_offset;
     payload.bits = input.bits;
@@ -498,14 +500,16 @@ fn createFuncStaticFromInput(
     allocator: std.mem.Allocator,
     input: luca.FuncInput,
     connect: *const luca.Connect,
+    coords_num: usize,
 ) !luca.shadertypes.FuncStatic {
     const factors = luca.imageops.getScaleFactors(input.scaling, null, .{ .min = 0, .range = 1 });
     return .{
         .elem_uvs = if (input.coord_mode == .uv)
-            try prepUVs(
+            try luca.createUVStaticFromInput(
                 allocator,
-                &(input.uvs orelse return error.MissingUVsForFuncShader),
+                (input.uvs orelse return error.MissingUVsForFuncShader),
                 connect,
+                coords_num,
             )
         else
             null,
@@ -528,6 +532,7 @@ fn createFuncMultiStaticFromInput(
     allocator: std.mem.Allocator,
     input: luca.FuncMultiInput,
     connect: *const luca.Connect,
+    coords_num: usize,
 ) !luca.shadertypes.FuncStatic {
     const channels = try allocator.alloc(luca.shadertypes.FuncChannelPrepared, input.channels.len);
     var needs_normal = false;
@@ -542,7 +547,7 @@ fn createFuncMultiStaticFromInput(
         needs_normal = needs_normal or ch.builtin == .lambertian_normal_z;
     }
     return .{ .elem_uvs = if (input.coord_mode == .uv)
-        try prepUVs(allocator, &(input.uvs orelse return error.MissingUVsForFuncShader), connect)
+        try luca.createUVStaticFromInput(allocator, (input.uvs orelse return error.MissingUVsForFuncShader), connect, coords_num)
     else
         null, .coord_mode = input.coord_mode, .channels = channels, .needs_normal = needs_normal };
 }
@@ -553,6 +558,7 @@ fn createPipeSourceStaticFromInput(
     mesh_input: *const luca.MeshInput,
 ) !luca.shadertypes.PipeSourceStatic {
     const connect = &mesh_input.connect;
+    const coords_num = mesh_input.coords.mat.rows_num;
     return switch (input) {
         .speckle => |speckle| .{ .speckle = try createSpeckleStaticFromInput(allocator, speckle, mesh_input) },
         .nodal => |n| .{ .nodal = createNodalStaticFromInput(n) },
@@ -563,6 +569,7 @@ fn createPipeSourceStaticFromInput(
             allocator,
             t,
             connect,
+            coords_num,
         ) },
         .tex_u16 => |t| .{ .tex_u16 = try createTextureStaticFromInput(
             u16,
@@ -570,14 +577,16 @@ fn createPipeSourceStaticFromInput(
             allocator,
             t,
             connect,
+            coords_num,
         ) },
-        .tex_f => |t| .{ .tex_f = try createTextureStaticFromInput(F, 1, allocator, t, connect) },
+        .tex_f => |t| .{ .tex_f = try createTextureStaticFromInput(F, 1, allocator, t, connect, coords_num) },
         .tex_rgb_u8 => |t| .{ .tex_rgb_u8 = try createTextureStaticFromInput(
             u8,
             3,
             allocator,
             t,
             connect,
+            coords_num,
         ) },
         .tex_rgb_u16 => |t| .{ .tex_rgb_u16 = try createTextureStaticFromInput(
             u16,
@@ -585,6 +594,7 @@ fn createPipeSourceStaticFromInput(
             allocator,
             t,
             connect,
+            coords_num,
         ) },
         .tex_rgb_f => |t| .{ .tex_rgb_f = try createTextureStaticFromInput(
             F,
@@ -592,31 +602,36 @@ fn createPipeSourceStaticFromInput(
             allocator,
             t,
             connect,
+            coords_num,
         ) },
         .tex_multi_u8 => |t| .{ .tex_multi_f = try createTextureMultiStaticFromInput(
             u8,
             allocator,
             t,
             connect,
+            coords_num,
         ) },
         .tex_multi_u16 => |t| .{ .tex_multi_f = try createTextureMultiStaticFromInput(
             u16,
             allocator,
             t,
             connect,
+            coords_num,
         ) },
         .tex_multi_f => |t| .{ .tex_multi_f = try createTextureMultiStaticFromInput(
             F,
             allocator,
             t,
             connect,
+            coords_num,
         ) },
-        .func => |f| .{ .func = try createFuncStaticFromInput(allocator, f, connect) },
-        .func_rgb => |f| .{ .func_rgb = try createFuncStaticFromInput(allocator, f, connect) },
+        .func => |f| .{ .func = try createFuncStaticFromInput(allocator, f, connect, coords_num) },
+        .func_rgb => |f| .{ .func_rgb = try createFuncStaticFromInput(allocator, f, connect, coords_num) },
         .func_multi => |f| .{ .func_multi = try createFuncMultiStaticFromInput(
             allocator,
             f,
             connect,
+            coords_num,
         ) },
     };
 }
@@ -626,11 +641,12 @@ fn createTextureMultiStaticFromInput(
     allocator: std.mem.Allocator,
     input: luca.TexInput(luca.TexDataDyn(T)),
     connect: *const luca.Connect,
+    coords_num: usize,
 ) !luca.shadertypes.TexMultiStatic(F) {
     // Also required when render input validation is off.
     try luca.validatearrays.checkTexMultiLayout(input.tex);
 
-    const elem_uvs = try prepUVs(allocator, &input.uvs, connect);
+    const elem_uvs = try luca.createUVStaticFromInput(allocator, input.uvs, connect, coords_num);
     errdefer {
         allocator.free(elem_uvs.slice);
         elem_uvs.deinit(allocator);
@@ -747,30 +763,6 @@ fn needsFrameScaling(scale_over: luca.ScaleOver, scaling: luca.ScaleStrategy) bo
 
 // Outside of pipeline because these are static - we gather these into an NDarray once
 // for all frames and cameras
-fn prepUVs(
-    outer_alloc: std.mem.Allocator,
-    uvs: *const lm.NDArray(F),
-    connect: *const luca.Connect,
-) !lm.NDArray(F) {
-    const elems_num = connect.getElemsNum();
-    const nodes_per_elem = connect.getNodesPerElem();
-    var elem_uv_arr = try lm.NDArray(F).initFlat(
-        outer_alloc,
-        &.{ elems_num, 2, nodes_per_elem },
-    );
-
-    for (0..elems_num) |ee| {
-        const coord_inds = connect.getElem(ee);
-        for (0..nodes_per_elem) |nn| {
-            for (0..2) |uu| {
-                const val = uvs.get(&[_]usize{ coord_inds[nn], uu });
-                elem_uv_arr.set(&[_]usize{ ee, uu, nn }, val);
-            }
-        }
-    }
-
-    return elem_uv_arr;
-}
 
 fn initMeshFrameWorkspace(
     allocator: std.mem.Allocator,
@@ -1640,10 +1632,7 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
                 );
             }
             if (selection.contains(.surf_norm)) {
-                hit_geometry.surf_norm = try self.prepVisNormals(
-                    outer_alloc,
-                    self.mesh_static.normal_type,
-                );
+                hit_geometry.surf_norm = try self.prepVisNormals(outer_alloc);
             }
             return hit_geometry;
         }
@@ -2114,7 +2103,7 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
                     .coord_mode = func_static.coord_mode,
                     .channels = func_static.channels,
                     .needs_normal = func_static.needs_normal and
-                        self.mesh_static.normal_type != .none,
+                        self.mesh_static.normals != .none,
                 };
             } else {
                 return .{
@@ -2129,7 +2118,7 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
                     .scale_mul = func_static.scale_mul,
                     .scale_add = func_static.scale_add,
                     .needs_normal = func_static.needs_normal and
-                        self.mesh_static.normal_type != .none,
+                        self.mesh_static.normals != .none,
                 };
             }
         }
@@ -2137,9 +2126,8 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
         fn prepVisNormals(
             self: *FrameMeshPipelineType,
             outer_alloc: std.mem.Allocator,
-            normal_type: luca.NormalType,
         ) !?lm.MappedNDArray(F) {
-            if (normal_type == .none) {
+            if (self.mesh_static.normals == .none) {
                 return null;
             }
 
@@ -2149,11 +2137,10 @@ fn FrameMeshPipeline(comptime MT: luca.MeshType) type {
                 &self.mesh_workspace.coords_nodes,
                 &self.mesh_static.connect,
                 self.mesh_workspace.vis_orig_elem_inds,
-                normal_type,
+                self.mesh_static.normals,
                 self.chunk_exec,
                 self.elem_chunk_size,
                 self.vis_chunk_size,
-                self.mesh_static.referenced_nodes_num,
             );
         }
 
@@ -2242,7 +2229,7 @@ test "static preparation caches scaling and only prepares active roles" {
     } }};
     const input = luca.MeshInput{
         .mesh_type = .tri3,
-        .normal_type = .avg,
+        .normals = .{ .avg = null },
         .coords = coords,
         .connect = connect,
         .disp = null,
@@ -2274,7 +2261,7 @@ test "static preparation caches scaling and only prepares active roles" {
         luca.shadertypes.ActiveShaderRoles.initOne(.rgb),
     );
     try std.testing.expect(rgb.shaders.mono == null);
-    try std.testing.expectEqual(@as(usize, 3), rgb.referenced_nodes_num);
+    try std.testing.expectEqual(@as(usize, 3), rgb.normals.avg.groups_num);
     try std.testing.expect(rgb.hit_selections.get(.rgb).contains(.coords_ref));
     try std.testing.expect(rgb.hit_selections.get(.rgb).contains(.surf_norm));
     const combined = try createMeshStaticFromInput(
@@ -2308,19 +2295,20 @@ test "static texture scaling and UV gather match independent values" {
     var tex_mem = [_]u8{ 10, 30, 50, 90 };
     const tex_array = try lm.NDArray(u8).init(alloc, &tex_mem, &.{ 1, 2, 2 });
     const prepared = try createTextureStaticFromInput(u8, 1, alloc, .{
-        .uvs = uv,
+        .uvs = .{ .nodal = uv },
         .tex = .{ .array = tex_array, .rows_num = 2, .cols_num = 2 },
         .scaling = .auto,
         .output_gain = 2,
         .output_offset = 0.25,
-    }, &connect);
+    }, &connect, 3);
     try std.testing.expectApproxEqAbs(@as(F, 0.025), prepared.scale_mul, 1e-15);
     try std.testing.expectApproxEqAbs(@as(F, 0), prepared.scale_add, 1e-15);
     try std.testing.expectEqualSlices(F, &.{ 0.4, 0, 0.2, 0.5, 0.1, 0.3 }, prepared.elem_uvs.slice);
     const function = try createFuncStaticFromInput(
         alloc,
-        .{ .uvs = uv, .coord_mode = .para, .builtin = .constant },
+        .{ .uvs = .{ .nodal = uv }, .coord_mode = .para, .builtin = .constant },
         &connect,
+        3,
     );
     try std.testing.expect(function.elem_uvs == null);
 }
@@ -2339,14 +2327,14 @@ test "padded integer multifield textures pack logical texels and clean up on all
                 var tex_dims = [_]usize{ 2, 2, 2 };
                 var tex_strides = [_]usize{ 7, 3, 1 };
                 const prepared = try createTextureMultiStaticFromInput(T, alloc, .{
-                    .uvs = .{ .slice = &uv_mem, .dims = &uv_dims, .strides = &uv_strides },
+                    .uvs = .{ .nodal = .{ .slice = &uv_mem, .dims = &uv_dims, .strides = &uv_strides } },
                     .tex = .{
                         .array = .{ .slice = &tex_mem, .dims = &tex_dims, .strides = &tex_strides },
                         .rows_num = 2,
                         .cols_num = 2,
                     },
                     .scaling = .auto,
-                }, &connect);
+                }, &connect, 3);
                 defer prepared.elem_uvs.deinit(alloc);
                 defer alloc.free(prepared.elem_uvs.slice);
                 defer prepared.tex.deinit(alloc);
@@ -2382,11 +2370,11 @@ test "float multifield auto and frac scaling sample only logical texels" {
     }) |array| {
         for ([_]luca.ScaleStrategy{ .auto, .{ .frac = .{ 0.25, 0.75 } } }) |scaling| {
             const prepared = try createTextureMultiStaticFromInput(F, alloc, .{
-                .uvs = .{ .slice = &uv_mem, .dims = &uv_dims, .strides = &uv_strides },
+                .uvs = .{ .nodal = .{ .slice = &uv_mem, .dims = &uv_dims, .strides = &uv_strides } },
                 .tex = .{ .array = array, .rows_num = 2, .cols_num = 2 },
                 .samp_cfg = samp_cfg,
                 .scaling = scaling,
-            }, &connect);
+            }, &connect, 3);
             defer prepared.elem_uvs.deinit(alloc);
             defer alloc.free(prepared.elem_uvs.slice);
             try std.testing.expectEqual(array.slice.ptr, prepared.tex.array.slice.ptr);
@@ -2418,26 +2406,26 @@ test "malformed multifield texture layouts are rejected before allocation withou
             .{ std.math.maxInt(usize) / 2, 2, 1 },
         };
         var input: luca.TexInput(luca.TexDataDyn(T)) = .{
-            .uvs = .{ .slice = &uv_mem, .dims = &uv_dims, .strides = &uv_strides },
+            .uvs = .{ .nodal = .{ .slice = &uv_mem, .dims = &uv_dims, .strides = &uv_strides } },
             .tex = .{
                 .array = .{ .slice = &tex_mem, .dims = &tex_dims, .strides = &short_strides },
                 .rows_num = 2,
                 .cols_num = 2,
             },
         };
-        try std.testing.expectError(error.InvalidTextureDimensions, createTextureMultiStaticFromInput(T, alloc, input, &connect));
+        try std.testing.expectError(error.InvalidTextureDimensions, createTextureMultiStaticFromInput(T, alloc, input, &connect, 3));
         for (&stride_cases) |*strides| {
             input.tex.array.strides = strides;
-            try std.testing.expectError(error.InvalidTextureDimensions, createTextureMultiStaticFromInput(T, alloc, input, &connect));
+            try std.testing.expectError(error.InvalidTextureDimensions, createTextureMultiStaticFromInput(T, alloc, input, &connect, 3));
         }
         var shared_row_strides = [_]usize{ 4, 0, 1 };
         input.tex.array.strides = &shared_row_strides;
         input.tex.array.dims = tex_dims[0..0];
-        try std.testing.expectError(error.InvalidTextureDimensions, createTextureMultiStaticFromInput(T, alloc, input, &connect));
+        try std.testing.expectError(error.InvalidTextureDimensions, createTextureMultiStaticFromInput(T, alloc, input, &connect, 3));
         input.tex.array.dims = &tex_dims;
         tex_dims[1] = std.math.maxInt(usize);
         input.tex.rows_num = tex_dims[1];
-        try std.testing.expectError(error.InvalidTextureDimensions, createTextureMultiStaticFromInput(T, alloc, input, &connect));
+        try std.testing.expectError(error.InvalidTextureDimensions, createTextureMultiStaticFromInput(T, alloc, input, &connect, 3));
     }
 }
 
@@ -2449,7 +2437,7 @@ test "speckle direct and pipe frame preparation borrow calibrated resources" {
     var connect = [_]usize{ 0, 1, 2, 1, 3, 2 };
     var uv_values = [_]F{ 0, 0, 1, 0, 0, 1, 1, 1 };
     const input: luca.SpeckleInput = .{
-        .uvs = try lm.NDArray(F).init(alloc, &uv_values, &.{ 4, 2 }),
+        .uvs = .{ .nodal = try lm.NDArray(F).init(alloc, &uv_values, &.{ 4, 2 }) },
         .params = .{ .disk = .{ .coverage = 0.5, .radius = 0.15 } },
         .output_gain = -0.75,
         .output_offset = 0.875,
@@ -2542,7 +2530,7 @@ test "speckle static preparation releases backing on allocation failure" {
                 .disp = null,
                 .shaders = .{},
             };
-            const prepared = try createSpeckleStaticFromInput(alloc, .{ .uvs = uvs, .params = physical }, &mesh);
+            const prepared = try createSpeckleStaticFromInput(alloc, .{ .uvs = .{ .nodal = uvs }, .params = physical }, &mesh);
             defer alloc.destroy(prepared);
             defer prepared.resources.deinit(alloc);
             defer alloc.free(prepared.elem_uvs.slice);

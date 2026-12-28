@@ -723,13 +723,13 @@ pub fn loadBenchmarkMeshInput(
                 );
                 if (T == u8) {
                     break :blk_t .{ .tex_rgb_u8 = .{
-                        .uvs = uvs_raw,
+                        .uvs = .{ .nodal = uvs_raw },
                         .tex = texture_rgb,
                         .samp_cfg = samp_cfg.?,
                     } };
                 } else if (T == u16) {
                     break :blk_t .{ .tex_rgb_u16 = .{
-                        .uvs = uvs_raw,
+                        .uvs = .{ .nodal = uvs_raw },
                         .tex = texture_rgb,
                         .samp_cfg = samp_cfg.?,
                     } };
@@ -750,7 +750,7 @@ pub fn loadBenchmarkMeshInput(
                 else
                     null;
                 break :blk_f .{ .func_rgb = .{
-                    .uvs = tex_func_uvs,
+                    .uvs = if (tex_func_uvs) |uv| .{ .nodal = uv } else null,
                     .coord_mode = switch (tex_case.coord_mode) {
                         .uv => .uv,
                         .param => .para,
@@ -796,13 +796,13 @@ pub fn loadBenchmarkMeshInput(
                 );
                 if (T == u8) {
                     break :blk_t .{ .tex_u8 = .{
-                        .uvs = uvs_raw,
+                        .uvs = .{ .nodal = uvs_raw },
                         .tex = texture_grey,
                         .samp_cfg = samp_cfg.?,
                     } };
                 } else if (T == u16) {
                     break :blk_t .{ .tex_u16 = .{
-                        .uvs = uvs_raw,
+                        .uvs = .{ .nodal = uvs_raw },
                         .tex = texture_grey,
                         .samp_cfg = samp_cfg.?,
                     } };
@@ -823,7 +823,7 @@ pub fn loadBenchmarkMeshInput(
                 else
                     null;
                 break :blk_f .{ .func = .{
-                    .uvs = tex_func_uvs,
+                    .uvs = if (tex_func_uvs) |uv| .{ .nodal = uv } else null,
                     .coord_mode = switch (tex_case.coord_mode) {
                         .uv => .uv,
                         .param => .para,
@@ -1090,7 +1090,7 @@ fn runBenchmarkInternal(
         } };
         const dyn_tex = luca.TexDataDyn(T){ .array = texture_rgb.array, .rows_num = texture_rgb.rows_num, .cols_num = texture_rgb.cols_num };
         stages[2] = .{ .shader = .{
-            .shader = if (T == u8) .{ .tex_multi_u8 = .{ .uvs = uvs, .tex = dyn_tex, .scaling = .auto } } else .{ .tex_multi_u16 = .{ .uvs = uvs, .tex = dyn_tex, .scaling = .auto } },
+            .shader = if (T == u8) .{ .tex_multi_u8 = .{ .uvs = .{ .nodal = uvs }, .tex = dyn_tex, .scaling = .auto } } else .{ .tex_multi_u16 = .{ .uvs = .{ .nodal = uvs }, .tex = dyn_tex, .scaling = .auto } },
             .register_dest = .{ .kind = .parameter, .index = 0 },
         } };
         stages[3] = .{ .grey_to_emissivity = .{
@@ -1129,7 +1129,7 @@ fn runBenchmarkInternal(
             .ambient_k = 285,
         } } };
         mesh_input.shaders = .{ .ir_pipe = pipe };
-        mesh_input.normal_type = .avg;
+        mesh_input.normals = .{ .avg = null };
     }
 
     const roi_pos = luca.sceneops.boundsCenter(&mesh_input.coords);

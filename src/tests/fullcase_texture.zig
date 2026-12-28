@@ -79,21 +79,21 @@ pub fn buildTexSamplingCaseMeshes(
         const sphere_source: luca.PipeSourceInput = switch (case.dtype) {
             .u8 => .{
                 .tex_rgb_u8 = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_u8_rgb,
                     .samp_cfg = case.samp_cfg,
                 },
             },
             .u16 => .{
                 .tex_rgb_u16 = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_u16_rgb,
                     .samp_cfg = case.samp_cfg,
                 },
             },
             .f64 => .{
                 .tex_rgb_f = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_f64_rgb,
                     .samp_cfg = case.samp_cfg,
                 },
@@ -103,21 +103,21 @@ pub fn buildTexSamplingCaseMeshes(
         const cyl_source: luca.PipeSourceInput = switch (case.dtype) {
             .u8 => .{
                 .tex_rgb_u8 = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_u8_rgb,
                     .samp_cfg = case.samp_cfg,
                 },
             },
             .u16 => .{
                 .tex_rgb_u16 = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_u16_rgb,
                     .samp_cfg = case.samp_cfg,
                 },
             },
             .f64 => .{
                 .tex_rgb_f = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_f64_rgb,
                     .samp_cfg = case.samp_cfg,
                 },
@@ -159,21 +159,21 @@ pub fn buildTexSamplingCaseMeshes(
         const sphere_mono: luca.ShaderMonoInput = switch (case.dtype) {
             .u8 => .{
                 .tex_u8 = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_u8_mono,
                     .samp_cfg = case.samp_cfg,
                 },
             },
             .u16 => .{
                 .tex_u16 = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_u16_mono,
                     .samp_cfg = case.samp_cfg,
                 },
             },
             .f64 => .{
                 .tex_f = .{
-                    .uvs = prep.sphere_uvs.array,
+                    .uvs = .{ .nodal = prep.sphere_uvs.array },
                     .tex = textures.tex_f64_mono,
                     .samp_cfg = case.samp_cfg,
                 },
@@ -183,21 +183,21 @@ pub fn buildTexSamplingCaseMeshes(
         const cyl_mono: luca.ShaderMonoInput = switch (case.dtype) {
             .u8 => .{
                 .tex_u8 = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_u8_mono,
                     .samp_cfg = case.samp_cfg,
                 },
             },
             .u16 => .{
                 .tex_u16 = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_u16_mono,
                     .samp_cfg = case.samp_cfg,
                 },
             },
             .f64 => .{
                 .tex_f = .{
-                    .uvs = prep.cylinder_uvs.array,
+                    .uvs = .{ .nodal = prep.cylinder_uvs.array },
                     .tex = textures.tex_f64_mono,
                     .samp_cfg = case.samp_cfg,
                 },

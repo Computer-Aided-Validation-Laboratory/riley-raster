@@ -159,7 +159,7 @@ fn renderCase(
         .connect = sim_data.connect,
         .disp = null,
         .shaders = .{ .mono_direct = .{ .func = .{
-            .uvs = uvs.array,
+            .uvs = .{ .nodal = uvs.array },
             .coord_mode = .uv,
             .builtin = SHADER_BUILTIN,
             .params = SHADER_PARAMS,

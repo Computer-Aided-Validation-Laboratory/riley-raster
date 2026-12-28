@@ -105,7 +105,7 @@ pub fn buildScene1Mesh(prep: *const common_full.Scene1Prepared) MeshInput {
         .disp = null,
         .shaders = .{ .mono_direct = .{
             .func = .{
-                .uvs = prep.uvs.array,
+                .uvs = .{ .nodal = prep.uvs.array },
                 .builtin = .checker,
                 .params = .{
                     .coord_scale = .{ 24.0, 24.0 },

@@ -77,7 +77,7 @@ pub fn initScene(
             .coords = luca.Coords.init(coords, 6),
             .connect = luca.Connect.init(connect, 1, 6),
             .disp = disp,
-            .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = uvs, .params = scaled_params, .bits = null } } },
+            .shaders = .{ .mono_direct = .{ .speckle = .{ .uvs = .{ .nodal = uvs }, .params = scaled_params, .bits = null } } },
         },
     };
 }

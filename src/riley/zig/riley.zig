@@ -2084,7 +2084,7 @@ test "experimental speckles render a partial packet through direct and pipe shad
     var nodes = [_]usize{ 0, 1, 2, 0, 2, 3 };
     var uv_values = [_]F{ 0, 0, 1, 0, 1, 1, 0, 1 };
     const direct: luca.ShaderMonoInput = .{ .speckle = .{
-        .uvs = try lm.NDArray(F).init(static_alloc, &uv_values, &.{ 4, 2 }),
+        .uvs = .{ .nodal = try lm.NDArray(F).init(static_alloc, &uv_values, &.{ 4, 2 }) },
         .params = .{ .perlin = .{ .cell_size = 0.25 } },
         .bits = null,
     } };
@@ -2450,7 +2450,7 @@ test "angle_avg normal type shades lambertian mesh without error" {
 
     const mesh = luca.MeshInput{
         .mesh_type = .tri3,
-        .normal_type = .angle_avg,
+        .normals = .{ .angle_avg = null },
         .coords = luca.Coords.init(&coords, 5),
         .connect = luca.Connect.init(&nodes, 4, 3),
         .disp = null,
@@ -2487,7 +2487,7 @@ test "angle_avg normal type shades lambertian mesh without error" {
     }
 
     var mesh_avg = mesh;
-    mesh_avg.normal_type = .avg;
+    mesh_avg.normals = .{ .avg = null };
     const images_avg = (try raster(
         allocator,
         std.testing.io,
@@ -2502,7 +2502,7 @@ test "angle_avg normal type shades lambertian mesh without error" {
     }
 
     var mesh_exact = mesh;
-    mesh_exact.normal_type = .exact;
+    mesh_exact.normals = .exact;
     const images_exact = (try raster(
         allocator,
         std.testing.io,
