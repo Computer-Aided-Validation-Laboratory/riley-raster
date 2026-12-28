@@ -3146,8 +3146,16 @@ test "C speckle descriptor lowers through mono direct and shader pipe" {
         try std.testing.expect(pipe_input.stages[0].shader.shader == .speckle);
         for ([_]riley.SpeckleInput{ direct.speckle, pipe_input.stages[0].shader.shader.speckle }) |speckle| {
             try std.testing.expectEqualDeep(params, speckle.params);
-            try std.testing.expectEqualSlices(usize, &.{ 3, 2 }, speckle.uvs.dims);
-            try std.testing.expectEqual(@intFromPtr(&uvs), @intFromPtr(speckle.uvs.slice.ptr));
+            try std.testing.expect(speckle.uvs == .nodal);
+            try std.testing.expectEqualSlices(
+                usize,
+                &.{ 3, 2 },
+                speckle.uvs.nodal.dims,
+            );
+            try std.testing.expectEqual(
+                @intFromPtr(&uvs),
+                @intFromPtr(speckle.uvs.nodal.slice.ptr),
+            );
             try std.testing.expectEqual(bits, speckle.bits);
             try std.testing.expectEqual(@as(F, 2.5), speckle.output_gain);
             try std.testing.expectEqual(@as(F, -0.25), speckle.output_offset);

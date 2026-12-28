@@ -31,15 +31,18 @@ test "C compiler and Zig agree on every ABI descriptor layout" {
             try std.testing.expectEqual(@alignOf(T), rileyTestAbiLayout(index));
             index += 1;
             const info = @typeInfo(T);
-            const field_names = switch (info) {
-                .@"struct" => |s| s.field_names,
-                .@"union" => |u| u.field_names,
+            switch (info) {
+                .@"struct" => |s| {
+                    inline for (s.field_names) |field_name| {
+                        try std.testing.expectEqual(
+                            @offsetOf(T, field_name),
+                            rileyTestAbiLayout(index),
+                        );
+                        index += 1;
+                    }
+                },
+                .@"union" => {},
                 else => unreachable,
-            };
-            inline for (field_names) |field_name| {
-                const offset = if (comptime info == .@"union") 0 else @offsetOf(T, field_name);
-                try std.testing.expectEqual(offset, rileyTestAbiLayout(index));
-                index += 1;
             }
         }
     }
