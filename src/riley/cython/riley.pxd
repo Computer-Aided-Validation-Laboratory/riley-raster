@@ -302,6 +302,8 @@ cdef extern from "riley.h":
         CArray3DF64 disp
         const CShaderEntry * shaders
         size_t shaders_len
+        CArray2DUsize normal_connect
+        size_t normal_groups_num
 
     ctypedef struct CRasterConfig:
         uint32_t render_mode

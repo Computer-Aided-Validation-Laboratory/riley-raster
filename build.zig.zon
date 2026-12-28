@@ -5,7 +5,7 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .luca = .{
-            .url = "git+https://github.com/Computer-Aided-Validation-Laboratory/luca-render.git?ref=dev#d96b49d6a22acd3b3be232bb81ec99c7be1f703d",
+            .url = "git+https://github.com/Computer-Aided-Validation-Laboratory/luca-render.git?ref=v2026.12.2#a8879773212391a9a38d476869119600de6ac4f6",
             .hash = "luca_render-2026.12.2-qONOraqNGADvas9zj22AuChv05Vxev0OWuhxU60RDqOl",
         },
     },

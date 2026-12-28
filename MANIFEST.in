@@ -4,7 +4,6 @@ include pyproject.toml
 include setup.py
 include build.zig
 include build.zig.zon
-include scripts/gen_c_abi.py
 include src/tests/c_abi_layout.c
 include scripts/sync_python_package_data.py
 include scripts/python_package_data.toml

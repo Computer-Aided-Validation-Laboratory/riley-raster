@@ -407,6 +407,8 @@ pub const CMeshInput = extern struct {
     disp: CArray3DF64,
     shaders: [*c]const CShaderEntry,
     shaders_len: usize,
+    normal_connect: CArray2DUsize,
+    normal_groups_num: usize,
 };
 
 /// Rasteriser settings for rendering algorithms, scheduling, validation, buffering and output.
@@ -869,7 +871,53 @@ fn normalTypeFromC(normal_type: u32) !riley.NormalType {
         @backingInt(riley.NormalType.none) => .none,
         @backingInt(riley.NormalType.exact) => .exact,
         @backingInt(riley.NormalType.avg) => .avg,
+        @backingInt(riley.NormalType.angle_avg) => .angle_avg,
         else => error.InvalidNormalType,
+    };
+}
+
+fn buildNormalConnectFromC(
+    in_connect: *const CArray2DUsize,
+    groups_num: usize,
+) !?riley.NormalConnect {
+    if (in_connect.rows_num == 0 and in_connect.cols_num == 0 and groups_num == 0) {
+        return null;
+    }
+    const len = std.math.mul(usize, in_connect.rows_num, in_connect.cols_num) catch {
+        return error.InvalidNormalConnectShape;
+    };
+    const connect_slice = try cConstSlice(usize, in_connect.elems, len);
+    return .{
+        .connect = riley.IndexTable.init(
+            @constCast(connect_slice),
+            in_connect.rows_num,
+            in_connect.cols_num,
+        ),
+        .groups_num = groups_num,
+    };
+}
+
+fn buildNormalInputFromC(
+    normal_type_raw: u32,
+    in_connect: *const CArray2DUsize,
+    groups_num: usize,
+) !riley.NormalInput {
+    const normal_type = try normalTypeFromC(normal_type_raw);
+    const has_connect =
+        in_connect.rows_num != 0 or in_connect.cols_num != 0 or groups_num != 0;
+    return switch (normal_type) {
+        .none => blk: {
+            if (has_connect) return error.InvalidNormalConnect;
+            break :blk .none;
+        },
+        .exact => blk: {
+            if (has_connect) return error.InvalidNormalConnect;
+            break :blk .exact;
+        },
+        .avg => .{ .avg = try buildNormalConnectFromC(in_connect, groups_num) },
+        .angle_avg => .{
+            .angle_avg = try buildNormalConnectFromC(in_connect, groups_num),
+        },
     };
 }
 
@@ -1445,7 +1493,7 @@ fn buildShaderDirectInput(
                 );
                 errdefer tex_array.deinit(allocator);
                 return .{ .tex_u16 = .{
-                    .uvs = uvs_array,
+                    .uvs = .{ .nodal = uvs_array },
                     .tex = riley.TexDataFix(u16, 1){
                         .array = tex_array,
                         .rows_num = in_shader.value.texture.data.u16.dim1,
@@ -1460,7 +1508,7 @@ fn buildShaderDirectInput(
                 var tex_array = try buildTexArray(F, allocator, &in_shader.value.texture.data.f, 1);
                 errdefer tex_array.deinit(allocator);
                 return .{ .tex_f = .{
-                    .uvs = uvs_array,
+                    .uvs = .{ .nodal = uvs_array },
                     .tex = riley.TexDataFix(F, 1){
                         .array = tex_array,
                         .rows_num = in_shader.value.texture.data.f.dim1,
@@ -1480,7 +1528,7 @@ fn buildShaderDirectInput(
                 );
                 errdefer tex_array.deinit(allocator);
                 return .{ .tex_u8 = .{
-                    .uvs = uvs_array,
+                    .uvs = .{ .nodal = uvs_array },
                     .tex = riley.TexDataFix(u8, 1){
                         .array = tex_array,
                         .rows_num = in_shader.value.texture.data.u8.dim1,
@@ -1523,7 +1571,7 @@ fn buildShaderDirectInput(
                 );
                 errdefer tex_array.deinit(allocator);
                 return .{ .tex_rgb_u16 = .{
-                    .uvs = uvs_array,
+                    .uvs = .{ .nodal = uvs_array },
                     .tex = riley.TexDataFix(u16, 3){
                         .array = tex_array,
                         .rows_num = in_shader.value.texture.data.u16.dim1,
@@ -1538,7 +1586,7 @@ fn buildShaderDirectInput(
                 var tex_array = try buildTexArray(F, allocator, &in_shader.value.texture.data.f, 3);
                 errdefer tex_array.deinit(allocator);
                 return .{ .tex_rgb_f = .{
-                    .uvs = uvs_array,
+                    .uvs = .{ .nodal = uvs_array },
                     .tex = riley.TexDataFix(F, 3){
                         .array = tex_array,
                         .rows_num = in_shader.value.texture.data.f.dim1,
@@ -1558,7 +1606,7 @@ fn buildShaderDirectInput(
                 );
                 errdefer tex_array.deinit(allocator);
                 return .{ .tex_rgb_u8 = .{
-                    .uvs = uvs_array,
+                    .uvs = .{ .nodal = uvs_array },
                     .tex = riley.TexDataFix(u8, 3){
                         .array = tex_array,
                         .rows_num = in_shader.value.texture.data.u8.dim1,
@@ -1607,7 +1655,7 @@ fn buildShaderDirectInput(
                 in_shader.value.func.builtin,
             );
             return .{ .func = .{
-                .uvs = uvs_array_opt,
+                .uvs = if (uvs_array_opt) |uvs_array| .{ .nodal = uvs_array } else null,
                 .coord_mode = try funcCoordModeFromC(
                     in_shader.value.func.coord_mode,
                 ),
@@ -1638,7 +1686,7 @@ fn buildShaderDirectInput(
                 in_shader.value.func.builtin,
             );
             return .{ .func_rgb = .{
-                .uvs = uvs_array_opt,
+                .uvs = if (uvs_array_opt) |uvs_array| .{ .nodal = uvs_array } else null,
                 .coord_mode = try funcCoordModeFromC(
                     in_shader.value.func.coord_mode,
                 ),
@@ -1675,7 +1723,7 @@ fn buildShaderDirectInput(
             }
             errdefer if (uvs) |*array| array.deinit(allocator);
             return .{ .func_multi = .{
-                .uvs = uvs,
+                .uvs = if (uvs) |array| .{ .nodal = array } else null,
                 .coord_mode = try funcCoordModeFromC(in_shader.value.func.coord_mode),
                 .channels = channels,
             } };
@@ -1693,7 +1741,7 @@ fn buildShaderDirectInput(
                     const data = texture.data.u8;
                     if (data.dim0 < 2 or data.dim0 > riley.max_channels) return error.InvalidTexShape;
                     return .{ .tex_multi_u8 = .{
-                        .uvs = uvs,
+                        .uvs = .{ .nodal = uvs },
                         .tex = .{ .array = try buildTexArray(u8, allocator, &data, data.dim0), .rows_num = data.dim1, .cols_num = data.dim2 },
                         .samp_cfg = sampling,
                         .output_gain = in_shader.output_gain,
@@ -1705,7 +1753,7 @@ fn buildShaderDirectInput(
                     const data = texture.data.u16;
                     if (data.dim0 < 2 or data.dim0 > riley.max_channels) return error.InvalidTexShape;
                     return .{ .tex_multi_u16 = .{
-                        .uvs = uvs,
+                        .uvs = .{ .nodal = uvs },
                         .tex = .{ .array = try buildTexArray(u16, allocator, &data, data.dim0), .rows_num = data.dim1, .cols_num = data.dim2 },
                         .samp_cfg = sampling,
                         .output_gain = in_shader.output_gain,
@@ -1717,7 +1765,7 @@ fn buildShaderDirectInput(
                     const data = texture.data.f;
                     if (data.dim0 < 2 or data.dim0 > riley.max_channels) return error.InvalidTexShape;
                     return .{ .tex_multi_f = .{
-                        .uvs = uvs,
+                        .uvs = .{ .nodal = uvs },
                         .tex = .{ .array = try buildTexArray(F, allocator, &data, data.dim0), .rows_num = data.dim1, .cols_num = data.dim2 },
                         .samp_cfg = sampling,
                         .output_gain = in_shader.output_gain,
@@ -1773,7 +1821,7 @@ fn buildShaderDirectInput(
                 return error.InvalidUVShape;
 
             return .{ .speckle = .{
-                .uvs = try buildArray2DF64(allocator, &speckle.uvs, 2),
+                .uvs = .{ .nodal = try buildArray2DF64(allocator, &speckle.uvs, 2) },
                 .params = params,
                 .output_gain = in_shader.output_gain,
                 .output_offset = in_shader.output_offset,
@@ -1869,7 +1917,11 @@ fn buildMeshInput(allocator: std.mem.Allocator, in_mesh: *const CMeshInput) !ril
     const disp = try buildOptionalFieldFromC(allocator, &in_mesh.disp);
     var mesh: riley.MeshInput = .{
         .mesh_type = mesh_type,
-        .normal_type = try normalTypeFromC(in_mesh.normal_type),
+        .normals = try buildNormalInputFromC(
+            in_mesh.normal_type,
+            &in_mesh.normal_connect,
+            in_mesh.normal_groups_num,
+        ),
         .subtess_divs = if (in_mesh.subtess_divs == 0) null else in_mesh.subtess_divs,
         .coords = try buildCoordsFromC(&in_mesh.coords),
         .connect = try buildConnectFromC(&in_mesh.connect),

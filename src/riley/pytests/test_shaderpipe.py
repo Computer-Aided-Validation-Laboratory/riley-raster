@@ -458,3 +458,149 @@ def test_function_shader_does_not_silently_drop_requested_channels() -> None:
     mesh.shaders.mono.channels = 2
     with pytest.raises(ValueError, match="FunctionShader.channels must be 1 or 3"):
         riley.raster(mesh, camera, config)
+
+
+def test_normal_methods_and_smoothing_groups() -> None:
+    coords = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    connect = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.uintp)
+    ch0 = riley.Register(riley.RegisterKind.channel, 0)
+    pipe = riley.ShaderPipe(
+        stages=(
+            riley.ShaderSource(
+                shader=riley.FunctionShader(
+                    builtin=riley.FuncShaderBuiltin.lambertian_normal_z,
+                    params=riley.FuncShaderParams(
+                        lambertian_coeffs=(0.2, 0.8),
+                    ),
+                ),
+                register_dest=ch0,
+            ),
+        ),
+        resolver=riley.ShaderResolver(
+            riley.ResolverKind.identity,
+            registers=(ch0,),
+        ),
+    )
+    pixels_num = (32, 32)
+    pixels_size = (0.05, 0.05)
+    focal_length = 0.1
+    rot_world = (0.0, 0.0, 0.0)
+    camera = riley.Camera(
+        pixels_num=pixels_num,
+        pixels_size=pixels_size,
+        pos_world=riley.pos_frame_coords(
+            coords, pixels_num, pixels_size, focal_length, rot_world
+        ),
+        rot_world=rot_world,
+        roi_cent_world=riley.roi_cent_from_coords(coords),
+        focal_length=focal_length,
+        sub_sample=1,
+        render_format=riley.RenderFormat.mono,
+    )
+    config = riley.RasterConfig(
+        parallel=1,
+        save_strategy=riley.SaveStrategy.memory,
+        report_perf=riley.ReportMode.off,
+    )
+    shaders = riley.MeshShaderSet(mono=pipe)
+
+    images = {}
+    for normal_type in (
+        riley.NormalType.none,
+        riley.NormalType.exact,
+        riley.NormalType.averaged,
+        riley.NormalType.angle_averaged,
+    ):
+        mesh = riley.Mesh(
+            mesh_type=riley.MeshType.tri3,
+            coords=coords,
+            connect=connect,
+            disp=None,
+            shaders=shaders,
+            normal_type=normal_type,
+        )
+        img = riley.raster(mesh, camera, config)
+        assert img.shape == (1, 1, 1, 32, 32)
+        images[normal_type] = img
+
+    split_conn = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.uintp)
+    for normal_type in (
+        riley.NormalType.averaged,
+        riley.NormalType.angle_averaged,
+    ):
+        mesh_split = riley.Mesh(
+            mesh_type=riley.MeshType.tri3,
+            coords=coords,
+            connect=connect,
+            disp=None,
+            shaders=shaders,
+            normal_type=normal_type,
+            normal_connect=split_conn,
+        )
+        img_split = riley.raster(mesh_split, camera, config)
+        mesh_explicit = riley.Mesh(
+            mesh_type=riley.MeshType.tri3,
+            coords=coords,
+            connect=connect,
+            disp=None,
+            shaders=shaders,
+            normal_type=normal_type,
+            normal_connect=split_conn,
+            normal_groups_num=8,
+        )
+        img_explicit = riley.raster(mesh_explicit, camera, config)
+        np.testing.assert_allclose(img_split, img_explicit)
+        assert not np.allclose(img_split, images[normal_type])
+
+    with pytest.raises(ValueError, match="normal_groups_num requires"):
+        riley.raster(
+            riley.Mesh(
+                mesh_type=riley.MeshType.tri3,
+                coords=coords,
+                connect=connect,
+                disp=None,
+                shaders=shaders,
+                normal_type=riley.NormalType.averaged,
+                normal_groups_num=4,
+            ),
+            camera,
+            config,
+        )
+
+    with pytest.raises(ValueError, match="only valid for"):
+        riley.raster(
+            riley.Mesh(
+                mesh_type=riley.MeshType.tri3,
+                coords=coords,
+                connect=connect,
+                disp=None,
+                shaders=shaders,
+                normal_type=riley.NormalType.exact,
+                normal_connect=split_conn,
+            ),
+            camera,
+            config,
+        )
+
+    with pytest.raises(ValueError, match="same shape"):
+        riley.raster(
+            riley.Mesh(
+                mesh_type=riley.MeshType.tri3,
+                coords=coords,
+                connect=connect,
+                disp=None,
+                shaders=shaders,
+                normal_type=riley.NormalType.averaged,
+                normal_connect=split_conn[:1],
+            ),
+            camera,
+            config,
+        )

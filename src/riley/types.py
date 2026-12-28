@@ -539,11 +539,12 @@ class FuncCoordMode(IntEnum):
 
 
 class NormalType(IntEnum):
-    """Disable surface normals or use exact or averaged nodal normals."""
+    """Select how surface normals are computed for mesh shading."""
 
     none = 0
     exact = 1
     averaged = 2
+    angle_averaged = 3
 
 
 class SingleRootHullMode(IntEnum):
@@ -1177,6 +1178,8 @@ class Mesh:
     shaders: MeshShaderSet
     normal_type: NormalType = NormalType.exact
     subtess_divs: int | None = None
+    normal_connect: np.ndarray | None = None
+    normal_groups_num: int | None = None
 
 
 class ImageFormat(IntEnum):

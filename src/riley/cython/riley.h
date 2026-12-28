@@ -390,6 +390,8 @@ typedef struct CMeshInput {
     CArray3DF64 disp;
     const CShaderEntry * shaders;
     size_t shaders_len;
+    CArray2DUsize normal_connect;
+    size_t normal_groups_num;
 } CMeshInput;
 
 /// Rasteriser settings for rendering algorithms, scheduling, validation, buffering and output.

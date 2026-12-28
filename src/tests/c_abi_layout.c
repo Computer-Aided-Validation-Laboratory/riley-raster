@@ -235,6 +235,8 @@ size_t rileyTestAbiLayout(size_t index) {
         offsetof(CMeshInput, disp),
         offsetof(CMeshInput, shaders),
         offsetof(CMeshInput, shaders_len),
+        offsetof(CMeshInput, normal_connect),
+        offsetof(CMeshInput, normal_groups_num),
         sizeof(CRasterConfig), _Alignof(CRasterConfig),
         offsetof(CRasterConfig, render_mode),
         offsetof(CRasterConfig, parallel_mode),
