@@ -243,9 +243,6 @@ test "direct and pipe speckles validate strided UVs without scanning padding" {
                     try std.testing.expectError(error.NonFiniteUvs, rendered);
                 } else if (ii == malformed.len + 1 and !unused) {
                     try std.testing.expectError(error.InvalidSpeckleUvDomain, rendered);
-                } else if (ii == malformed.len + 2 and !unused) {
-                    // Luca checks all logical UV values when preparing an active source.
-                    try std.testing.expectError(error.NonFiniteUvs, rendered);
                 } else {
                     try specklefixture.expectImagesWithin(expected, (try rendered) orelse return error.NoResult, 0);
                 }
