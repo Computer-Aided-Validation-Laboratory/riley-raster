@@ -1,0 +1,75 @@
+[project]
+name = "Riley"
+summary = "High-performance Zig software rasteriser with C ABI and Cython/Python bindings for scientific camera simulation and digital image correlation uncertainty quantification (DIC UQ)."
+docs = ["README.md", "dev/README.md", "dev/TESTING.md", "dev/FILESTRUCTURE.md", "dev/ABBREVIATIONS.md", "dev/ASSUMPTIONS.md"]
+
+[workflow]
+note = "Default to Stage 1. Never advance stages without explicit user direction; passing tests, completing a feature, or finishing a plan does not authorise advancing stages."
+
+[[workflow.stages]]
+name = "Stage 1 — Zig development (default)"
+summary = "Develop and refactor features in Zig (`src/riley/zig/`); do not propagate to C ABI, Cython, or Python. Run Verification and Basic suites in Debug, f64, SIMD on."
+commands = [
+    "zig fmt --check .",
+    "zig build test-verif -Dprecision=f64 -Dsimd=on",
+    "zig build test-basic -Dprecision=f64 -Dsimd=on",
+]
+
+[[workflow.stages]]
+name = "Stage 2 — Zig consolidation and full verification"
+summary = "Enter only on explicit user request for full verification or consolidation; run the Full suite in ReleaseSafe, f64, with SIMD on and off. Keep changes within Zig."
+commands = [
+    "zig build test-full -Dprecision=f64 -Dsimd=on -Doptimize=ReleaseSafe",
+    "zig build test-full -Dprecision=f64 -Dsimd=off -Doptimize=ReleaseSafe",
+]
+
+[[workflow.stages]]
+name = "Stage 3 — Language bindings and integration"
+summary = "Enter only after explicit user approval of the Zig implementation and instruction to propagate to C ABI (`c-riley.zig`), Cython (`lagobind`), and Python."
+commands = [
+    "zig build test-c-abi",
+    "python -m pytest --pyargs riley.pytests -s",
+]
+
+[[commands]]
+title = "Editable sibling development & extra checks"
+commands = [
+    "./zigdev.sh test-verif-basic",
+    "zig build --fork=../lagomath --fork=../luca-render test-verif-basic",
+    "zig build demos-check",
+]
+
+[[rules]]
+id = "RILEY-001"
+priority = "mandatory"
+instruction = "Maintain Riley's 1e-4 px subpixel rendering accuracy target for DIC uncertainty quantification; preserve subsample-level distortion before pixel integration and never replace higher-order reconstruction with lower-order approximations for speed."
+compact = "Maintain 1e-4 px subpixel DIC UQ accuracy; keep subsample distortion before pixel integration and higher-order reconstruction."
+
+[[rules]]
+id = "RILEY-002"
+priority = "mandatory"
+instruction = "Respect dependency boundaries: import shared rendering primitives via `@import(\"luca\")` and maths via `luca.lagomath`. Keep rasterisation traversal, culling, projected inverse mapping, and multiroot recovery in Riley. Use `./zigdev.sh` (or `--fork`) for editable sibling dev and `zig build` for pinned verification (see `dev/README.md#editable-dependencies`)."
+compact = "Import shared primitives via `@import(\"luca\")` and maths via `luca.lagomath`; use `./zigdev.sh` for sibling dev, `zig build` for pinned checks."
+
+[[rules]]
+id = "RILEY-003"
+priority = "mandatory"
+instruction = "Riley is a run-and-done simulation tool; work within documented input and numerical assumptions (`dev/ASSUMPTIONS.md`, `dev/MESHCONVENTION.md`) without adding complexity for arbitrary pathologies outside that contract."
+compact = "Work within documented run-and-done assumptions (`dev/ASSUMPTIONS.md`, `dev/MESHCONVENTION.md`); no complexity for out-of-contract pathologies."
+
+[[rules]]
+id = "RILEY-004"
+priority = "mandatory"
+instruction = "Preserve subsystem boundaries across geometry, distortion, culling/hulls, rasterisation, shading, and render orchestration (`src/riley/zig/api.zig` facade vs `src/riley/zig/riley.zig` orchestration)."
+compact = "Preserve boundaries across geometry, distortion, culling, rasterisation, shading, and `api.zig` vs `riley.zig`."
+
+[[rules]]
+id = "RILEY-005"
+priority = "mandatory"
+instruction = "Keep the public C ABI (`src/riley/zig/c-riley.zig`, `src/riley/cython/riley.h`) minimal and fixed to production `f64`, `SIMD=on`; verify layout parity with `zig build test-c-abi`."
+compact = "Keep public C ABI fixed to `f64`, `SIMD=on` and verify with `zig build test-c-abi`."
+
+[[rules]]
+id = "RILEY-006"
+priority = "recommended"
+instruction = "Follow `dev/FILESTRUCTURE.md` for file/declaration ordering, `dev/ABBREVIATIONS.md` for naming, and `dev/TESTING.md` for gold reference generation and review."
