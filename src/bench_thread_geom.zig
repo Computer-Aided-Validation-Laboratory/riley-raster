@@ -122,7 +122,11 @@ fn duplicateMeshInput(
     switch (base_mesh.shaders.mono_direct.?) {
         .func => |base_func| {
             var new_uvs: ?lm.NDArray(F) = null;
-            if (base_func.uvs) |base_uvs| {
+            if (base_func.uvs) |base_uv_input| {
+                const base_uvs = switch (base_uv_input) {
+                    .nodal => |arr| arr,
+                    else => return error.UnsupportedUvLayoutForGeomBenchmark,
+                };
                 const base_dims = base_uvs.dims;
                 const new_dims = [_]usize{
                     base_dims[0] * copies_num,
@@ -142,7 +146,7 @@ fn duplicateMeshInput(
             }
             new_shader = .{
                 .func = .{
-                    .uvs = .{ .nodal = new_uvs },
+                    .uvs = if (new_uvs) |uvs_arr| .{ .nodal = uvs_arr } else null,
                     .coord_mode = base_func.coord_mode,
                     .builtin = base_func.builtin,
                     .params = base_func.params,
