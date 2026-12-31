@@ -25,6 +25,9 @@ CASE_SUBSAMPLE_RE = re.compile(r"_(ss\d+)_")
 CASE_DIST_RE = re.compile(r"_(dist-(?:on|off))_")
 CASE_PSF_RE = re.compile(r"_(psf-(?:on|off))_")
 CASE_SIZE_RE = re.compile(r"_(1e\d+)_")
+CASE_SHADER_RE = re.compile(
+    r"_(catmull_rom_direct|speckle_disk_4px)$"
+)
 
 DEFAULT_METRICS = (
     "Raster Time [ms]",
@@ -48,6 +51,13 @@ class EGroupBy(Enum):
     SIZE = "size"
     DISTORT = "dist"
     PSF = "psf"
+    SHADER = "shader"
+
+
+class ESubset(Enum):
+    AUTO = "auto"
+    CAM = "cam"
+    RASTER = "raster"
 
 
 @dataclass(slots=True)
@@ -58,6 +68,7 @@ class CaseMeta:
     subsample: str
     distort: str
     psf: str
+    shader: str
 
 
 @dataclass(slots=True)
@@ -102,6 +113,7 @@ def parse_case_meta(case: str, element: str) -> CaseMeta:
     dist_m = CASE_DIST_RE.search(case)
     psf_m = CASE_PSF_RE.search(case)
     size_m = CASE_SIZE_RE.search(case)
+    shader_m = CASE_SHADER_RE.search(case)
     return CaseMeta(
         case=case,
         element=element,
@@ -109,7 +121,16 @@ def parse_case_meta(case: str, element: str) -> CaseMeta:
         subsample=ss_m.group(1) if ss_m is not None else "unknown",
         distort=dist_m.group(1) if dist_m is not None else "unknown",
         psf=psf_m.group(1) if psf_m is not None else "unknown",
+        shader=shader_m.group(1) if shader_m is not None else "unknown",
     )
+
+
+def matches_subset(meta: CaseMeta, subset: ESubset) -> bool:
+    if subset is ESubset.AUTO:
+        return True
+    if subset is ESubset.CAM:
+        return meta.distort == "dist-on" and meta.psf == "psf-on"
+    return meta.distort == "dist-off" and meta.psf == "psf-off"
 
 
 def load_run_table(
@@ -278,7 +299,9 @@ def group_key(meta: CaseMeta, mode: EGroupBy) -> str:
         return meta.size
     if mode is EGroupBy.DISTORT:
         return meta.distort
-    return meta.psf
+    if mode is EGroupBy.PSF:
+        return meta.psf
+    return meta.shader
 
 
 def format_p(pval: float) -> str:
@@ -411,6 +434,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Significance level alpha for two-sided Wilcoxon test (0.05).",
     )
     parser.add_argument(
+        "--subset",
+        choices=[s.value for s in ESubset],
+        default=ESubset.AUTO.value,
+        help=(
+            "Restrict comparison to a subset: auto (all matched cases, "
+            "supports full vs cam/raster), cam (dist-on + psf-on), or "
+            "raster (dist-off + psf-off)."
+        ),
+    )
+    parser.add_argument(
         "--group-by",
         choices=[mode.value for mode in EGroupBy],
         default=None,
@@ -434,9 +467,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     metrics = args.metrics if args.metrics else list(DEFAULT_METRICS)
+    subset = ESubset(args.subset)
 
     print(f"Baseline A : {args.dir_a}")
     print(f"Candidate B: {args.dir_b}")
+    print(f"Subset     : {subset.value}")
     print(f"Alpha      : {args.alpha}")
 
     stage_summaries: list[WilcoxonSummary] = []
@@ -451,10 +486,20 @@ def main(argv: list[str] | None = None) -> int:
     for idx, metric in enumerate(metrics):
         runs_a, metas_a = load_run_table(args.dir_a, metric)
         runs_b, _ = load_run_table(args.dir_b, metric)
-        common_cases = [c for c in runs_a if c in runs_b]
+        common_cases = [
+            c
+            for c in runs_a
+            if c in runs_b and matches_subset(metas_a[c], subset)
+        ]
         if not common_cases:
             raise ValueError(
-                f"No overlapping cases between {args.dir_a} and {args.dir_b}"
+                f"No overlapping cases between {args.dir_a} and "
+                f"{args.dir_b} (subset={subset.value})"
+            )
+        if idx == 0:
+            print(
+                f"Matched    : {len(common_cases)} cases "
+                f"(A={len(runs_a)}, B={len(runs_b)})"
             )
         higher = is_higher_better(metric)
         summary, per_case = evaluate_group(
@@ -482,6 +527,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.group_by is not None
         else [
             EGroupBy.SUBSAMPLE,
+            EGroupBy.SHADER,
             EGroupBy.ELEMENT,
             EGroupBy.DISTORT,
             EGroupBy.PSF,

@@ -475,6 +475,7 @@ pub const ShaderType = enum {
     tex8_rgb,
     func,
     func_rgb,
+    speckle_disk,
 };
 pub const TexFuncCoordMode = enum { uv, param, world_reference };
 pub const TexFuncCase = struct {
@@ -833,6 +834,25 @@ pub fn loadBenchmarkMeshInput(
                     .builtin = tex_case.builtin,
                     .params = calcTexFuncParams(tex_case),
                     .scaling = .none,
+                } };
+            },
+            .speckle_disk => blk_s: {
+                const uvs_raw = try loadNDArrayFromCSV(
+                    allocator,
+                    io,
+                    uv_path,
+                    2,
+                    false,
+                );
+                break :blk_s .{ .speckle = .{
+                    .uvs = .{ .nodal = uvs_raw },
+                    .params = .{ .disk = .{
+                        .coverage = @floatCast(0.5),
+                        .radius = @floatCast(0.02),
+                        .edge_softness = @floatCast(0.0),
+                    } },
+                    .bits = 8,
+                    .scaling = .auto,
                 } };
             },
             else => unreachable,

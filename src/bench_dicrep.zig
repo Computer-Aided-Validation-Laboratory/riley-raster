@@ -84,9 +84,91 @@ const PsfCase = enum {
     }
 };
 
+const DicRepMode = enum {
+    full,
+    cam,
+    raster,
+};
+
+const OpticsCase = struct {
+    distort: DistortCase,
+    psf: PsfCase,
+};
+
+const ShaderCase = enum {
+    tex_catmull_rom,
+    speckle_disk_4px,
+
+    fn shaderType(self: ShaderCase) common.ShaderType {
+        return switch (self) {
+            .tex_catmull_rom => .tex8_grey,
+            .speckle_disk_4px => .speckle_disk,
+        };
+    }
+
+    fn sampCfg(self: ShaderCase) ?luca.TexSampConfig {
+        return switch (self) {
+            .tex_catmull_rom => .{
+                .sample = .cubic_catmull_rom,
+                .mode = .direct,
+            },
+            .speckle_disk_4px => null,
+        };
+    }
+
+    fn label(self: ShaderCase) []const u8 {
+        return switch (self) {
+            .tex_catmull_rom => "catmull_rom_direct",
+            .speckle_disk_4px => "speckle_disk_4px",
+        };
+    }
+};
+
+fn parseModeAndFilterArgs(
+    alloc: std.mem.Allocator,
+    raw_args: []const []const u8,
+) !struct { mode: DicRepMode, filtered: []const []const u8 } {
+    var mode: DicRepMode = .full;
+    var list: std.ArrayList([]const u8) = .empty;
+    errdefer list.deinit(alloc);
+
+    var ii: usize = 0;
+    while (ii < raw_args.len) {
+        if (ii > 0 and std.mem.eql(u8, raw_args[ii], "--mode")) {
+            if (ii + 1 >= raw_args.len) {
+                return error.MissingModeValue;
+            }
+            const val = raw_args[ii + 1];
+            if (std.mem.eql(u8, val, "full")) {
+                mode = .full;
+            } else if (std.mem.eql(u8, val, "cam")) {
+                mode = .cam;
+            } else if (std.mem.eql(u8, val, "raster")) {
+                mode = .raster;
+            } else {
+                return error.InvalidModeValue;
+            }
+            ii += 2;
+            continue;
+        }
+        try list.append(alloc, raw_args[ii]);
+        ii += 1;
+    }
+    return .{
+        .mode = mode,
+        .filtered = try list.toOwnedSlice(alloc),
+    };
+}
+
 pub fn main(init: std.process.Init) !void {
     const outer_alloc = init.gpa;
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const raw_args = try init.minimal.args.toSlice(init.arena.allocator());
+    const parsed_mode = try parseModeAndFilterArgs(
+        init.arena.allocator(),
+        raw_args,
+    );
+    const dicrep_mode = parsed_mode.mode;
+    const args = parsed_mode.filtered;
 
     const base_raster_config = tcfg.getRasterConfig(.bench);
     var default_bench_args = benchargs.defaultBenchArgs(
@@ -143,12 +225,24 @@ pub fn main(init: std.process.Init) !void {
         "1e4",
     };
     const sub_samples = [_]u32{ 1, 4 };
-    const distort_cases = [_]DistortCase{ .off, .mild_barrel };
-    const psf_cases = [_]PsfCase{ .off, .gaussian_0p5 };
-    const shader_type = common.ShaderType.tex8_grey;
-    const samp_cfg = luca.TexSampConfig{
-        .sample = .cubic_catmull_rom,
-        .mode = .direct,
+    const optics_full = [_]OpticsCase{
+        .{ .distort = .off, .psf = .off },
+        .{ .distort = .mild_barrel, .psf = .gaussian_0p5 },
+    };
+    const optics_raster = [_]OpticsCase{
+        .{ .distort = .off, .psf = .off },
+    };
+    const optics_cam = [_]OpticsCase{
+        .{ .distort = .mild_barrel, .psf = .gaussian_0p5 },
+    };
+    const optics_cases: []const OpticsCase = switch (dicrep_mode) {
+        .full => optics_full[0..],
+        .raster => optics_raster[0..],
+        .cam => optics_cam[0..],
+    };
+    const shader_cases = [_]ShaderCase{
+        .tex_catmull_rom,
+        .speckle_disk_4px,
     };
 
     var stats = try benchstats.BenchStatsCollector.init(
@@ -158,8 +252,9 @@ pub fn main(init: std.process.Init) !void {
     defer stats.deinit(outer_alloc);
 
     std.debug.print(
-        "Starting DIC Representative Benchmark ({d}x{d}, {d} run(s)/case, {d} threads)...\n",
+        "Starting DIC Representative Benchmark (mode={s}, {d}x{d}, {d} run(s)/case, {d} threads)...\n",
         .{
+            @tagName(dicrep_mode),
             bench_args.pixels_num[0],
             bench_args.pixels_num[1],
             bench_args.runs,
@@ -220,14 +315,15 @@ pub fn main(init: std.process.Init) !void {
                 if (bench_args.smoke and sub_sample != 1) {
                     continue;
                 }
-                for (distort_cases) |distort_case| {
-                    if (bench_args.smoke and distort_case != .off) {
+                for (optics_cases) |optics_case| {
+                    if (bench_args.smoke and optics_case.distort != .off) {
                         continue;
                     }
-                    for (psf_cases) |psf_case| {
-                        if (bench_args.smoke and psf_case != .off) {
-                            continue;
-                        }
+                    const distort_case = optics_case.distort;
+                    const psf_case = optics_case.psf;
+                    for (shader_cases) |shader_case| {
+                        const shader_type = shader_case.shaderType();
+                        const samp_cfg = shader_case.sampCfg();
                         const render_defaults = common.BenchRenderDefaults{
                             .pixels_num = bench_args.pixels_num,
                             .sub_sample = sub_sample,
@@ -241,13 +337,14 @@ pub fn main(init: std.process.Init) !void {
 
                         const case_name = try std.fmt.allocPrint(
                             outer_alloc,
-                            "{s}_{s}_ss{d}_dist-{s}_psf-{s}_catmull_rom_direct",
+                            "{s}_{s}_ss{d}_dist-{s}_psf-{s}_{s}",
                             .{
                                 @tagName(mesh_type),
                                 elem_size,
                                 sub_sample,
                                 distort_case.label(),
                                 psf_case.label(),
+                                shader_case.label(),
                             },
                         );
                         defer outer_alloc.free(case_name);
