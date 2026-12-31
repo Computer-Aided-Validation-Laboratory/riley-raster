@@ -1,0 +1,330 @@
+// --------------------------------------------------------------------------------------
+// Riley: A High Performance Rasteriser for DIC UQ
+//
+// Copyright (c) 2025-2026 scepticalrabbit (Lloyd Fletcher) and James Panayis
+// Licensed under the MIT License (see LICENSE file for details)
+//
+// Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
+// --------------------------------------------------------------------------------------
+const std = @import("std");
+const luca = @import("luca");
+const benchargs = @import("dev_support/benchargs.zig");
+const benchstats = @import("dev_support/benchstats.zig");
+const common = @import("dev_support/benchcommon.zig");
+const tcfg = @import("dev_support/testconfig.zig");
+const buildconfig = @import("riley/zig/buildconfig.zig");
+const riley = @import("riley/zig/riley.zig");
+const F = buildconfig.F;
+
+const DEFAULT_OUT_DIR = "out/bench_stats_dicrep";
+const DEFAULT_IMAGE_OUT_DIR = "out/bench_images_dicrep";
+const DEFAULT_PIXELS_NUM = [2]u32{ 1600, 1000 };
+const DEFAULT_SUB_SAMPLE: u32 = 1;
+const DEFAULT_RUNS: usize = 10;
+const DEFAULT_THREADS: u16 = 6;
+const DEFAULT_FOCAL_LENG: F = @floatCast(50.0e-3);
+const DEFAULT_PIXELS_SIZE = [2]F{
+    @floatCast(5.3e-6),
+    @floatCast(5.3e-6),
+};
+const DEFAULT_FOV_SCALE: F = 1.0;
+const DEFAULT_TEX_GREY_PATH = "texture/speckle_mono.bmp";
+const DEFAULT_TEX_RGB_PATH = "texture/speckle_rgb.bmp";
+const DEFAULT_ROT = luca.Rotation.init(0, 0, 0);
+
+// Mild barrel k1 giving ~1.0 px radial shift at the 1600x1000 sensor corners
+// (5.3 um pixel pitch, 50 mm focal length => r_n = 0.100, r_px = 943.4 px).
+const MILD_BARREL_K1: F = @floatCast(-0.106);
+
+const DistortCase = enum {
+    off,
+    mild_barrel,
+
+    fn label(self: DistortCase) []const u8 {
+        return switch (self) {
+            .off => "off",
+            .mild_barrel => "on",
+        };
+    }
+
+    fn params(self: DistortCase) luca.DistortParams {
+        return switch (self) {
+            .off => .none,
+            .mild_barrel => .{ .brown_con = .{
+                .k1 = MILD_BARREL_K1,
+                .k2 = 0.0,
+                .k3 = 0.0,
+                .p1 = 0.0,
+                .p2 = 0.0,
+            } },
+        };
+    }
+};
+
+const PsfCase = enum {
+    off,
+    gaussian_0p5,
+
+    fn label(self: PsfCase) []const u8 {
+        return switch (self) {
+            .off => "off",
+            .gaussian_0p5 => "on",
+        };
+    }
+
+    fn params(self: PsfCase) luca.PointSpreadFunc {
+        return switch (self) {
+            .off => .{ .pixel_box = .{} },
+            .gaussian_0p5 => .{ .gaussian = .{
+                .sigma_px = 0.5,
+                .supp_rad_px = 1.5,
+                .separable = .yes,
+            } },
+        };
+    }
+};
+
+pub fn main(init: std.process.Init) !void {
+    const outer_alloc = init.gpa;
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+
+    const base_raster_config = tcfg.getRasterConfig(.bench);
+    var default_bench_args = benchargs.defaultBenchArgs(
+        DEFAULT_OUT_DIR,
+        base_raster_config,
+    );
+    default_bench_args.image_out_dir = DEFAULT_IMAGE_OUT_DIR;
+    default_bench_args.pixels_num = DEFAULT_PIXELS_NUM;
+    default_bench_args.sub_sample = DEFAULT_SUB_SAMPLE;
+    default_bench_args.runs = DEFAULT_RUNS;
+    default_bench_args.total_threads = DEFAULT_THREADS;
+
+    const bench_args = try benchargs.parseArgsWithDefaults(
+        args,
+        default_bench_args,
+    );
+    var threaded_io = riley.getThreadedIo(
+        outer_alloc,
+        init.minimal,
+        bench_args.total_threads,
+    );
+    defer threaded_io.deinit();
+    const io = threaded_io.io();
+
+    const texture_grey = try luca.imageio.loadImage(
+        u8,
+        1,
+        outer_alloc,
+        io,
+        DEFAULT_TEX_GREY_PATH,
+        .bmp,
+    );
+    defer texture_grey.deinit(outer_alloc);
+    const texture_rgb = try luca.imageio.loadImage(
+        u8,
+        3,
+        outer_alloc,
+        io,
+        DEFAULT_TEX_RGB_PATH,
+        .bmp,
+    );
+    defer texture_rgb.deinit(outer_alloc);
+
+    const mesh_types = [_]luca.MeshType{
+        .tri3,
+        .tri6,
+        .quad4,
+        .quad8,
+        .quad9,
+    };
+    const elem_sizes = [_][]const u8{
+        "1e2",
+        "1e3",
+        "1e4",
+    };
+    const sub_samples = [_]u32{ 1, 4 };
+    const distort_cases = [_]DistortCase{ .off, .mild_barrel };
+    const psf_cases = [_]PsfCase{ .off, .gaussian_0p5 };
+    const shader_type = common.ShaderType.tex8_grey;
+    const samp_cfg = luca.TexSampConfig{
+        .sample = .cubic_catmull_rom,
+        .mode = .direct,
+    };
+
+    var stats = try benchstats.BenchStatsCollector.init(
+        outer_alloc,
+        bench_args.runs,
+    );
+    defer stats.deinit(outer_alloc);
+
+    std.debug.print(
+        "Starting DIC Representative Benchmark ({d}x{d}, {d} run(s)/case, {d} threads)...\n",
+        .{
+            bench_args.pixels_num[0],
+            bench_args.pixels_num[1],
+            bench_args.runs,
+            bench_args.total_threads,
+        },
+    );
+
+    const bench_raster_config = benchargs.applyRasterConfig(
+        base_raster_config,
+        bench_args,
+    );
+    const actual_tile_size = common.calcActualTileSize(
+        bench_raster_config,
+        bench_args.pixels_num,
+        bench_args.sub_sample,
+        0,
+    );
+    const render_group_workers = [_]u16{bench_args.total_threads};
+    try common.writeBenchmarkConfig(
+        outer_alloc,
+        io,
+        bench_args.out_dir,
+        bench_args.image_out_dir,
+        "bench_dicrep.zig",
+        args,
+        bench_args.subpixel_center_map,
+        bench_raster_config,
+        render_group_workers[0..],
+        bench_args.pixels_num,
+        bench_args.sub_sample,
+        bench_args.runs,
+        DEFAULT_FOV_SCALE,
+        actual_tile_size,
+    );
+
+    const run_out_dir_base = if (bench_args.save_strategy == .disk or
+        bench_args.save_strategy == .both)
+        bench_args.out_dir
+    else
+        "";
+
+    for (mesh_types) |mesh_type| {
+        if (bench_args.smoke and mesh_type != .tri3) {
+            continue;
+        }
+        for (elem_sizes) |elem_size| {
+            if (bench_args.smoke and !std.mem.eql(u8, elem_size, "1e2")) {
+                continue;
+            }
+            var data_dir_buf: [256]u8 = undefined;
+            const data_dir = try std.fmt.bufPrint(
+                &data_dir_buf,
+                "data/bench/{s}_geom_{s}",
+                .{ @tagName(mesh_type), elem_size },
+            );
+
+            for (sub_samples) |sub_sample| {
+                if (bench_args.smoke and sub_sample != 1) {
+                    continue;
+                }
+                for (distort_cases) |distort_case| {
+                    if (bench_args.smoke and distort_case != .off) {
+                        continue;
+                    }
+                    for (psf_cases) |psf_case| {
+                        if (bench_args.smoke and psf_case != .off) {
+                            continue;
+                        }
+                        const render_defaults = common.BenchRenderDefaults{
+                            .pixels_num = bench_args.pixels_num,
+                            .sub_sample = sub_sample,
+                            .focal_leng = DEFAULT_FOCAL_LENG,
+                            .pixels_size = DEFAULT_PIXELS_SIZE,
+                            .fov_scale = DEFAULT_FOV_SCALE,
+                            .rot = DEFAULT_ROT,
+                            .distort = distort_case.params(),
+                            .psf = psf_case.params(),
+                        };
+
+                        const case_name = try std.fmt.allocPrint(
+                            outer_alloc,
+                            "{s}_{s}_ss{d}_dist-{s}_psf-{s}_catmull_rom_direct",
+                            .{
+                                @tagName(mesh_type),
+                                elem_size,
+                                sub_sample,
+                                distort_case.label(),
+                                psf_case.label(),
+                            },
+                        );
+                        defer outer_alloc.free(case_name);
+
+                        std.debug.print("Case: {s}\n", .{case_name});
+
+                        var case_samples = try benchstats.CaseSamples.init(
+                            outer_alloc,
+                            bench_args.runs,
+                        );
+                        defer case_samples.deinit(outer_alloc);
+
+                        for (0..bench_args.runs) |rr| {
+                            const raster_config = benchargs.applyRasterConfig(
+                                base_raster_config,
+                                bench_args,
+                            );
+                            var res = try common.runBenchmarkWithImageOut(
+                                u8,
+                                outer_alloc,
+                                io,
+                                mesh_type,
+                                shader_type,
+                                samp_cfg,
+                                null,
+                                data_dir,
+                                render_defaults,
+                                texture_grey,
+                                texture_rgb,
+                                raster_config,
+                                run_out_dir_base,
+                                bench_args.image_out_dir,
+                            );
+                            defer res.deinit(outer_alloc);
+
+                            try stats.appendRunResult(
+                                outer_alloc,
+                                rr,
+                                case_name,
+                                mesh_type,
+                                shader_type,
+                                samp_cfg,
+                                null,
+                                res,
+                            );
+                            try stats.writeRunCSV(
+                                outer_alloc,
+                                io,
+                                bench_args.out_dir,
+                                rr,
+                            );
+                            case_samples.record(rr, res);
+                        }
+
+                        try stats.appendCaseStats(
+                            outer_alloc,
+                            case_name,
+                            mesh_type,
+                            shader_type,
+                            samp_cfg,
+                            null,
+                            &case_samples,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    try stats.writeRunCSVs(outer_alloc, io, bench_args.out_dir);
+    try common.writeBenchmarkReport(
+        outer_alloc,
+        io,
+        "DIC Representative Benchmark Results",
+        bench_args.out_dir,
+        bench_args.pixels_num,
+        stats.stats_list.items,
+        0,
+    );
+}

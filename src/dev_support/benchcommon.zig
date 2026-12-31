@@ -492,6 +492,7 @@ pub const BenchRenderDefaults = struct {
     fov_scale: F,
     rot: luca.Rotation,
     distort: DistortParams = .none,
+    psf: luca.PointSpreadFunc = .{ .pixel_box = .{} },
     shader_path: BenchShaderPath = .direct,
 };
 
@@ -1152,6 +1153,7 @@ fn runBenchmarkInternal(
             .focal_length = render_defaults.focal_leng,
             .sub_sample = render_defaults.sub_sample,
             .distort = render_defaults.distort,
+            .psf = render_defaults.psf,
         },
     );
     defer camera.deinit(aa);
@@ -1164,6 +1166,7 @@ fn runBenchmarkInternal(
         .focal_length = camera.focal_length,
         .sub_sample = camera.sub_sample,
         .distort = render_defaults.distort,
+        .psf = render_defaults.psf,
         .render_format = if (render_defaults.shader_path == .static_preparation) .ir else if (calcOutputChannels(shader_type) == 3) .rgb else .mono,
     };
 
