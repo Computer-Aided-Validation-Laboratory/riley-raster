@@ -7,30 +7,25 @@
 // Authors: scepticalrabbit (Lloyd Fletcher)
 // --------------------------------------------------------------------------------------
 const rasterconfig = @import("../riley/zig/rasterconfig.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const riley = @import("../riley/zig/riley.zig");
-const meshio = @import("../riley/zig/meshio.zig");
 const meshpipe = @import("../riley/zig/meshpipeline.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
-const cameraio = @import("../riley/zig/cameraio.zig");
-const vecstack = @import("../riley/zig/vecstack.zig");
-const rotation = @import("../riley/zig/rotation.zig");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 
 const F = buildconfig.F;
 
 test "camera model and loader unit tests" {
-    _ = camera;
-    _ = cameraio;
+    _ = luca.cameraprojops;
+    _ = luca.cameraio;
 }
 
 pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
-    _ = camera;
-    _ = cameraio;
+    _ = luca.cameraprojops;
+    _ = luca.cameraio;
 
-    var coords = try meshtypes.Coords.initAlloc(allocator, 3);
+    var coords = try luca.Coords.initAlloc(allocator, 3);
     defer allocator.free(coords.mem);
     const xyz = [_][3]F{
         .{ 0.1, 0.5, 0.0 },
@@ -40,13 +35,13 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     for (xyz, 0..) |point, nn| {
         for (0..3) |cc| coords.mat.set(nn, cc, point[cc]);
     }
-    var connect = try meshtypes.Connect.initAlloc(allocator, 1, 3);
+    var connect = try luca.Connect.initAlloc(allocator, 1, 3);
     defer connect.deinit(allocator);
     connect.table_mem[0] = 0;
     connect.table_mem[1] = 1;
     connect.table_mem[2] = 2;
 
-    const mesh = meshtypes.MeshInput{
+    const mesh = luca.MeshInput{
         .mesh_type = .tri3,
         .coords = coords,
         .connect = connect,
@@ -58,19 +53,19 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
             .scaling = .none,
         } } },
     };
-    const modes = [_]cameratypes.SubPixelCenterMap{ .full_in_mem, .per_tile };
+    const modes = [_]luca.SubPixelCenterMap{ .full_in_mem, .per_tile };
     const buffers = [_]rasterconfig.BufferMode{ .tile_local, .global_subpx_full };
     const samples = [_]u32{ 1, 2, 4 };
 
     for (modes) |subpx_mode| {
         for (buffers) |buffer_mode| {
             for (samples) |sub_sample| {
-                const camera_input = cameratypes.CameraInput{
+                const camera_input = luca.CameraInput{
                     .pixels_num = .{ 200, 200 },
                     .pixels_size = .{ 0.01, 0.01 },
-                    .pos_world = vecstack.Vec3F.initSlice(&.{ 0.0, 0.0, 1.0 }),
-                    .rot_world = rotation.Rotation.init(0.0, 0.0, 0.0),
-                    .roi_cent_world = vecstack.Vec3F.initZeros(),
+                    .pos_world = luca.Vec3F.initSlice(&.{ 0.0, 0.0, 1.0 }),
+                    .rot_world = luca.Rotation.init(0.0, 0.0, 0.0),
+                    .roi_cent_world = luca.Vec3F.initZeros(),
                     .focal_length = 1.0,
                     .sub_sample = sub_sample,
                     .subpixel_center_map = subpx_mode,

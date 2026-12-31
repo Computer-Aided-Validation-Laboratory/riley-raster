@@ -105,7 +105,7 @@ def require_bench_binaries(cases: range | tuple[int, ...],
         for case in cases
         for name, simd in PAPER_BENCH_BINARIES[case]
     }
-    require_binaries(list(binaries.values()), "python scripts/compile_benchmarks.py paper_bench")
+    require_binaries(list(binaries.values()), "python bench/compile_benchmarks.py paper_bench")
     return binaries
 
 
@@ -115,5 +115,5 @@ def require_paper_simd_binaries(bin_dir: pathlib.Path) -> dict[tuple[str, str], 
         for variant in PAPER_SIMD_VARIANTS
         for tag in PAPER_SIMD_CPU_TARGETS
     }
-    require_binaries(list(binaries.values()), f"python scripts/compile_benchmarks.py {PAPER_SIMD_BENCHMARK}")
+    require_binaries(list(binaries.values()), f"python bench/compile_benchmarks.py {PAPER_SIMD_BENCHMARK}")
     return binaries

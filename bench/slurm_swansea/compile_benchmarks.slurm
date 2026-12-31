@@ -17,5 +17,4 @@ echo "Host: $(hostname)"
 lscpu | grep -E "Model name|Socket|Core|Thread|Flags" || true
 
 source .venv/bin/activate
-python -m ziglang version
 python bench/compile_benchmarks.py --jobs "${SLURM_CPUS_PER_TASK:-4}"

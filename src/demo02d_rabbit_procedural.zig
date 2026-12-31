@@ -66,7 +66,7 @@ pub fn run(init: std.process.Init, args: []const []const u8) !void {
         .perlin => .{ .perlin = .{ .seed = seed, .cell_size = 0.005 } },
     };
     const speckle: riley.SpeckleInput = .{
-        .uvs = uvs.array,
+        .uvs = .{ .nodal = uvs.array },
         .params = params,
         .scaling = .auto,
     };

@@ -6,23 +6,17 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
-const shaderfunc = @import("../riley/zig/shaderfunc.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const meshio = @import("../riley/zig/meshio.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const pixel_num_dist_frontend = [_]u32{ 128, 128 };
 pub const sub_sample_dist_frontend: u32 = 2;
@@ -31,7 +25,7 @@ pub const default_bg_value: F = 127.5;
 
 pub const DistModelCase = struct {
     tag: []const u8,
-    distort: cameramodels.DistortParams,
+    distort: luca.DistortParams,
 };
 
 pub fn buildRadialPoly7Coeffs(k1: F, k2: F, k3: F) [72]F {
@@ -178,7 +172,7 @@ pub const onto_screen_dist_cases = [_]DistModelCase{
     dist_model_cases[6], // bc_poly7_barrel
 };
 
-pub const all_mesh_types = [_]gk.MeshType{
+pub const all_mesh_types = [_]luca.MeshType{
     .tri3,
     .tri6,
     .quad4,
@@ -186,7 +180,7 @@ pub const all_mesh_types = [_]gk.MeshType{
     .quad9,
 };
 
-pub const edge_mesh_types = [_]gk.MeshType{
+pub const edge_mesh_types = [_]luca.MeshType{
     .tri3,
     .tri6,
 };
@@ -199,7 +193,7 @@ pub const test_motions = [_][]const u8{
 pub fn formatCaseName(
     allocator: std.mem.Allocator,
     motion: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     dist_tag: []const u8,
 ) ![]const u8 {
     return std.fmt.allocPrint(
@@ -211,7 +205,7 @@ pub fn formatCaseName(
 
 pub fn formatHalfOffCaseName(
     allocator: std.mem.Allocator,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     dist_tag: []const u8,
 ) ![]const u8 {
     return std.fmt.allocPrint(
@@ -223,7 +217,7 @@ pub fn formatHalfOffCaseName(
 
 pub fn formatOntoScreenCaseName(
     allocator: std.mem.Allocator,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     dist_tag: []const u8,
 ) ![]const u8 {
     return std.fmt.allocPrint(
@@ -235,9 +229,9 @@ pub fn formatOntoScreenCaseName(
 
 pub fn buildCheckerMeshInput(
     prepared: *const orch.SingleMeshPrepared,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
 ) MeshInput {
-    const shader_params = shaderfunc.FuncShaderParams{
+    const shader_params = luca.FuncShaderParams{
         .coord_scale = .{ 4.0, 4.0 },
         .settings = .{ .checker = .{} },
     };
@@ -261,7 +255,7 @@ pub fn buildCheckerMeshInput(
 
 pub fn buildCameraInput(
     prepared: *const orch.SingleMeshPrepared,
-    distort: cameramodels.DistortParams,
+    distort: luca.DistortParams,
 ) CameraInput {
     return CameraInput{
         .pixels_num = prepared.camera.pixels_num,
@@ -275,7 +269,7 @@ pub fn buildCameraInput(
     };
 }
 
-pub fn calcCoordsBounds(coords: *const meshtypes.Coords) struct {
+pub fn calcCoordsBounds(coords: *const luca.Coords) struct {
     min_x: F,
     max_x: F,
     min_y: F,

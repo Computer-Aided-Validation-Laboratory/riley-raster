@@ -4,32 +4,39 @@ The suite calls this checkout's Zig renderer and numerical kernels through
 standalone executables. It needs Zig 0.17.1 and a Python 3.11+ environment with
 NumPy and SciPy. Python evaluates the references independently and uses
 the native executables for Riley results. The mesh and legacy one-element inputs are bundled,
-with provenance in [assets/README.md](assets/README.md).
+with provenance in [data/README.md](data/README.md).
 
 ```sh
 uv pip install -r verif/requirements.txt
-python verif/verif_compile.py
+python verif/compile_verif.py
 python -m unittest discover -s verif -p test_reference.py
 python verif/run_verif_all.py --smoke
 python verif/run_verif_all.py
 ```
 
 Activate the project virtual environment first, or use its Python explicitly.
-The suite runs offline after dependency installation. The compiler wrapper selects
-f64, SIMD on and the configured build mode, normally ReleaseFast. The Zig
-verification targets install directly into the checkout's `bin/` directory.
-Use the matching Zig target and Python script to run one case.
+The compiler selects Zig 0.17.1 from PATH or the environment's `ziglang`
+package. It builds the shared verification driver in f64 with SIMD enabled
+and defaults to ReleaseFast. The driver is installed under `zig-out/bin/`.
+Set `RILEY_VERIF_BIN_DIR` to use a different directory for both the compiler
+and the case runners.
+
+The build uses Riley's pinned Luca and Lagomath packages by default. With both
+libraries checked out as siblings, use this command from Riley on Linux or
+macOS to build against them:
 
 ```sh
-zig build verif_c2_distorted_material_recovery -Dprecision=f64 -Dsimd=on -Doptimize=ReleaseFast
-python verif/verif_c2_distorted_material_recovery.py
+RILEY_ZIG_FORKS=../lagomath:../luca-render python verif/compile_verif.py
 ```
 
-The aggregate Zig target is `verif`. The nine installed verification commands
-share one native executable to avoid compiling the same production raster
-pipeline nine times. Each Python entry point preflights its own executable and
-the appropriate assets. The all-runner preflights its entire selection before
-starting and accepts repeated `--case` flags. Both runners accept `--output`.
+On Windows, separate the paths with a semicolon. See the
+[developer setup](../dev/README.md#editable-dependencies) for checkout details.
+Build the driver once and run any case against it:
+
+```sh
+python verif/compile_verif.py
+python verif/verif_c2_distorted_material_recovery.py
+```
 
 ## Studies
 
@@ -73,15 +80,14 @@ signed depth sweep. Individual masks are recomputed at each depth state.
 ## Multiple roots
 
 ```sh
-python verif/generate_verif_d_cases.py
-python verif/generate_verif_d_cases.py --validate
-python verif/verif_d_multiroot.py
-python verif/verif_d_multiroot.py --case-id tri6-A-primary-o01-front_to_front-moderate-r0-256-nominal
+python verif/generate_verif_f_cases.py --validate
+python verif/verif_f_multiroot.py
+python verif/verif_f_multiroot.py --case-id tri3-control
 ```
 
-The full Case D run uses [verif_d_cases.json](verif_d_cases.json). Its
+The full Case F run uses [verif_f_cases.json](verif_f_cases.json). Its
 case IDs join to the verification CSVs. Pass a CSV ray ID to
-`verif_d_multiroot.py --ray-id` to replay an individual probe. Oracle arrays
+`verif_f_multiroot.py --ray-id` to replay an individual probe. Oracle arrays
 live in the checkpoint paths listed in the manifest. Generation uses the
 existing legacy full oracle population for the five controls and 3,000 random
 geometries. The current directional midside limits are applied to that
@@ -150,3 +156,55 @@ camera output and reserves scratch headroom before selecting a render batch.
 D renders independent geometry batches with one native worker per subprocess.
 The full result can take minutes or longer depending on the machine. Settings,
 outputs and generated gold are separate from Riley's runtime dependencies.
+
+## A0 single-start solver limits
+
+A0 measures production fast SIMD Newton directly, using the A1 camera and a
+centroid seed for every probe. It writes per-element sweep, limits, nodes,
+failures and transitions CSVs plus `run_metadata.json`. The smoke profile is
+the default. A0 runs separately from the aggregate paper verification runner.
+
+```sh
+python verif/compile_verif.py
+python verif/verif_a1_element_reprojection.py
+python -m unittest discover -s verif -p test_a0.py
+python verif/verif_a0.py
+python verif/verif_a0.py --profile full --estimate
+python verif/verif_a0.py --profile full
+python verif/verif_a0.py --profile focused --case A0.6 --ratio 32 --element quad9
+python verif/verif_a0.py --profile focused --case A0.6 --ratio 32 --element quad9 --edge 0 --direction 4 --axes 101
+```
+
+Use `--output` to keep profiles in separate directories. The default paths
+are `out/smoke/verif_a0` and `out/verif_a0`. `--axes`, `--sphere` and
+`--workers` control the probe lattice, number of Fibonacci directions in
+addition to the exact directions, and independent trajectory workers.
+`--pixel-tol` defaults to `1e-6` pixels and `--parent-tol` defaults to
+`1e-8` in canonical unit coordinates. A1's `1e-4`-pixel acceptance rule is
+also reported. If using a Debug build, pass `--build-mode Debug` to record it
+in the metadata. `--all-failures` saves every failing probe.
+
+Replay an evaluation and probe using IDs in the corresponding failure table.
+
+```sh
+python verif/verif_a0.py --replay SWEEP_CSV EVALUATION_ID PROBE_ID
+```
+
+Descriptor edge numbers use the independent reference order. The sweep lists
+edges and signed perturbation components in native order as well. The nodes
+table uses native connectivity, in metres, and records the full evaluated
+geometry. The reported iteration count is the number of residual evaluations
+through the fast SIMD kernel. The solver accepts continuous targets without
+sensor clipping. Boundary probes exercise Newton's parent-domain acceptance.
+
+The geometry evidence column distinguishes exact positivity of a preconditioned
+perspective Jacobian's symmetric part, exact separated-coordinate checks, and
+exact witnesses of opposite projected orientation or vertex singularity.
+These exact checks operate on the binary64 coordinates passed to the driver.
+The derivative diagnostics use the fixed probe grid and are sampled. Bounds
+can be inconclusive even for an injective projection. Such observations stay
+in the sweep CSV as exploratory, and parent recovery contributes to a failure
+limit only on a confirmed admissible element. Probe outcomes use the precedence
+of the `outcomes` metadata field, with all failure classes taking precedence
+over a pass. Solver and geometry brackets have separate entries in the
+transitions CSV.

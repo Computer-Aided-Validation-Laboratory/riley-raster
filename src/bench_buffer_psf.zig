@@ -6,20 +6,16 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("riley/zig/cameramodels.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
 const meshtypes = @import("riley/zig/meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const riley = @import("riley/zig/riley.zig");
-const cam = @import("riley/zig/cameraprojops.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const meshio = @import("riley/zig/meshio.zig");
 const meshpipe = @import("riley/zig/meshpipeline.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const frontend = @import("riley/zig/rasterfrontend.zig");
 const report = @import("riley/zig/report.zig");
 const orch = @import("dev_support/orchestration.zig");
-const Rotation = @import("riley/zig/rotation.zig").Rotation;
 const F = @import("riley/zig/buildconfig.zig").F;
 const Timestamp = std.Io.Clock.Timestamp;
 
@@ -109,7 +105,7 @@ fn fillClipCoords(
     args: BenchArgs,
     output: *[N][3]F,
 ) void {
-    const parents = comptime gk.parentNodeCoords(N);
+    const parents = comptime luca.shapefun.parentNodeCoords(N);
     const global_idx = group_idx * args.elements_per_type + element_idx;
     const roll = 2 * std.math.pi * @as(F, @floatFromInt(
         (global_idx *% 37) % 101,
@@ -163,10 +159,10 @@ fn fillClipCoords(
 fn makeMesh(
     comptime N: usize,
     outer_alloc: std.mem.Allocator,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     group_idx: usize,
     args: BenchArgs,
-) !meshtypes.MeshInput {
+) !luca.MeshInput {
     const coord_values = try outer_alloc.alloc(
         F,
         args.elements_per_type * N * 3,
@@ -195,11 +191,11 @@ fn makeMesh(
     }
     return .{
         .mesh_type = mesh_type,
-        .coords = meshtypes.Coords.init(
+        .coords = luca.Coords.init(
             coord_values,
             args.elements_per_type * N,
         ),
-        .connect = meshtypes.Connect.init(
+        .connect = luca.Connect.init(
             connect_values,
             args.elements_per_type,
             N,
@@ -231,14 +227,14 @@ pub fn main(init: std.process.Init) !void {
     defer arena.deinit();
     const local_alloc = arena.allocator();
 
-    const meshes = [_]meshtypes.MeshInput{
+    const meshes = [_]luca.MeshInput{
         try makeMesh(4, local_alloc, .quad4, 0, args),
         try makeMesh(6, local_alloc, .tri6, 1, args),
         try makeMesh(8, local_alloc, .quad8, 2, args),
         try makeMesh(9, local_alloc, .quad9, 3, args),
     };
 
-    const psf: cameramodels.PointSpreadFunc = switch (args.psf) {
+    const psf: luca.PointSpreadFunc = switch (args.psf) {
         .none => .{ .pixel_box = .{} },
         .gaussian_1_0 => .{ .gaussian = .{
             .sigma_px = 1.0,
@@ -252,11 +248,11 @@ pub fn main(init: std.process.Init) !void {
         } },
     };
 
-    const camera = cameratypes.CameraInput{
+    const camera = luca.CameraInput{
         .pixels_num = .{ args.width, args.height },
         .pixels_size = .{ 1, 1 },
         .pos_world = .{ .vec = .{ 0, 0, 0 } },
-        .rot_world = Rotation.init(0, 0, 0),
+        .rot_world = luca.Rotation.init(0, 0, 0),
         .roi_cent_world = .{ .vec = .{ 0, 0, -2.2 } },
         .focal_length = 1,
         .sub_sample = args.sub_sample,

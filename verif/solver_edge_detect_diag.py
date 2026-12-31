@@ -79,7 +79,7 @@ def main():
     args = parser.parse_args()
     driver = args.binary.resolve()
     if not driver.is_file():
-        parser.error(f"Verification driver missing at {driver}. Run verif/verif_compile.py first.")
+        parser.error(f"Verification driver missing at {driver}. Run verif/compile_verif.py first.")
     output = args.output or args.case_dir / "solver_edge_detect_diag.csv"
     configs = {row["config_id"]: row for row in read_rows(args.case_dir / "configurations.csv")}
     selected = defaultdict(list)

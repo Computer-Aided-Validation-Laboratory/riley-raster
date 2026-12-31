@@ -8,8 +8,8 @@
 // --------------------------------------------------------------------------------------
 const cfg = @import("buildconfig.zig").config;
 const std = @import("std");
-const cameraprojops = @import("cameraprojops.zig");
-const ndarray = @import("ndarray.zig");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const impl = if (cfg.simd == .on)
@@ -22,9 +22,9 @@ pub fn resolveGlobBuff(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     target: *const subpxframe_globbuff.SubpxTarget,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     background_value: F,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
     requested_workers: u16,
 ) !usize {
     return impl.resolveGlobBuff(
@@ -42,9 +42,9 @@ pub fn resolveRowsGlobBuff(
     outer_alloc: std.mem.Allocator,
     io: std.Io,
     target: *const subpxframe_globbuff.SubpxTarget,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     background_value: F,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
     image_y_min: usize,
     image_y_max: usize,
     requested_workers: u16,

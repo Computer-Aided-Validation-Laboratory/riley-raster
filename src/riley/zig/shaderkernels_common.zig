@@ -6,19 +6,17 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const matslice = @import("matslice.zig");
 const geometrykernels = @import("geometrykernels.zig");
-const shadertypes = @import("shadertypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const VecSF = buildconfig.VecSF;
 const VecSB = buildconfig.VecSB;
 const eval_branch_quota = buildconfig.comptime_eval_branch_quota;
-const shaderops = @import("shaderops.zig");
 const shaderfill = @import("shaderfill.zig");
 const meshhit = @import("meshhit.zig");
-const texturetypes = @import("texturetypes.zig");
 
 // --------------------------------------------------------------------------------------
 // Nodal Interp Shader
@@ -27,11 +25,11 @@ const texturetypes = @import("texturetypes.zig");
 pub inline fn shadeNodalScalComm(
     comptime N: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.RasterHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.NodalPrepared,
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.NodalPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     if (comptime coord_space == geometrykernels.CoordSpace.clip_px_leng) {
         shaderfill.fillNodalClipScal(
@@ -55,6 +53,26 @@ pub inline fn shadeNodalScalComm(
 }
 
 // --------------------------------------------------------------------------------------
+// Per-Element Constant Shader
+// --------------------------------------------------------------------------------------
+
+pub inline fn shadeElemScalComm(
+    comptime N: usize,
+    ctx_shade: luca.shadertypes.ShadeContext,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.ElemPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
+) void {
+    shaderfill.fillElemScal(
+        N,
+        ctx_shade,
+        shader_buf,
+        shader,
+        spx_img_scratch,
+    );
+}
+
+// --------------------------------------------------------------------------------------
 // Texture Shader
 // --------------------------------------------------------------------------------------
 
@@ -63,11 +81,11 @@ pub inline fn shadeTexScalComm(
     comptime T: type,
     comptime C: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.RasterHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     shadeTexScalDispatchSample(
         N,
@@ -88,12 +106,12 @@ inline fn shadeTexScalDispatchSample(
     comptime T: type,
     comptime C: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    samp_cfg: texturetypes.TexSampConfig,
-    ctx_shade: shadertypes.ShadeContext,
+    samp_cfg: luca.TexSampConfig,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.RasterHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     @setEvalBranchQuota(eval_branch_quota);
     switch (samp_cfg.sample) {
@@ -118,17 +136,17 @@ inline fn shadeTexScalDispatchMode(
     comptime T: type,
     comptime C: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    comptime samp_type: texturetypes.TexSamp,
-    mode: texturetypes.TexSampMode,
-    ctx_shade: shadertypes.ShadeContext,
+    comptime samp_type: luca.TexSamp,
+    mode: luca.TexSampMode,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.RasterHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.TexPrepared(T, C),
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.TexPrepared(T, C),
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     switch (mode) {
         inline else => |mode_type| {
-            const samp_cfg = comptime (texturetypes.TexSampConfig{
+            const samp_cfg = comptime (luca.TexSampConfig{
                 .sample = samp_type,
                 .mode = mode_type,
             }).sanitise();
@@ -170,8 +188,8 @@ pub inline fn completeFuncHit(
     comptime N: usize,
     comptime coord_space: geometrykernels.CoordSpace,
     base: meshhit.MeshHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
 ) meshhit.MeshHit(N) {
     const selection = shader.hit_geometry.selection;
 
@@ -199,8 +217,8 @@ pub inline fn completeFuncHitSIMD(
     weights: [N]VecSF,
     nodes_inv_z: [N]VecSF,
     subpx_z: VecSF,
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
 ) meshhit.MeshHitGeomSIMD {
     const selection = shader.hit_geometry.selection;
 
@@ -249,11 +267,11 @@ pub inline fn shadeFuncScalComm(
     comptime N: usize,
     comptime C: usize,
     comptime coord_space: geometrykernels.CoordSpace,
-    ctx_shade: shadertypes.ShadeContext,
+    ctx_shade: luca.shadertypes.ShadeContext,
     interp: meshhit.MeshHit(N),
-    shader_buf: *const shadertypes.LocalShaderBuff(N),
-    shader: *const shadertypes.FuncPrepared,
-    spx_img_scratch: *matslice.MatSlice(F),
+    shader_buf: *const luca.shadertypes.LocalShaderBuff(N),
+    shader: *const luca.shadertypes.FuncPrepared,
+    spx_img_scratch: *lm.MatSlice(F),
 ) void {
     if (comptime coord_space == geometrykernels.CoordSpace.clip_px_leng) {
         shaderfill.fillFuncClipScal(
@@ -281,13 +299,13 @@ pub inline fn shadeFuncScalComm(
 test "direct function hit completion shares world coordinates and normals" {
     const N = 3;
     const tol: F = if (F == f32) 1e-5 else 1e-12;
-    var buf: shadertypes.LocalShaderBuff(N) = .{};
+    var buf: luca.shadertypes.LocalShaderBuff(N) = .{};
     buf.func_coords = .{ 1, 3, 5, 2, 4, 6, 7, 8, 9 };
     buf.normals = .{ 0, 0, 0, 0, 0, 0, 1, 0, 1 };
-    var selection = meshhit.MeshHitSelection.empty;
+    var selection = luca.meshhit.MeshHitSelection.empty;
     selection.insert(.coords_ref);
     selection.insert(.surf_norm);
-    const shader = shadertypes.FuncPrepared{
+    const shader = luca.shadertypes.FuncPrepared{
         .elem_uvs = null,
         .hit_geometry = .{ .selection = selection },
         .coord_mode = .world_reference,

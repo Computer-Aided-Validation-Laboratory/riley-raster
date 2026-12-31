@@ -15,13 +15,13 @@ const gen_image_output = @import("gengold/gen_gold_full_image_output.zig");
 const gen_sct = @import("gengold/gen_gold_full_scene_camera_threads.zig");
 const gen_shader = @import("gengold/gen_gold_full_shader.zig");
 const gen_ssaa_pxmap = @import("gengold/gen_gold_full_ssaa_pxmap.zig");
+const gen_uv_normals = @import("gen_gold_full_uv_normals.zig");
 const gen_texture = @import("gengold/gen_gold_full_texture.zig");
 const gen_tiling = @import("gengold/gen_gold_full_tiling.zig");
 const gen_shaderpipe = @import("tests/test_full_shaderpipe.zig");
 const gen_failed_distortion = @import(
     "gengold/gen_gold_failed_distortion.zig",
 );
-const iio = @import("riley/zig/imageio.zig");
 const policy = @import("dev_support/testpolicy.zig");
 const tcfg = @import("dev_support/testconfig.zig");
 
@@ -232,6 +232,7 @@ pub fn main(init: std.process.Init) !void {
     );
     const start_shaderpipe = std.Io.Clock.Timestamp.now(io, .awake);
     try gen_shaderpipe.generateGold(aa, io);
+    try gen_uv_normals.generate(aa, io);
     const end_shaderpipe = std.Io.Clock.Timestamp.now(io, .awake);
     const shaderpipe_elapsed = @as(
         f64,

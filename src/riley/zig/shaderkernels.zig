@@ -17,6 +17,7 @@ else
 // --------------------------------------------------------------------------------------
 
 pub const NodalKernel = impl.NodalKernel;
+pub const ElemKernel = impl.ElemKernel;
 pub const TexKernel = impl.TexKernel;
 pub const TexMultiKernel = impl.TexMultiKernel;
 pub const FuncKernel = impl.FuncKernel;

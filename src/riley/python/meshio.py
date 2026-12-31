@@ -584,6 +584,8 @@ def create_mesh_from_conversion(
     shaders: MeshShaderSet,
     disp: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
     normal_type: NormalType = NormalType.exact,
+    normal_connect: np.ndarray | None = None,
+    normal_groups_num: int | None = None,
 ) -> Mesh:
     """Create a Riley mesh from source-indexed nodal attributes.
 
@@ -626,6 +628,8 @@ def create_mesh_from_conversion(
             conversion.source_node_indices,
         ),
         normal_type,
+        normal_connect=normal_connect,
+        normal_groups_num=normal_groups_num,
     )
 
 
@@ -634,6 +638,8 @@ def create_mesh_from_prepared(
     shaders: MeshShaderSet,
     disp: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
     normal_type: NormalType = NormalType.exact,
+    normal_connect: np.ndarray | None = None,
+    normal_groups_num: int | None = None,
 ) -> Mesh:
     """Create a Riley mesh from attributes indexed by converted mesh nodes.
 
@@ -668,6 +674,8 @@ def create_mesh_from_prepared(
         _prepare_disp(disp, nodes_num, identity),
         _prepare_shader_set(shaders, nodes_num, identity),
         normal_type,
+        normal_connect=normal_connect,
+        normal_groups_num=normal_groups_num,
     )
 
 
@@ -679,6 +687,8 @@ def create_mesh(
     shaders: MeshShaderSet,
     disp: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
     normal_type: NormalType = NormalType.exact,
+    normal_connect: np.ndarray | None = None,
+    normal_groups_num: int | None = None,
 ) -> Mesh:
     """Build a renderable Riley Mesh from raw coordinates and connectivity.
 
@@ -723,7 +733,14 @@ def create_mesh(
     conversion = convert_mesh_for_render(
         convention, mesh_type, coords, connect
     )
-    return create_mesh_from_conversion(conversion, shaders, disp, normal_type)
+    return create_mesh_from_conversion(
+        conversion,
+        shaders,
+        disp,
+        normal_type,
+        normal_connect=normal_connect,
+        normal_groups_num=normal_groups_num,
+    )
 
 
 __all__ = [

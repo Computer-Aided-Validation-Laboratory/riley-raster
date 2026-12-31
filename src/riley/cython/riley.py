@@ -1052,7 +1052,59 @@ def _fill_mesh_array(
         coords_view: cython.double[:, ::1] = coords_np
         connect_view: cython.size_t[:, ::1] = connect_np
         mesh_array[nn].mesh_type = int(mesh.mesh_type)
-        mesh_array[nn].normal_type = int(mesh.normal_type)
+        normal_type = NormalType(int(mesh.normal_type))
+        mesh_array[nn].normal_type = int(normal_type)
+        normal_connect = getattr(mesh, "normal_connect", None)
+        normal_groups_num = getattr(mesh, "normal_groups_num", None)
+        if normal_connect is None:
+            if normal_groups_num is not None:
+                raise ValueError(
+                    "normal_groups_num requires normal_connect to be set."
+                )
+            mesh_array[nn].normal_connect = _empty_array_2d_usize()
+            mesh_array[nn].normal_groups_num = 0
+        else:
+            if normal_type not in (
+                NormalType.averaged,
+                NormalType.angle_averaged,
+            ):
+                raise ValueError(
+                    "normal_connect is only valid for averaged or "
+                    "angle_averaged normals."
+                )
+            nconn_np = _contig_u_size_2d(normal_connect)
+            nconn_shape = _as_shape_2d(nconn_np)
+            if (
+                nconn_shape[0] != connect_np.shape[0]
+                or nconn_shape[1] != connect_np.shape[1]
+            ):
+                raise ValueError(
+                    "normal_connect must have the same shape as connect."
+                )
+            if normal_groups_num is None:
+                if nconn_np.size == 0:
+                    groups_num = 0
+                else:
+                    groups_num = int(nconn_np.max()) + 1
+            else:
+                if (
+                    isinstance(normal_groups_num, bool)
+                    or not isinstance(normal_groups_num, Integral)
+                ):
+                    raise TypeError(
+                        "normal_groups_num must be an integer or None."
+                    )
+                if normal_groups_num < 0:
+                    raise ValueError("normal_groups_num must be >= 0.")
+                groups_num = int(normal_groups_num)
+            nconn_view: cython.size_t[:, ::1] = nconn_np
+            mesh_array[nn].normal_connect = _make_array_2d_usize(
+                nconn_view,
+                nconn_shape[0],
+                nconn_shape[1],
+            )
+            mesh_array[nn].normal_groups_num = groups_num
+            keepalive.append(nconn_np)
         subtess_divs = getattr(mesh, "subtess_divs", None)
         if subtess_divs is None:
             mesh_array[nn].subtess_divs = 0

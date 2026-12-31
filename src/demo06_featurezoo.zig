@@ -58,7 +58,7 @@ fn textureShaderMono(
         .mode = .direct,
     };
     const input = riley.TexInput(@TypeOf(texture)){
-        .uvs = uvs.array,
+        .uvs = .{ .nodal = uvs.array },
         .tex = texture,
         .samp_cfg = samp_cfg,
         .output_gain = ops.getScaleMax(bits),
@@ -81,7 +81,7 @@ fn textureShaderRGB(
         .mode = .direct,
     };
     const input = riley.TexInput(@TypeOf(texture)){
-        .uvs = uvs.array,
+        .uvs = .{ .nodal = uvs.array },
         .tex = texture,
         .samp_cfg = samp_cfg,
         .output_gain = ops.getScaleMax(bits),
@@ -134,10 +134,10 @@ fn loadMesh(
 
     const temp = sim.field orelse return error.MissingTemperature;
     const disp = sim.disp orelse return error.MissingDisplacement;
-    const normal_type: riley.NormalType = switch (mesh_index % 3) {
+    const normal_input: riley.NormalInput = switch (mesh_index % 3) {
         0 => .none,
         1 => .exact,
-        else => .avg,
+        else => .{ .avg = null },
     };
 
     const shaders: riley.MeshShaderSetInput = if (C == 3) blk: {
@@ -245,7 +245,7 @@ fn loadMesh(
 
     return .{
         .mesh_type = mesh_shape.mesh_type,
-        .normal_type = normal_type,
+        .normals = normal_input,
         .coords = sim.coords,
         .connect = sim.connect,
         .disp = if (mesh_index % 2 == 1) disp else null,

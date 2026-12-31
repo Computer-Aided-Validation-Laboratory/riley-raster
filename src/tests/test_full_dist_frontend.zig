@@ -7,10 +7,9 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const common = @import("../dev_support/tests.zig");
 const fullcase_dist_frontend = @import("fullcase_dist_frontend.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
@@ -22,15 +21,15 @@ const riley = @import("../riley/zig/riley.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 const Timestamp = std.Io.Clock.Timestamp;
 
 pub fn runFullDistFrontendCaseTest(
     allocator: std.mem.Allocator,
     io: std.Io,
     prepared: *const orch.SingleMeshPrepared,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     dist_case: fullcase_dist_frontend.DistModelCase,
     case_name: []const u8,
     camera_shift_x: F,
@@ -155,7 +154,7 @@ pub fn runFullDistFrontendCaseTest(
 pub fn testOffscreenDistortedOn(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     dist_case: fullcase_dist_frontend.DistModelCase,
     gold_dir_root: []const u8,
     config: rastcfg.RasterConfig,

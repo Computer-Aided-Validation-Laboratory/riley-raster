@@ -56,7 +56,7 @@ No lens or Figure 5 changes were applied in this investigation.
 From the repository root, using the project virtual environment:
 
 ```bash
-.venv/bin/python verif/verif_compile.py
+.venv/bin/python verif/compile_verif.py
 .venv/bin/python verif/run_verif_all.py --case A2 --case B1 --case B2 --case C2
 .venv/bin/python verif/gen_all_paper_figs_assets.py
 latexmk -cd -pdf out/paper_new_figs/paper_new.tex

@@ -7,14 +7,13 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const F = buildconfig.F;
-const cam = @import("../riley/zig/cameraprojops.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
 const HullMultiRoot = @import("../riley/zig/hullmultiroot.zig").HullMultiRoot;
 const newton = @import("../riley/zig/newton.zig");
 const frontend = @import("../riley/zig/rasterfrontend.zig");
-const rotation = @import("../riley/zig/rotation.zig");
 
 fn isInQuad(u: F, v: F) bool {
     const eps: F = 1e-9;
@@ -56,7 +55,7 @@ fn validateNewtonHit(
 }
 
 fn solveMultirootPoint(
-    camera: *const cam.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: frontend.ElemCoords(4),
     px: F,
     py: F,
@@ -118,18 +117,18 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const local_alloc = arena.allocator();
-    const camera = try cam.CameraPrepared.init(local_alloc, .{
+    const camera = try luca.cameraprojops.CameraPrepared.init(local_alloc, .{
         .pixels_num = .{ 100, 100 },
         .pixels_size = .{ 5.3e-6, 5.3e-6 },
         .pos_world = .{ .vec = .{ 0, 0, -1 } },
-        .rot_world = rotation.Rotation.init(0, 0, 0),
+        .rot_world = luca.Rotation.init(0, 0, 0),
         .roi_cent_world = .{ .vec = .{ 0, 0, 0 } },
         .focal_length = 5.0e-2,
         .sub_sample = 1,
     });
 
     inline for (.{ 4, 6, 8, 9 }) |N| {
-        const parents = comptime gk.parentNodeCoords(N);
+        const parents = comptime luca.shapefun.parentNodeCoords(N);
         const center = [2]F{
             if (N == 6) 1.0 / 3.0 else 0,
             if (N == 6) 1.0 / 3.0 else 0,
@@ -233,8 +232,8 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     try checkFoldedQuad4(&camera);
 }
 
-fn checkFoldedQuad4(camera: *const cam.CameraPrepared) !void {
-    const parents = gk.parentNodeCoords(4);
+fn checkFoldedQuad4(camera: *const luca.cameraprojops.CameraPrepared) !void {
+    const parents = luca.shapefun.parentNodeCoords(4);
     for ([_]F{ -1, 1 }) |polarity| {
         var coords: frontend.ElemCoords(4) = undefined;
         for (parents, 0..) |parent, i| {
@@ -270,8 +269,8 @@ fn checkFoldedQuad4(camera: *const cam.CameraPrepared) !void {
     }
 }
 
-fn checkControlNearPlane(camera: *const cam.CameraPrepared) !void {
-    const parents = comptime gk.parentNodeCoords(8);
+fn checkControlNearPlane(camera: *const luca.cameraprojops.CameraPrepared) !void {
+    const parents = comptime luca.shapefun.parentNodeCoords(8);
     var coords: frontend.ElemCoords(8) = undefined;
     for (parents, 0..) |parent, nn| {
         const u = parent[0];
@@ -298,7 +297,7 @@ fn checkControlNearPlane(camera: *const cam.CameraPrepared) !void {
     }
 }
 
-fn checkPreparedHullEdges(camera: *const cam.CameraPrepared) !void {
+fn checkPreparedHullEdges(camera: *const luca.cameraprojops.CameraPrepared) !void {
     const x = [_]F{ 4, 4, 80, 80 };
     const y = [_]F{ 4, 80, 80, 4 };
     var poly_fly = HullMultiRoot.HullPolyOnTheFly{ .count = @intCast(x.len) };
@@ -364,8 +363,8 @@ fn checkPreparedHullEdges(camera: *const cam.CameraPrepared) !void {
     try std.testing.expect(degenerate.contains(50, 50));
 }
 
-fn checkParentOnlyHierarchyMisses(camera: *const cam.CameraPrepared) !void {
-    const parents = comptime gk.parentNodeCoords(9);
+fn checkParentOnlyHierarchyMisses(camera: *const luca.cameraprojops.CameraPrepared) !void {
+    const parents = comptime luca.shapefun.parentNodeCoords(9);
     var coords: frontend.ElemCoords(9) = undefined;
     for (parents, 0..) |parent, nn| {
         const u = parent[0];

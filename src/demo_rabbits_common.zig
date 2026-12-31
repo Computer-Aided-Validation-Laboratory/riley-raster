@@ -219,7 +219,7 @@ fn makeMeshInput(
         const mono_shader: riley.ShaderMonoInput = switch (shader_mode) {
             .tex => .{
                 .tex_u8 = .{
-                    .uvs = uvs.array,
+                    .uvs = .{ .nodal = uvs.array },
                     .tex = texture,
                     .samp_cfg = .{
                         .sample = .cubic_catmull_rom,
@@ -238,7 +238,7 @@ fn makeMeshInput(
             },
             .func => .{
                 .func = .{
-                    .uvs = uvs.array,
+                    .uvs = .{ .nodal = uvs.array },
                     .coord_mode = .uv,
                     .builtin = riley.FuncShaderBuiltin.checker,
                     .params = riley.FuncShaderParams{
@@ -258,7 +258,7 @@ fn makeMeshInput(
         const pipe_source: riley.PipeSourceInput = switch (shader_mode) {
             .tex => .{
                 .tex_rgb_u8 = .{
-                    .uvs = uvs.array,
+                    .uvs = .{ .nodal = uvs.array },
                     .tex = texture,
                     .samp_cfg = .{
                         .sample = .cubic_catmull_rom,
@@ -277,7 +277,7 @@ fn makeMeshInput(
             },
             .func => .{
                 .func_rgb = .{
-                    .uvs = uvs.array,
+                    .uvs = .{ .nodal = uvs.array },
                     .coord_mode = .uv,
                     .builtin = riley.FuncShaderBuiltin.checker,
                     .params = riley.FuncShaderParams{

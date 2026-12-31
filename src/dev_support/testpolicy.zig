@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
 
@@ -22,6 +23,7 @@ pub const GoldSuite = enum {
     basic,
     full_shader,
     full_shaderpipe,
+    full_uv_normals,
     full_texture,
     full_dist_psf,
     full_dist_frontend,
@@ -49,6 +51,7 @@ pub fn suiteDirName(comptime suite: GoldSuite) []const u8 {
         .basic => "basic",
         .full_shader => "full_shader",
         .full_shaderpipe => "full_shaderpipe",
+        .full_uv_normals => "full_uv_normals",
         .full_texture => "full_texture",
         .full_dist_psf => "full_dist_psf",
         .full_dist_frontend => "full_dist_frontend",
@@ -71,6 +74,7 @@ pub fn goldRoot(comptime suite: GoldSuite) []const u8 {
             "gold/full_shaderpipe"
         else
             "gold/full_shaderpipe_f32",
+        .full_uv_normals => if (F == f64) "gold/full_uv_normals" else "gold/full_uv_normals_f32",
         .full_texture => if (F == f64)
             "gold/full_texture"
         else
@@ -106,17 +110,17 @@ pub fn goldRoot(comptime suite: GoldSuite) []const u8 {
     };
 }
 
-pub fn canonicalCaseMeshType(mesh_type: gk.MeshType) gk.MeshType {
+pub fn canonicalCaseMeshType(mesh_type: luca.MeshType) luca.MeshType {
     return mesh_type;
 }
 
-pub fn sphereGoldCaseMeshType(mesh_type: gk.MeshType) gk.MeshType {
+pub fn sphereGoldCaseMeshType(mesh_type: luca.MeshType) luca.MeshType {
     return mesh_type;
 }
 
 pub fn meshName(
     comptime context: MeshNameContext,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
 ) []const u8 {
     return switch (context) {
         .fixture_case => switch (mesh_type) {
@@ -132,7 +136,7 @@ pub fn meshName(
     };
 }
 
-pub fn shouldSkipBenchGeomTest(mesh_type: gk.MeshType, case_name: []const u8) bool {
+pub fn shouldSkipBenchGeomTest(mesh_type: luca.MeshType, case_name: []const u8) bool {
     _ = mesh_type;
     _ = case_name;
     return false;

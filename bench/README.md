@@ -3,9 +3,9 @@
 Standalone compilation and runner scripts for running the Riley paper
 benchmarks on local workstations or HPC/compute clusters.
 
-No separate Zig installation is required: installing Riley with the `dev`
-extras installs the `ziglang` Python package inside the virtual environment,
-and `bench/compile_benchmarks.py` invokes it automatically.
+The compiler uses Zig 0.17.1 from PATH or the virtual environment's
+`ziglang` package. Builds use Riley's pinned Luca and Lagomath dependencies
+unless explicit overrides are supplied.
 
 ## 1. Clone Repositories
 
@@ -50,6 +50,16 @@ Compile all benchmark binaries into `./bin/` (ReleaseFast, f64):
 ```bash
 python bench/compile_benchmarks.py
 ```
+
+With Luca and Lagomath checked out as siblings, use the same compiler script
+with explicit overrides on Linux or macOS:
+
+```bash
+RILEY_ZIG_FORKS=../lagomath:../luca-render python bench/compile_benchmarks.py
+```
+
+Use a semicolon between paths on Windows. See the
+[developer setup](../dev/README.md#editable-dependencies) for checkout details.
 
 Useful options:
 - `--jobs N`: concurrent builds for the Benchmark 6 SIMD matrix (default: `2`).

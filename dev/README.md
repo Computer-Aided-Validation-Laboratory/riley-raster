@@ -1,6 +1,50 @@
 # Riley Developer Guide
 This document collects information for developers including style guides, testing architecture, benchmark executables, and performance regression workflows.
 
+## Editable dependencies
+
+Riley depends on [Luca](https://github.com/Computer-Aided-Validation-Laboratory/luca-render),
+which pins and re-exports [Lagomath](https://github.com/Computer-Aided-Validation-Laboratory/lagomath).
+Use `@import("luca")` for shared rendering primitives and
+`@import("luca").lagomath` for their numerical types. Raster traversal and
+visibility stay in Riley.
+
+For normal builds, clone Riley alone and use Zig 0.17.1. `zig build` fetches
+the pinned dependencies, and `zig build --fetch` can prefetch them. CI and
+published Python wheels use these pins.
+
+For editable work, clone `riley-raster`, `luca-render`, and `lagomath`
+as siblings. From the Riley checkout, use the Linux shortcut for the local
+commands in this guide:
+
+```shell
+./zigdev.sh test-verif-basic
+```
+
+The shortcut forwards build targets and options to Zig. If a sibling is
+missing, clone it beside Riley or pass explicit checkout paths to Zig. On
+macOS, Windows, or Linux, use the same target and flags with explicit forks:
+
+```shell
+zig build --fork=../lagomath --fork=../luca-render test-verif-basic
+```
+
+The Lagomath override is applied through Luca. From the Luca checkout, use
+`zig build --fork=../lagomath test`. Keep local changes in the sibling
+checkouts and leave the dependency pins in the manifest.
+
+Set `RILEY_ZIG_FORKS` for an editable Python build when it needs local Zig
+dependencies. Use the platform path separator between the paths, a colon on
+Linux and macOS and a semicolon on Windows. For example, from Riley on Linux:
+
+```shell
+RILEY_ZIG_FORKS=../lagomath:../luca-render python -m pip install -e .
+```
+
+When updating dependencies, release Lagomath first, update and release Luca,
+then update Riley's Luca pin. Run pinned builds and the wheel tests before
+releasing Riley.
+
 ## Style Guide
 This project follows the Computer Aided Validation Laboratory style guides for Python and Zig which can be found [here](https://github.com/Computer-Aided-Validation-Laboratory/styleguides). Riley is designed around three equally important principles:
 
@@ -70,34 +114,34 @@ Riley provides a layered testing architecture designed for fast routine verifica
 ### Optimization Modes & Execution Policy
 
 Riley strictly separates optimization modes by task type:
-- **Verification and Basic test suites (`test-verif`, `test-basic`)**: Run in **Debug mode without optimisation flags** (default `zig build`), ensuring fastest compilation and developer feedback.
+- **Verification and Basic test suites (`test-verif`, `test-basic`)**: Run in **Debug mode without optimisation flags** (default for both local and pinned builds), ensuring fastest compilation and developer feedback.
 - **Full test suite (`test-full`)**: Run in **ReleaseSafe mode** (`-Doptimize=ReleaseSafe`), enabling optimized factorial sweeps with safety assertions active.
 - **Benchmarks and Performance profiling (`bench-*`, `./scripts/bench_*.py`, `./scripts/perf_*.py`)**: Run in **ReleaseFast mode** (`-Doptimize=ReleaseFast`), ensuring maximum compiler vectorization and realistic production throughput.
 
 > [!IMPORTANT]
-> CI runs the combined target `zig build test-verif-basic -Doptimize=ReleaseSafe`. For **local development**, prefer running `zig build test-verif` and `zig build test-basic` as separate Debug jobs in parallel when resources permit.
+> CI runs the combined target `zig build test-verif-basic -Doptimize=ReleaseSafe`. For **local development**, prefer running `./zigdev.sh test-verif` and `./zigdev.sh test-basic` as separate Debug jobs in parallel when resources permit.
 
 ### Quick Commands
 
 ```shell
 # Local Development: Run verif and basic in parallel across two terminal tabs/jobs (Debug)
-zig build test-verif & zig build test-basic & wait
+./zigdev.sh test-verif & ./zigdev.sh test-basic & wait
 
-# CI Combined Verification & Basic Suite (ReleaseSafe)
+# CI Combined Verification & Basic Suite (ReleaseSafe, pinned dependencies)
 zig build test-verif-basic -Doptimize=ReleaseSafe
 
 # Analytic Verification Suite (Mathematical & Numerical Validation in Debug)
-zig build test-verif
+./zigdev.sh test-verif
 
 # Basic Test Suite (Fast Core Feature Coverage in Debug)
-zig build test-basic
+./zigdev.sh test-basic
 
 # Full Test Suite (only for requested full verification; see reference setup below)
-zig build test-full -Dprecision=f64 -Dsimd=on -Doptimize=ReleaseSafe
-zig build test-full -Dprecision=f64 -Dsimd=off -Doptimize=ReleaseSafe
+./zigdev.sh test-full -Dprecision=f64 -Dsimd=on -Doptimize=ReleaseSafe
+./zigdev.sh test-full -Dprecision=f64 -Dsimd=off -Doptimize=ReleaseSafe
 
 # Warning-only diagnostics for invalid-Jacobian element frames
-zig build diag-badjac
+./zigdev.sh diag-badjac
 
 # Python Integration Suite
 pytest --pyargs riley.pytests -vs
@@ -109,45 +153,45 @@ For benchmark build and smoke commands, see [Benchmarks](#benchmarks).
 
 | Suite Name | Command | Primary Role | Reference Data |
 | :--- | :--- | :--- | :--- |
-| **Verification Suite** | `zig build test-verif` | Inverse solver recovery, silhouette area/centroid, depth ordering, and camera distortion oracles (Debug) | `gold/verif/` |
-| **Basic Suite** | `zig build test-basic` | Fast coverage across 1-element, 2-shape FE interaction, and feature zoo cases (Debug) | `gold/basic/` |
+| **Verification Suite** | `./zigdev.sh test-verif` | Inverse solver recovery, silhouette area/centroid, depth ordering, and camera distortion oracles (Debug) | `gold/verif/` |
+| **Basic Suite** | `./zigdev.sh test-basic` | Fast coverage across 1-element, 2-shape FE interaction, and feature zoo cases (Debug) | `gold/basic/` |
 | **Combined Core Suite** | `zig build test-verif-basic -Doptimize=ReleaseSafe` | CI runs Verification and Basic in one ReleaseSafe test executable | `gold/verif/`, `gold/basic/` |
-| **Full Suite** | `zig build test-full -Doptimize=ReleaseSafe` | Exhaustive sweeps over shaders, textures, camera I/O, maths SIMD, PSF/distortion, SSAA, hulls, tiling, scenes, threads, and outputs in ReleaseSafe | `gold/full_*/` |
-| **Bad-Jacobian Diagnostics** | `zig build diag-badjac` | Diagnostic utility (`dev_support/diag_badjac.zig`) for warning-only renders of intentionally folded one-element frames under `fails/*_full_badjac/` | Existing basic and full-hull gold |
+| **Full Suite** | `./zigdev.sh test-full -Doptimize=ReleaseSafe` | Exhaustive sweeps over shaders, textures, camera I/O, maths SIMD, PSF/distortion, SSAA, hulls, tiling, scenes, threads, and outputs in ReleaseSafe | `gold/full_*/` |
+| **Bad-Jacobian Diagnostics** | `./zigdev.sh diag-badjac` | Diagnostic utility (`dev_support/diag_badjac.zig`) for warning-only renders of intentionally folded one-element frames under `fails/*_full_badjac/` | Existing basic and full-hull gold |
 | **Python Pytests** | `.venv/bin/pytest src/riley/pytests/` | Python/Cython API, mesh pipeline, Exodus conversion, and demo parity | Integrated / `gold/` |
 
 > [!NOTE]
 > For scene descriptions, suite coverage, tolerances, and design contracts, see [**`dev/TESTING.md`**](./TESTING.md). If local Full references are missing, see [Full suite reference setup](./TESTING.md#6-full-test-suite-test_full).
 
 ## Precision and SIMD Build Matrix
-The `zig build` workflow supports direct control over precision, SIMD mode, Newton solver mode, and SIMD vector width:
+The editable shortcut forwards precision, SIMD mode, Newton solver mode, and SIMD vector width to Zig:
 
 ```shell
-zig build <STEP> -Dprecision=f64 -Dsimd=on
-zig build <STEP> -Dprecision=f64 -Dsimd=off
-zig build <STEP> -Dprecision=f32 -Dsimd=on
-zig build <STEP> -Dprecision=f32 -Dsimd=off
-zig build <STEP> -Dnewton-solver=robust
-zig build <STEP> -Dsimd-vector-width=8
+./zigdev.sh <STEP> -Dprecision=f64 -Dsimd=on
+./zigdev.sh <STEP> -Dprecision=f64 -Dsimd=off
+./zigdev.sh <STEP> -Dprecision=f32 -Dsimd=on
+./zigdev.sh <STEP> -Dprecision=f32 -Dsimd=off
+./zigdev.sh <STEP> -Dnewton-solver=robust
+./zigdev.sh <STEP> -Dsimd-vector-width=8
 ```
 
 Default development checks and the required AI-agent configuration (Debug for verif/basic, ReleaseSafe for full):
 
 ```shell
-zig build test-verif -Dprecision=f64 -Dsimd=on
-zig build test-basic -Dprecision=f64 -Dsimd=on
-zig build test-full -Dprecision=f64 -Dsimd=on -Doptimize=ReleaseSafe
+./zigdev.sh test-verif -Dprecision=f64 -Dsimd=on
+./zigdev.sh test-basic -Dprecision=f64 -Dsimd=on
+./zigdev.sh test-full -Dprecision=f64 -Dsimd=on -Doptimize=ReleaseSafe
 ```
 
 **Alternative configurations — AI agents must run these only when the user explicitly requests the corresponding combinations.** These are opt-in examples, not a routine verification checklist:
 
 ```shell
-zig build test-verif -Dprecision=f64 -Dsimd=on
-zig build test-basic -Dprecision=f64 -Dsimd=on
+./zigdev.sh test-verif -Dprecision=f64 -Dsimd=on
+./zigdev.sh test-basic -Dprecision=f64 -Dsimd=on
 
-zig build test-basic -Dprecision=f64 -Dsimd=off
-zig build test-basic -Dprecision=f32 -Dsimd=on
-zig build test-basic -Dprecision=f32 -Dsimd=off
+./zigdev.sh test-basic -Dprecision=f64 -Dsimd=off
+./zigdev.sh test-basic -Dprecision=f32 -Dsimd=on
+./zigdev.sh test-basic -Dprecision=f32 -Dsimd=off
 ```
 
 ## Benchmarks
@@ -209,9 +253,9 @@ in catalogue names to hyphens in build targets. Pass runtime arguments after
 `--` to a single named run target.
 
 ```shell
-zig build bench-multiroot -Doptimize=ReleaseFast -- --width 64 --height 48 --elements-per-type 1 --runs 1 --warmup 0
-zig build install-bench-thread-geom --prefix . -Doptimize=ReleaseFast -Dprecision=f64 -Dsimd=on
-zig build install-bench-bins --prefix . -Doptimize=ReleaseFast -Dprecision=f64 -Dsimd=on
+./zigdev.sh bench-multiroot-raster -Doptimize=ReleaseFast -- --width 64 --height 48 --elements-per-type 1 --runs 1 --warmup 0
+./zigdev.sh install-bench-thread-geom --prefix . -Doptimize=ReleaseFast -Dprecision=f64 -Dsimd=on
+./zigdev.sh install-bench-bins --prefix . -Doptimize=ReleaseFast -Dprecision=f64 -Dsimd=on
 ```
 
 ### Shared execution harness
@@ -318,19 +362,11 @@ and `4thread`. Paper studies retain their separate `paper_bench*.py` workflow;
 
 ## Additional Notes
 
-- Demos import the public API through `riley/zig/api.zig`, so plain
-  `zig run ./src/demo00_quickstart.zig` works from the repository root without
-  `-lc` or named-module flags. Direct demo runs use f64 with SIMD enabled;
-  optionally add `-O ReleaseFast` for larger scenes. Run all demos with
-  `zig run ./src/run_all_demos.zig -O ReleaseFast`.
-- Native executable build targets (including demos and benchmarks) link libc.
-  Optimized builds therefore use the C-backed process allocator; Debug retains
-  Zig's debug allocator. Standalone `zig run` can still run without libc; add
-  `-lc` to match the linkage and allocator selection of the build targets.
-  Demo build targets retain the build-options wrapper without a redundant named
-  `riley` dependency. Use `zig build demo00-quickstart` or the
-  suite drivers to select precision, SIMD, solver, or vector-width options.
-  Tests such as `test-public-api` that import the named module use `zig build`.
+- Use `./zigdev.sh` for local demos, tests, and benchmarks to pick up edits
+  in Luca and Lagomath. Run all demos with
+  `./zigdev.sh run-all-demos -Doptimize=ReleaseFast`.
+- Native executable targets link libc. Optimised builds use the C-backed
+  process allocator and Debug builds retain Zig's debug allocator.
 - Native TIFF loading and saving do not require libc or libtiff. The optional
   `imageio.CLoadTIFF` helper dynamically loads libtiff; demos use the native path.
 - The public C ABI uses f64 with SIMD enabled; native Zig configuration options
@@ -338,4 +374,3 @@ and `4thread`. Paper studies retain their separate `paper_bench*.py` workflow;
 - The shared C library and ABI tests use Zig's default backend for the selected target and optimization mode.
 - For detailed camera model mathematics, thread budgeting, distortion-aware hulls, and image save mode mechanics, see [**`dev/THEORY.md`**](./THEORY.md).
 - Some older benchmark helper scripts remain in `./scripts/` for historical studies. Prefer the current commands above unless you specifically need an archived workflow.
-

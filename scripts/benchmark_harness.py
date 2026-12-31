@@ -41,7 +41,11 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
     parser.add_argument("--binary", type=str)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
-        "--experiment", help="Named matrix: hulls, solver, buffers or distortion (benchmark dependent)",
+        "--experiment",
+        help=(
+            "Named matrix: hulls, geomsweep, solver, buffers or "
+            "distortion (benchmark dependent)"
+        ),
     )
     parser.add_argument(
         "--study", action="store_true",

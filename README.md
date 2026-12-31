@@ -23,16 +23,12 @@ Riley uses [Zig 0.17.1](https://ziglang.org/download/). Clone the repository,
 then run the smallest demo from the repository root:
 
 ```shell
-zig run ./src/demo00_quickstart.zig
+zig build demo00-quickstart
 ```
 
-No module flags or libc linkage are required. Direct runs use f64 with SIMD on;
-add `-O ReleaseFast` for faster rendering. Build targets also work and allow
-configuration through build options:
-
-```shell
-zig build demo00-quickstart -Doptimize=ReleaseFast
-```
+Zig fetches Luca and its pinned Lagomath dependency automatically. Builds
+default to f64 with SIMD enabled. Add `-Doptimize=ReleaseFast` for faster
+rendering, or see `zig build --help` for more options.
 
 Renders are written to `out/`. Run the combined test suite with:
 
@@ -76,7 +72,7 @@ deforming sphere and a rabbit using a shader pipe.
 The rabbit scene combines all supported element types and the principal shader families in a single render.
 
 ```shell
-zig run ./src/demo02a_rabbits_mono.zig -O ReleaseFast
+zig build demo02a-rabbits-mono -Doptimize=ReleaseFast
 python -m riley demo02a_rabbits_mono
 ```
 
@@ -87,7 +83,7 @@ python -m riley demo02a_rabbits_mono
 A representative stereo DIC UQ render of a plate with a hole in tension.
 
 ```shell
-zig run ./src/demo03_dicuq.zig -O ReleaseFast
+zig build demo03-dicuq -Doptimize=ReleaseFast
 python -m riley demo03_dicuq
 ```
 
@@ -100,7 +96,7 @@ python -m riley demo03_dicuq
 Stereo calibration target renders using the DIC UQ camera setup.
 
 ```shell
-zig run ./src/demo04_stereocal.zig -O ReleaseFast
+zig build demo04-stereocal -Doptimize=ReleaseFast
 python -m riley demo04_stereocal
 ```
 
@@ -149,8 +145,11 @@ const maths = riley.maths;
 const ops = riley.ops;
 ```
 
-External applications can register `api.zig` as a module named `riley` in their
-own build and use `@import("riley")`.
+External applications can add Riley as a Zig package dependency, attach its
+`riley` module to their own module, and use `@import("riley")`. Riley uses
+[Luca][luca] for shared rendering primitives and [Lagomath][lagomath] through
+Luca for shared maths. See the [developer setup](./dev/README.md#editable-dependencies)
+for working across all three repositories.
 
 Use `riley.raster(...)` or `riley.rasterInto(...)` to render camera and mesh inputs.
 Types such as `CameraInput`, `MeshInput`, `RasterConfig`, `MeshShaderSetInput`, and
@@ -219,3 +218,6 @@ If you have found `Riley` useful you can cite it using:
 Named in memory of Riley, and for Feebee, her sister and bondmate. Without your love and support, this project would never have happened.
 
 ![Riley](https://raw.githubusercontent.com/Computer-Aided-Validation-Laboratory/riley-raster/main/images/RileyHelping.jpg)
+
+[luca]: https://github.com/Computer-Aided-Validation-Laboratory/luca-render
+[lagomath]: https://github.com/Computer-Aided-Validation-Laboratory/lagomath

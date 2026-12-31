@@ -208,7 +208,7 @@ pub fn main(init: std.process.Init) !void {
     // 4. Build mesh and raster configuration
     // -------------------------------------------------------------------------
     const speckle_shader: riley.ShaderMonoInput = .{ .tex_u8 = .{
-        .uvs = uvs.array,
+        .uvs = .{ .nodal = uvs.array },
         .tex = texture,
         .samp_cfg = .{
             .sample = .cubic_catmull_rom,

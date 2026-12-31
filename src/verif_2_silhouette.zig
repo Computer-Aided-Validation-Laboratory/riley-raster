@@ -7,28 +7,20 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("riley/zig/meshtypes.zig");
-const cameratypes = @import("riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const buildconfig = @import("riley/zig/buildconfig.zig");
 const F = buildconfig.F;
 const paper_smoke = @import("root").build_options.paper_smoke;
-const cam = @import("riley/zig/cameraprojops.zig");
 const gk = @import("riley/zig/geometrykernels.zig");
-const cameraops = @import("riley/zig/cameraframeops.zig");
-const iio = @import("riley/zig/imageio.zig");
-const matrix = @import("riley/zig/matstack.zig");
-const meshio = @import("riley/zig/meshio.zig");
 const mo = @import("riley/zig/meshpipeline.zig");
 const orch = @import("dev_support/orchestration.zig");
 const rastcfg = @import("riley/zig/rasterconfig.zig");
 const tcfg = @import("dev_support/testconfig.zig");
 const vconst = @import("dev_support/verifconstants.zig");
 const verif = @import("dev_support/verif.zig");
-const vector = @import("riley/zig/vecstack.zig");
 const riley = @import("riley/zig/riley.zig");
-const sceneops = @import("riley/zig/sceneops.zig");
-const csvio = @import("riley/zig/csvio.zig");
-const ndarray = @import("riley/zig/ndarray.zig");
 
 const pixel_num: [2]u32 = if (paper_smoke) .{ 128, 128 } else .{ 1024, 1024 };
 const fov_scale: F = 1.05;
@@ -51,7 +43,7 @@ const ScalarMap = struct {
 };
 
 pub const focused_cases = [_]struct {
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     distort_name: []const u8,
     frame_idx: usize,
 }{
@@ -68,7 +60,7 @@ const FocusedMetrics = struct {
     area_px2: F,
 };
 
-fn imageFormatExt(format: iio.ImageFormat) []const u8 {
+fn imageFormatExt(format: luca.ImageFormat) []const u8 {
     return switch (format) {
         .csv => ".csv",
         .fimg => ".fimg",
@@ -80,10 +72,10 @@ fn imageFormatExt(format: iio.ImageFormat) []const u8 {
 
 fn buildFrameCoords(
     allocator: std.mem.Allocator,
-    sim_data: *const meshio.SimData,
+    sim_data: *const luca.SimData,
     frame_idx: usize,
-) !meshtypes.Coords {
-    var coords = try meshtypes.Coords.initAlloc(allocator, sim_data.coords.mat.rows_num);
+) !luca.Coords {
+    var coords = try luca.Coords.initAlloc(allocator, sim_data.coords.mat.rows_num);
 
     for (0..sim_data.coords.mat.rows_num) |nn| {
         coords.mat.set(nn, 0, sim_data.coords.x(nn));
@@ -120,7 +112,7 @@ fn buildFrameCoords(
 
 fn extractScalarMap(
     allocator: std.mem.Allocator,
-    image_arr: *const ndarray.NDArray(F),
+    image_arr: *const lm.NDArray(F),
 ) !ScalarMap {
     const rows_num = if (image_arr.dims.len == 5)
         image_arr.dims[3]
@@ -149,7 +141,7 @@ fn extractScalarMap(
 }
 
 fn calcCentroidStats(
-    camera_input: cameratypes.CameraInput,
+    camera_input: luca.CameraInput,
     rows_num: usize,
     cols_num: usize,
     vals: []const F,
@@ -197,10 +189,10 @@ fn writeStatsCsv(
     out_dir: std.Io.Dir,
     file_name: []const u8,
     stats: CentroidStats,
-    centroid_world: vector.Vec3F,
-    scaling: cameratypes.FOVScaling,
-    camera_prepared: *const cam.CameraPrepared,
-    frame_coords: *const meshtypes.Coords,
+    centroid_world: luca.Vec3F,
+    scaling: luca.FOVScaling,
+    camera_prepared: *const luca.cameraprojops.CameraPrepared,
+    frame_coords: *const luca.Coords,
 ) !void {
     const file = try out_dir.createFile(io, file_name, .{});
     defer file.close(io);
@@ -258,10 +250,10 @@ fn writeStatsCsv(
 }
 
 fn projectWorldNodeToRaster(
-    camera_prepared: *const cam.CameraPrepared,
-    coord_world: vector.Vec3F,
-) vector.Vec3F {
-    var coord_raster = matrix.Mat44Ops.mulVec3(
+    camera_prepared: *const luca.cameraprojops.CameraPrepared,
+    coord_world: luca.Vec3F,
+) luca.Vec3F {
+    var coord_raster = lm.Mat44Ops.mulVec3(
         F,
         camera_prepared.world_to_cam_mat,
         coord_world,
@@ -290,13 +282,13 @@ fn renderScalarMap(
     out_allocator: std.mem.Allocator,
     io: std.Io,
     case_spec: vconst.DistortCase,
-    connect: meshtypes.Connect,
-    frame_coords: meshtypes.Coords,
-    camera_input: cameratypes.CameraInput,
+    connect: luca.Connect,
+    frame_coords: luca.Coords,
+    camera_input: luca.CameraInput,
     config: @TypeOf(tcfg.getRasterConfig(.preview)),
     out_dir_path: []const u8,
 ) !ScalarMap {
-    const mesh_input = meshtypes.MeshInput{
+    const mesh_input = luca.MeshInput{
         .mesh_type = case_spec.mesh_type,
         .coords = frame_coords,
         .connect = connect,
@@ -313,8 +305,8 @@ fn renderScalarMap(
     const result = (try riley.raster(
         render_allocator,
         io,
-        &[_]cameratypes.CameraInput{camera_input},
-        &[_]meshtypes.MeshInput{mesh_input},
+        &[_]luca.CameraInput{camera_input},
+        &[_]luca.MeshInput{mesh_input},
         config,
         out_dir_path,
     )) orelse return error.NoResult;
@@ -322,10 +314,10 @@ fn renderScalarMap(
     return try extractScalarMap(out_allocator, &result);
 }
 
-fn buildCentroidCameraInput(ref_coords: *const meshtypes.Coords) cameratypes.CameraInput {
+fn buildCentroidCameraInput(ref_coords: *const luca.Coords) luca.CameraInput {
     const initial_rot = orch.defaultRotation();
-    const roi_cent_world = sceneops.meanCenter(ref_coords);
-    const pos_world = cameraops.posFillFrameFromRotAndTarg(
+    const roi_cent_world = luca.sceneops.meanCenter(ref_coords);
+    const pos_world = luca.cameraframeops.posFillFrameFromRotAndTarg(
         ref_coords,
         roi_cent_world,
         pixel_num,
@@ -349,18 +341,18 @@ fn buildCentroidCameraInput(ref_coords: *const meshtypes.Coords) cameratypes.Cam
 
 fn buildCentroidCameraInputOverFrames(
     allocator: std.mem.Allocator,
-    sim_data: *const meshio.SimData,
+    sim_data: *const luca.SimData,
     mesh_type: @TypeOf(vconst.distort_cases[0].mesh_type),
-) !cameratypes.CameraInput {
+) !luca.CameraInput {
     const initial_rot = orch.defaultRotation();
-    const roi_cent_world = sceneops.meanCenter(&sim_data.coords);
+    const roi_cent_world = luca.sceneops.meanCenter(&sim_data.coords);
     const time_steps = if (sim_data.field) |field| field.getTimeN() else 1;
 
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const aa = arena.allocator();
 
-    const frame_meshes = try aa.alloc(meshtypes.MeshInput, time_steps);
+    const frame_meshes = try aa.alloc(luca.MeshInput, time_steps);
     for (0..time_steps) |frame_idx| {
         const frame_coords = try buildFrameCoords(aa, sim_data, frame_idx);
         frame_meshes[frame_idx] = .{
@@ -378,7 +370,7 @@ fn buildCentroidCameraInputOverFrames(
         };
     }
 
-    const pos_world = cameraops.posFillFrameFromRotOverMeshesAndTarg(
+    const pos_world = luca.cameraframeops.posFillFrameFromRotOverMeshesAndTarg(
         frame_meshes,
         roi_cent_world,
         pixel_num,
@@ -416,7 +408,7 @@ fn runDistortCase(
         try buildCentroidCameraInputOverFrames(allocator, &sim_data, case_spec.mesh_type)
     else
         buildCentroidCameraInput(&ref_coords);
-    const base_camera_prepared = try cam.CameraPrepared.init(aa, base_camera_input);
+    const base_camera_prepared = try luca.cameraprojops.CameraPrepared.init(aa, base_camera_input);
 
     const out_dir_path = try std.fmt.allocPrint(
         aa,
@@ -441,8 +433,8 @@ fn runDistortCase(
         const fa = frame_arena.allocator();
 
         const frame_coords = try buildFrameCoords(fa, &sim_data, frame_idx);
-        const frame_cent_world = sceneops.meanCenter(&frame_coords);
-        const fov_scaling = cameraops.calcFOVScaling(
+        const frame_cent_world = luca.sceneops.meanCenter(&frame_coords);
+        const fov_scaling = luca.cameraframeops.calcFOVScaling(
             base_camera_input,
             frame_cent_world,
         );
@@ -459,7 +451,7 @@ fn runDistortCase(
         );
         defer allocator.free(scalar_map.vals);
         var base_name_buf: [128]u8 = undefined;
-        const base_name = try iio.formatFrameFieldBaseName(
+        const base_name = try luca.imageio.formatFrameFieldBaseName(
             &base_name_buf,
             0,
             frame_idx,
@@ -523,7 +515,7 @@ fn runDistortCase(
     }
 }
 
-fn findCaseSpec(mesh_type: gk.MeshType, distort_name: []const u8) !vconst.DistortCase {
+fn findCaseSpec(mesh_type: luca.MeshType, distort_name: []const u8) !vconst.DistortCase {
     for (vconst.distort_cases) |case_spec| {
         if (case_spec.mesh_type == mesh_type and
             std.mem.eql(u8, case_spec.case_name, distort_name))
@@ -584,9 +576,9 @@ fn renderFocusedCase(
             scalar_map.cols_num,
             scalar_map.vals,
         );
-        const camera = try cam.CameraPrepared.init(local_alloc, camera_input);
-        const frame_cent_world = sceneops.meanCenter(&frame_coords);
-        const scaling = cameraops.calcFOVScaling(camera_input, frame_cent_world);
+        const camera = try luca.cameraprojops.CameraPrepared.init(local_alloc, camera_input);
+        const frame_cent_world = luca.sceneops.meanCenter(&frame_coords);
+        const scaling = luca.cameraframeops.calcFOVScaling(camera_input, frame_cent_world);
         try writeStatsCsv(
             io,
             out_dir,
@@ -619,7 +611,7 @@ pub fn generateFocusedGoldInputs(allocator: std.mem.Allocator, io: std.Io) !void
 }
 
 pub fn runFocusedTests(allocator: std.mem.Allocator, io: std.Io) !void {
-    var oracle = try csvio.loadScalarCsv2D(
+    var oracle = try luca.csvio.loadScalarCsv2D(
         allocator,
         io,
         "gold/verif/silhouette_metrics.csv",

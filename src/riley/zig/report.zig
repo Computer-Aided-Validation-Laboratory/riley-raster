@@ -6,11 +6,10 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const meshtypes = @import("meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
-const cameraprojops = @import("cameraprojops.zig");
 const rasterconfig = @import("rasterconfig.zig");
 const scalingpolicy = @import("scalingpolicy.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
@@ -61,10 +60,10 @@ pub const GeomTimes = struct {
     remap_inds: u64 = 0,
 };
 
-pub fn calcNodesPerElem(meshes: []const meshtypes.MeshPrepared) F {
+pub fn calcNodesPerElem(meshes: []const luca.MeshType) F {
     var nodes_sum: usize = 0;
     for (meshes) |mesh| {
-        nodes_sum += mesh.mesh_type.getNodesNum();
+        nodes_sum += mesh.getNodesNum();
     }
     return @as(F, @floatFromInt(nodes_sum)) / @as(F, @floatFromInt(meshes.len));
 }
@@ -267,7 +266,7 @@ pub fn publishFrameResults(
     io: std.Io,
     config: rasterconfig.RasterConfig,
     actual_tile_size: u16,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     camera_idx: usize,
     frame_idx: usize,
     cameras_num: usize,
@@ -279,9 +278,9 @@ pub fn publishFrameResults(
     total_nodes_num: usize,
     total_elems_num: usize,
     total_elems_in_image: usize,
-    prep_meshes: []const meshtypes.MeshPrepared,
+    mesh_types: []const luca.MeshType,
 ) !void {
-    const nodes_per_elem = calcNodesPerElem(prep_meshes);
+    const nodes_per_elem = calcNodesPerElem(mesh_types);
     try publishFrameResultsWithNodesPerElem(
         outer_alloc,
         io,
@@ -308,7 +307,7 @@ pub fn publishFrameResultsWithNodesPerElem(
     io: std.Io,
     config: rasterconfig.RasterConfig,
     actual_tile_size: u16,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     camera_idx: usize,
     frame_idx: usize,
     cameras_num: usize,
@@ -557,7 +556,7 @@ pub fn ReportContext(comptime mode: rasterconfig.ReportMode) type {
 
 pub fn standardReport(
     io: std.Io,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     actual_tile_size: u16,
     frame_idx: usize,
     camera_idx: usize,
@@ -734,7 +733,7 @@ pub fn standardReport(
 
 fn globalSubpxStandardReport(
     io: std.Io,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     frame_idx: usize,
     camera_idx: usize,
     frame_times: FrameTimes,
@@ -894,7 +893,7 @@ fn globalSubpxStandardReport(
 
 pub fn printRenderSummary(
     io: std.Io,
-    cameras: []const cameraprojops.CameraPrepared,
+    cameras: []const luca.cameraprojops.CameraPrepared,
     config: rasterconfig.RasterConfig,
     num_time: usize,
     report_mode: rasterconfig.ReportMode,

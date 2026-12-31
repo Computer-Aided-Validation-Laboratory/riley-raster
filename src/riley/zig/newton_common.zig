@@ -7,10 +7,10 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
-const shapefun = @import("shapefun.zig");
 const rasterconfig = @import("rasterconfig.zig");
 
 const S = buildconfig.SimdWidth;
@@ -262,7 +262,7 @@ pub fn evaluateSeedQuality(
     var node_vals: [N]F = undefined;
     var deriv_n_xi: [N]F = undefined;
     var deriv_n_eta: [N]F = undefined;
-    shapefun.shapeFunc(
+    luca.shapefun.shapeFunc(
         N,
         seed.xi,
         seed.eta,
@@ -335,7 +335,7 @@ pub fn calcJacDet2D(
     var node_vals: [N]F = undefined;
     var deriv_n_xi: [N]F = undefined;
     var deriv_n_eta: [N]F = undefined;
-    shapefun.shapeFunc(
+    luca.shapefun.shapeFunc(
         N,
         xi,
         eta,
@@ -372,7 +372,7 @@ pub fn evaluateSolveState(
     var node_vals: [N]F = undefined;
     var deriv_n_xi: [N]F = undefined;
     var deriv_n_eta: [N]F = undefined;
-    shapefun.shapeFunc(
+    luca.shapefun.shapeFunc(
         N,
         xi,
         eta,

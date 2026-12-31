@@ -6,9 +6,8 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
 const std = @import("std");
-const camera = @import("../riley/zig/cameraprojops.zig");
+const luca = @import("luca");
 const gk = @import("../riley/zig/geometrykernels.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 
@@ -19,7 +18,7 @@ pub const HullStatusCase = struct {
 
 pub const HullPsfCase = struct {
     tag: []const u8,
-    psf: cameramodels.PointSpreadFunc,
+    psf: luca.PointSpreadFunc,
 };
 
 pub const NewtonSeedCase = struct {
@@ -55,7 +54,7 @@ pub const pixel_num_hull = [_]u32{ 128, 128 };
 pub fn formatCaseDirName(
     allocator: std.mem.Allocator,
     case_name: []const u8,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     hull_case: HullStatusCase,
     psf_case: HullPsfCase,
     seed_case: NewtonSeedCase,

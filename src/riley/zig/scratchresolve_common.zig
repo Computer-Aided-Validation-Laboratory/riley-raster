@@ -6,12 +6,12 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("cameramodels.zig");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
+
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const elemtilebinning = @import("elemtilebinning.zig");
-const ndarray = @import("ndarray.zig");
-const matslice = @import("matslice.zig");
 
 // --------------------------------------------------------------------------------------
 // Public Constants & Public Types
@@ -85,7 +85,7 @@ pub const ScratchTileGeometry = struct {
 // --------------------------------------------------------------------------------------
 
 pub inline fn getScratchField(
-    spx_image_scratch: *const matslice.MatSlice(F),
+    spx_image_scratch: *const lm.MatSlice(F),
     scratch_flat_idx: usize,
     field_idx: usize,
 ) F {
@@ -94,7 +94,7 @@ pub inline fn getScratchField(
 }
 
 pub inline fn setScratchField(
-    spx_image_scratch: *matslice.MatSlice(F),
+    spx_image_scratch: *lm.MatSlice(F),
     scratch_flat_idx: usize,
     field_idx: usize,
     val: F,
@@ -104,7 +104,7 @@ pub inline fn setScratchField(
 }
 
 pub fn sampleScratchOrBackground(
-    src: *const matslice.MatSlice(F),
+    src: *const lm.MatSlice(F),
     x: isize,
     y: isize,
     scratch_geom: ScratchTileGeometry,
@@ -139,13 +139,13 @@ pub fn resolveTileWithPSF(
     spx_stride: usize,
     fields_num: u8,
     background_value: F,
-    prep_psf: cameramodels.PreparedPSF,
+    prep_psf: luca.PreparedPSF,
     scratch_geom: ScratchTileGeometry,
-    spx_image_scratch: *matslice.MatSlice(F),
-    filter_tmp: *matslice.MatSlice(F),
+    spx_image_scratch: *lm.MatSlice(F),
+    filter_tmp: *lm.MatSlice(F),
     touched_min_x: []const usize,
     touched_max_x: []const usize,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) void {
     switch (prep_psf.mode) {
         .identity_fast => {

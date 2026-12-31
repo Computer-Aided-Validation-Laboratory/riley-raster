@@ -16,7 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS Python build & test runs serially on the single macOS runner in zig-tests.yaml.
+        os: [ubuntu-latest, windows-latest]
 
     runs-on: ${{ matrix.os }}
     # Allow extra time for Windows wheel builds and demo parity.

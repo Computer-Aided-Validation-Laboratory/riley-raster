@@ -7,28 +7,22 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
-const cameraops = @import("../riley/zig/cameraframeops.zig");
 const common = @import("../dev_support/tests.zig");
 const gengold_twoshapes = @import("../gengold/gen_gold_twoshapes.zig");
 const gk = @import("../riley/zig/geometrykernels.zig");
-const iio = @import("../riley/zig/imageio.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
 const orch = @import("../dev_support/orchestration.zig");
 const policy = @import("../dev_support/testpolicy.zig");
 const rastcfg = @import("../riley/zig/rasterconfig.zig");
 const riley = @import("../riley/zig/riley.zig");
-const Rotation = @import("../riley/zig/rotation.zig").Rotation;
-const sceneops = @import("../riley/zig/sceneops.zig");
 const tcfg = @import("../dev_support/testconfig.zig");
-const textypes = @import("../riley/zig/texturetypes.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 const Timestamp = std.Io.Clock.Timestamp;
 const TwoShapesShaderKind = gengold_twoshapes.TwoShapesShaderKind;
 
@@ -39,12 +33,12 @@ const focal_length_twoshapes: F = @floatCast(50.0e-3);
 pub fn runTwoShapesCaseTest(
     allocator: std.mem.Allocator,
     io: std.Io,
-    mesh_type: gk.MeshType,
+    mesh_type: luca.MeshType,
     shader_kind: TwoShapesShaderKind,
-    texture_u8_grey: textypes.TexDataFix(u8, 1),
-    texture_u8_rgb: textypes.TexDataFix(u8, 3),
-    texture_u16_grey: textypes.TexDataFix(u16, 1),
-    texture_f64_grey: textypes.TexDataFix(F, 1),
+    texture_u8_grey: luca.TexDataFix(u8, 1),
+    texture_u8_rgb: luca.TexDataFix(u8, 3),
+    texture_u16_grey: luca.TexDataFix(u16, 1),
+    texture_f64_grey: luca.TexDataFix(F, 1),
     gold_dir_root: []const u8,
     config: rastcfg.RasterConfig,
 ) !void {
@@ -75,13 +69,13 @@ pub fn runTwoShapesCaseTest(
         .{ gold_dir_root, case_dir_name },
     );
 
-    const target = sceneops.boundsCenterOverMeshes(meshes);
-    const rot = Rotation.init(
+    const target = luca.sceneops.boundsCenterOverMeshes(meshes);
+    const rot = luca.Rotation.init(
         0,
         std.math.degreesToRadians(20.0),
         std.math.degreesToRadians(-20.0),
     );
-    const pos = cameraops.posFillFrameFromRotOverMeshesAndTarg(
+    const pos = luca.cameraframeops.posFillFrameFromRotOverMeshesAndTarg(
         meshes,
         target,
         pixel_num_twoshapes,
@@ -197,7 +191,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     const config = tcfg.getRasterConfig(.testing);
     const gold_dir_root = policy.goldRoot(.basic);
 
-    const texture_u8_grey = try iio.loadImage(
+    const texture_u8_grey = try luca.imageio.loadImage(
         u8,
         1,
         allocator,
@@ -207,7 +201,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     );
     defer texture_u8_grey.deinit(allocator);
 
-    const texture_u8_rgb = try iio.loadImage(
+    const texture_u8_rgb = try luca.imageio.loadImage(
         u8,
         3,
         allocator,
@@ -217,7 +211,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     );
     defer texture_u8_rgb.deinit(allocator);
 
-    const texture_u16_grey = try iio.loadImage(
+    const texture_u16_grey = try luca.imageio.loadImage(
         u16,
         1,
         allocator,
@@ -233,7 +227,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io) !void {
     );
     defer texture_f64_grey.deinit(allocator);
 
-    const mesh_types = [_]gk.MeshType{
+    const mesh_types = [_]luca.MeshType{
         .tri3,
         .tri6,
         .quad4,

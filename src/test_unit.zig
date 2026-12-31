@@ -7,11 +7,11 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 
-// Gold-independent native units and in-memory integration tests. Imported entry points
-// bring their core dependencies' tests; C ABI tests remain in the fixed-contract suite.
+// Gold-independent native and integration tests. Run Luca and Lagomath unit
+// tests in their own packages and C ABI tests through the fixed-contract suite.
 test {
     _ = @import("riley/zig/riley.zig");
-    _ = @import("riley/zig/cameraio.zig");
+    _ = @import("tests/test_luca_io.zig");
     _ = @import("tests/test_distort_frontend.zig");
     _ = @import("test_procedural_speckles.zig");
     _ = @import("dev_support/tests.zig");

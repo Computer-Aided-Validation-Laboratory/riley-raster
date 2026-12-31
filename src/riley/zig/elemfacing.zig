@@ -2,6 +2,7 @@
 // Riley - A High Performance Rasteriser for DIC UQ
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const bernstein = @import("bernstein.zig");
 const F = @import("buildconfig.zig").F;
 
@@ -240,9 +241,8 @@ fn determinantBounds(p: Bounds3, a: Bounds3, b: Bounds3) struct { lo: f64, hi: f
 }
 
 test "strong perspective keeps an injective plane on the single-root path" {
-    const gk = @import("geometrykernels.zig");
     inline for (.{ 4, 6, 8, 9 }) |N| {
-        const nodes = comptime gk.parentNodeCoords(N);
+        const nodes = comptime luca.shapefun.parentNodeCoords(N);
         var x: [N]F = undefined;
         var y: [N]F = undefined;
         var z: [N]F = undefined;
@@ -260,7 +260,7 @@ test "strong perspective keeps an injective plane on the single-root path" {
 }
 
 test "Tri6 perspective fold and uncertified depth select the general path" {
-    const nodes = comptime @import("geometrykernels.zig").parentNodeCoords(6);
+    const nodes = comptime luca.shapefun.parentNodeCoords(6);
     var x: [6]F = undefined;
     var y: [6]F = undefined;
     var z: [6]F = undefined;
@@ -277,7 +277,7 @@ test "Tri6 perspective fold and uncertified depth select the general path" {
 }
 
 test "biquadratic coefficients certify a sign when tangent bounds overlap zero" {
-    const nodes = comptime @import("geometrykernels.zig").parentNodeCoords(9);
+    const nodes = comptime luca.shapefun.parentNodeCoords(9);
     var x: [9]F = undefined;
     var y: [9]F = undefined;
     const z: [9]F = @splat(1);
@@ -295,9 +295,8 @@ test "biquadratic coefficients certify a sign when tangent bounds overlap zero" 
 }
 
 test "front-facing quads classify independently of raster rotation" {
-    const gk = @import("geometrykernels.zig");
     inline for (.{ 4, 8, 9 }) |N| {
-        const nodes = comptime gk.parentNodeCoords(N);
+        const nodes = comptime luca.shapefun.parentNodeCoords(N);
         var x: [N]F = undefined;
         var y: [N]F = undefined;
         const z: [N]F = @splat(1);

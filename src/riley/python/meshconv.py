@@ -1042,6 +1042,7 @@ def subdivide_mesh_to_tri3(
 
     Supports ``TRI6``, ``TRI7``, ``QUAD4``, ``QUAD8``, and ``QUAD9`` meshes.
     Each parent element is uniformly subdivided in parametric space:
+
     - Triangular parents (``TRI6``, ``TRI7``) produce ``subdiv_order ** 2``
       ``TRI3`` triangles per element.
     - Quadrilateral parents (``QUAD4``, ``QUAD8``, ``QUAD9``) produce

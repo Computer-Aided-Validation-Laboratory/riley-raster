@@ -7,10 +7,10 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const cfg = buildconfig.config;
-const shapefun = @import("shapefun.zig");
 const newton_common = @import("newton_common.zig");
 
 const tol = cfg.tol;
@@ -52,7 +52,7 @@ pub fn refineSeedFrozenScal(
     var values: [N]F = undefined;
     var du: [N]F = undefined;
     var dv: [N]F = undefined;
-    shapefun.shapeFunc(N, seed.xi, seed.eta, &values, &du, &dv);
+    luca.shapefun.shapeFunc(N, seed.xi, seed.eta, &values, &du, &dv);
     var resid_x: F = 0;
     var resid_y: F = 0;
     var interp_w: F = 0;
@@ -113,7 +113,7 @@ pub fn refineSeedFrozenScal(
             result.fell_back = true;
             break;
         }
-        shapefun.shapeFunc(N, next.xi, next.eta, &values, &du, &dv);
+        luca.shapefun.shapeFunc(N, next.xi, next.eta, &values, &du, &dv);
         resid_x = 0;
         resid_y = 0;
         interp_w = 0;
@@ -221,7 +221,7 @@ pub fn solveFastScal(
     var iters: u8 = 0;
     for (0..iter_max) |ii| {
         iters = @intCast(ii + 1);
-        shapefun.shapeFunc(N, xi, eta, node_vals, &deriv_n_xi, &deriv_n_eta);
+        luca.shapefun.shapeFunc(N, xi, eta, node_vals, &deriv_n_xi, &deriv_n_eta);
 
         var resid_x: F = 0.0;
         var resid_y: F = 0.0;
@@ -383,7 +383,7 @@ pub fn solveRobustScal(
 
     for (0..iter_max) |ii| {
         iters = @intCast(ii + 1);
-        shapefun.shapeFunc(N, xi, eta, node_vals, &deriv_n_xi, &deriv_n_eta);
+        luca.shapefun.shapeFunc(N, xi, eta, node_vals, &deriv_n_xi, &deriv_n_eta);
 
         resid_x = 0.0;
         resid_y = 0.0;
@@ -572,7 +572,7 @@ pub fn reportSolve(
 
     const iter_max = cfg.raster_newton_iter_max;
     for (0..iter_max) |ii| {
-        shapefun.shapeFunc(N, xi, eta, &node_vals, &deriv_n_xi, &deriv_n_eta);
+        luca.shapefun.shapeFunc(N, xi, eta, &node_vals, &deriv_n_xi, &deriv_n_eta);
 
         var resid_x: F = 0.0;
         var resid_y: F = 0.0;

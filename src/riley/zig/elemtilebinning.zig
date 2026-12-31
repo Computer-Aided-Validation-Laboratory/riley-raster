@@ -8,10 +8,9 @@
 // --------------------------------------------------------------------------------------
 const geometrykernels = @import("geometrykernels.zig");
 const std = @import("std");
+const luca = @import("luca");
 const F = @import("buildconfig.zig").F;
-const parachunkexec = @import("parachunkexec.zig");
 const scalingpolicy = @import("scalingpolicy.zig");
-const distortbounds = @import("distortbounds.zig");
 const rasterfrontend = @import("rasterfrontend.zig");
 
 //------------------------------------------------------------------------------------------
@@ -39,7 +38,7 @@ pub const ElemBinRange = struct {
 };
 
 pub fn binForElem(
-    mesh_type: geometrykernels.MeshType,
+    mesh_type: luca.MeshType,
     classes: []const rasterfrontend.ElemRootClass,
     elem_idx: usize,
 ) ElemBin {
@@ -65,7 +64,7 @@ pub fn binForElem(
     };
 }
 
-pub fn binMeshType(comptime elem_bin: ElemBin) geometrykernels.MeshType {
+pub fn binMeshType(comptime elem_bin: ElemBin) luca.MeshType {
     return switch (elem_bin) {
         .tri3 => .tri3,
         .tri3opt => .tri3opt,
@@ -102,7 +101,7 @@ pub const OverlapBBox = struct {
 
 pub fn clipElemBBoxToTile(
     elem_bbox: rasterfrontend.ElemBBox,
-    floating: ?distortbounds.DistortBounds,
+    floating: ?luca.distortbounds.DistortBounds,
     mesh_idx: usize,
     scratch_x_min: i32,
     scratch_x_max: i32,
@@ -178,7 +177,7 @@ pub const TileElemOverlaps = struct {
 
 pub fn binElemsInSceneTileLoc(
     allocator: std.mem.Allocator,
-    chunk_exec: *parachunkexec.ParaChunkExecutor,
+    chunk_exec: *luca.parachunkexec.ParaChunkExecutor,
     workers_num: usize,
     tile_size: u16,
     tiles_num_x: usize,
@@ -188,8 +187,8 @@ pub fn binElemsInSceneTileLoc(
     halo_px: u16,
     elems_in_image_by_mesh: []const usize,
     elem_bboxes_by_mesh: []const []rasterfrontend.ElemBBox,
-    elem_float_bboxes_by_mesh: []const ?[]distortbounds.DistortBounds,
-    mesh_types: []const geometrykernels.MeshType,
+    elem_float_bboxes_by_mesh: []const ?[]luca.distortbounds.DistortBounds,
+    mesh_types: []const luca.MeshType,
     root_classes_by_mesh: []const []rasterfrontend.ElemRootClass,
 ) !TileElemOverlaps {
     const tiles_num = tiles_num_x * tiles_num_y;
@@ -224,7 +223,7 @@ pub fn binElemsInSceneTileLoc(
             workers_num,
         );
 
-        parachunkexec.runStaticRange(
+        luca.parachunkexec.runStaticRange(
             chunk_exec,
             &count_stage,
             runTilingCount,
@@ -334,7 +333,7 @@ pub fn binElemsInSceneTileLoc(
             workers_num,
         );
 
-        parachunkexec.runStaticRange(
+        luca.parachunkexec.runStaticRange(
             chunk_exec,
             &fill_stage,
             runTilingFill,
@@ -354,7 +353,7 @@ const TilingCountStage = struct {
     halo_px: u16,
     elems_num: usize,
     elem_bbox_slice: []const rasterfrontend.ElemBBox,
-    mesh_type: geometrykernels.MeshType,
+    mesh_type: luca.MeshType,
     root_classes: []const rasterfrontend.ElemRootClass,
 };
 
@@ -408,8 +407,8 @@ const TilingFillStage = struct {
     halo_px: u16,
     mesh_idx: usize,
     elem_bbox_slice: []const rasterfrontend.ElemBBox,
-    float_bbox_slice: ?[]const distortbounds.DistortBounds,
-    mesh_type: geometrykernels.MeshType,
+    float_bbox_slice: ?[]const luca.distortbounds.DistortBounds,
+    mesh_type: luca.MeshType,
     root_classes: []const rasterfrontend.ElemRootClass,
 };
 
@@ -429,7 +428,7 @@ fn runTilingFill(
             tiling.root_classes,
             elem_bbox.elem_idx,
         ));
-        const floating: ?distortbounds.DistortBounds = if (tiling.float_bbox_slice) |float_bboxes|
+        const floating: ?luca.distortbounds.DistortBounds = if (tiling.float_bbox_slice) |float_bboxes|
             float_bboxes[ee]
         else
             null;

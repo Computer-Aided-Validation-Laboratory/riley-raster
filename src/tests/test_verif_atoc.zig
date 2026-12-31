@@ -7,14 +7,10 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
-const cameramodels = @import("../riley/zig/cameramodels.zig");
-const cameraprojops = @import("../riley/zig/cameraprojops.zig");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const geometrykernels = @import("../riley/zig/geometrykernels.zig");
-const ndarray = @import("../riley/zig/ndarray.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const shaderops = @import("../riley/zig/shaderops.zig");
-const shadertypes = @import("../riley/zig/shadertypes.zig");
 const verif = @import("../dev_support/verif.zig");
 const fixture = @import("test_verif_render.zig");
 
@@ -81,7 +77,7 @@ const Family = enum {
     q9_b,
     q9_c,
 
-    fn element(comptime self: Family) geometrykernels.MeshType {
+    fn element(comptime self: Family) luca.MeshType {
         return switch (self) {
             .t3_a, .t3_b => .tri3,
             .q4_a, .q4_b => .quad4,
@@ -92,7 +88,7 @@ const Family = enum {
     }
 };
 
-fn brown(lens: Lens) cameramodels.BrownConParams {
+fn brown(lens: Lens) luca.BrownConParams {
     return switch (lens) {
         .mild_barrel => .{ .k1 = -0.75 },
         .pincushion => .{ .k1 = 0.75 },
@@ -103,18 +99,18 @@ fn brown(lens: Lens) cameramodels.BrownConParams {
     };
 }
 
-fn lensInput(lens: Lens) !cameramodels.DistortParams {
+fn lensInput(lens: Lens) !luca.DistortParams {
     return switch (lens) {
         .none => .none,
         .mild_barrel, .pincushion, .barrel, .hook, .mixed => .{ .brown_con = brown(lens) },
-        .poly => .{ .poly = try cameramodels.PolyMap.init(2, .displacement, &poly_coeffs) },
+        .poly => .{ .poly = try luca.PolyMap.init(2, .displacement, &poly_coeffs) },
         .combined => .{ .brown_con_poly = .{
             .brown_con = brown(lens),
-            .poly = try cameramodels.PolyMap.init(2, .displacement, &poly_coeffs),
+            .poly = try luca.PolyMap.init(2, .displacement, &poly_coeffs),
         } },
         .extended, .extended_combined => extended: {
             const base = brown(lens);
-            const model: cameramodels.BrownConExtParams = .{
+            const model: luca.BrownConExtParams = .{
                 .k1 = base.k1,
                 .k2 = base.k2,
                 .p1 = base.p1,
@@ -126,7 +122,7 @@ fn lensInput(lens: Lens) !cameramodels.DistortParams {
             if (lens == .extended) break :extended .{ .brown_con_ext = model };
             break :extended .{ .brown_con_ext_poly = .{
                 .brown_con_ext = model,
-                .poly = try cameramodels.PolyMap.init(2, .displacement, &poly_coeffs),
+                .poly = try luca.PolyMap.init(2, .displacement, &poly_coeffs),
             } };
         },
     };
@@ -174,7 +170,7 @@ pub fn runLens(allocator: std.mem.Allocator, _: std.Io) !void {
         try qualifyLens(lens);
         var camera = fixture.camera(.{ 1024, 1024 }, focal_px, .{ 512, 512 });
         camera.distort = try lensInput(lens);
-        const prepared = try cameraprojops.CameraPrepared.init(arena.allocator(), camera);
+        const prepared = try luca.cameraprojops.CameraPrepared.init(arena.allocator(), camera);
         for ([_]Point{ .{ 0, 0 }, .{ 0.053, 0 }, .{ 0.053, 0.053 }, .{ -0.052, 0.051 }, .{ 0.032, -0.047 } }) |point| {
             const expected = @as(Point, @splat(512)) + @as(Point, @splat(focal_px)) * point;
             const observed = @as(Point, @splat(512)) + @as(Point, @splat(focal_px)) * distort(lens, point);
@@ -263,7 +259,7 @@ fn project(xyz: [3]f64) Point {
     return .{ -xyz[0] / xyz[2], xyz[1] / xyz[2] };
 }
 
-fn bracket(comptime element: geometrykernels.MeshType, p: Point) f64 {
+fn bracket(comptime element: luca.MeshType, p: Point) f64 {
     if (!std.math.isFinite(p[0]) or !std.math.isFinite(p[1])) return -std.math.inf(f64);
     return if (element == .tri3 or element == .tri6)
         @min(p[0], p[1], 1 - p[0] - p[1])
@@ -276,20 +272,20 @@ fn checkMaterial(actual: [2]f64, expected: Point) !void {
     try std.testing.expectApproxEqAbs(expected[1], actual[1], 5e-7);
 }
 
-fn prepareMesh(comptime element: geometrykernels.MeshType, coords: []f64, connect: []usize, stages: *[1]shadertypes.ShaderPipeStageInput) meshtypes.MeshInput {
+fn prepareMesh(comptime element: luca.MeshType, coords: []f64, connect: []usize, stages: *[1]luca.ShaderPipeStageInput) luca.MeshInput {
     for (connect, 0..) |*node, i| node.* = i;
     return .{
         .mesh_type = element,
-        .coords = meshtypes.Coords.init(coords, connect.len),
-        .connect = meshtypes.Connect.init(connect, 1, connect.len),
+        .coords = luca.Coords.init(coords, connect.len),
+        .connect = luca.Connect.init(connect, 1, connect.len),
         .disp = null,
-        .shaders = .{ .multifield_pipe = shaderops.identityMulti(3, .{
+        .shaders = .{ .multifield_pipe = luca.shaderops.identityMulti(3, .{
             .func_multi = .{ .channels = &fixture.material_channels },
         }, stages) },
     };
 }
 
-fn makeCamera(lens: Lens, dimensions: [2]u32, principal: Point) !cameratypes.CameraInput {
+fn makeCamera(lens: Lens, dimensions: [2]u32, principal: Point) !luca.CameraInput {
     var result = fixture.camera(dimensions, focal_px, principal);
     result.render_format = .{ .multifield = 3 };
     result.distort = try lensInput(lens);
@@ -315,12 +311,12 @@ fn checkMaterialFamily(comptime family: Family, allocator: std.mem.Allocator, io
         for (0..3) |axis| xyz[axis][i] = node[axis];
     }
     var connect: [node_count]usize = undefined;
-    var stages: [1]shadertypes.ShaderPipeStageInput = undefined;
+    var stages: [1]luca.ShaderPipeStageInput = undefined;
     const mesh = prepareMesh(element, @as(*[node_count * 3]f64, @ptrCast(&coords)), &connect, &stages);
     const focal: Point = @splat(focal_px);
     const principal = center - focal * view.offset;
     const camera = try makeCamera(.none, size, principal);
-    const prepared = try cameraprojops.CameraPrepared.init(alloc, camera);
+    const prepared = try luca.cameraprojops.CameraPrepared.init(alloc, camera);
     const solver_nodes = verif.worldNodesToSolverCoords(element, &prepared, &xyz[0], &xyz[1], &xyz[2]);
     const triangle = element == .tri3 or element == .tri6;
     const points: [8]Point = if (triangle)
@@ -356,7 +352,7 @@ fn checkMaterialFamily(comptime family: Family, allocator: std.mem.Allocator, io
     try std.testing.expect(hits > 6);
 
     for (render_lenses) |lens| {
-        var cameras: [points.len]cameratypes.CameraInput = undefined;
+        var cameras: [points.len]luca.CameraInput = undefined;
         for (&cameras, points) |*output_camera, point| {
             const observed = focal * distort(lens, project(world(family, point, view)));
             output_camera.* = try makeCamera(lens, probe_size, probe_center - observed);
@@ -411,7 +407,7 @@ fn checkBoundaryFamily(comptime family: Family, allocator: std.mem.Allocator, io
     const lenses = [_]Lens{.none} ++ render_lenses;
     var coords: [count][3]f64 = undefined;
     var connect: [count]usize = undefined;
-    var stages: [1]shadertypes.ShaderPipeStageInput = undefined;
+    var stages: [1]luca.ShaderPipeStageInput = undefined;
     for (nodes, &coords) |point, *coord| coord.* = world(family, point, view);
     const mesh = prepareMesh(element, @as(*[count * 3]f64, @ptrCast(&coords)), &connect, &stages);
     for (lenses) |lens| {
@@ -436,10 +432,10 @@ fn checkBoundaryFamily(comptime family: Family, allocator: std.mem.Allocator, io
 
         // Quad9's interior bubble vanishes on every edge. Compare its mask with
         // a Quad8 built from exactly the same boundary nodes.
-        const matching_mask: ?ndarray.NDArray(f64) = if (element == .quad9) matching: {
+        const matching_mask: ?lm.NDArray(f64) = if (element == .quad9) matching: {
             var boundary_coords: [8][3]f64 = coords[0..8].*;
             var boundary_connect: [8]usize = undefined;
-            var boundary_stages: [1]shadertypes.ShaderPipeStageInput = undefined;
+            var boundary_stages: [1]luca.ShaderPipeStageInput = undefined;
             const boundary_mesh = prepareMesh(.quad8, @as(*[24]f64, @ptrCast(&boundary_coords)), &boundary_connect, &boundary_stages);
             break :matching try fixture.render(alloc, io, &.{camera}, &.{boundary_mesh}, .singleroot);
         } else null;
@@ -473,7 +469,7 @@ fn checkBoundaryFamily(comptime family: Family, allocator: std.mem.Allocator, io
 
         const edge_fractions = [_]f64{ 0.025, 0.19, 0.50, 0.81, 0.975 };
         const interior: Point = if (triangle) .{ 1.0 / 3.0, 1.0 / 3.0 } else .{ 0, 0 };
-        var cameras: [corners * edge_fractions.len * 2]cameratypes.CameraInput = undefined;
+        var cameras: [corners * edge_fractions.len * 2]luca.CameraInput = undefined;
         for (0..corners) |edge| {
             const start: Point = nodes[edge];
             const end: Point = nodes[(edge + 1) % corners];

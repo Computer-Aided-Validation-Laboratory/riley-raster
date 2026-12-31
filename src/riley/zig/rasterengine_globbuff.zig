@@ -7,16 +7,15 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const rasterconfig = @import("rasterconfig.zig");
-const ndarray = @import("ndarray.zig");
-const matslice = @import("matslice.zig");
 const meshtypes = @import("meshtypes.zig");
 const std = @import("std");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const F = @import("buildconfig.zig").F;
 const rasterfrontend = @import("rasterfrontend.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const report = @import("report.zig");
 const scalingpolicy = @import("scalingpolicy.zig");
-const parachunkexec = @import("parachunkexec.zig");
 const rasterreport = @import("rasterreport.zig");
 const rasterengine_common = @import("rasterengine_common.zig");
 const cfg = @import("buildconfig.zig").config;
@@ -37,10 +36,10 @@ pub fn rasterSceneGlobBuff(
     ctx_report: report.ReportContext(report_mode),
     requested_workers: u16,
     tiling: elemtilebinning.TileElemOverlaps,
-    meshes: []const meshtypes.MeshPrepared,
+    meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
     target: *subpxframe_globbuff.SubpxTarget,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) !usize {
     return rasterSceneGlobBuffImpl(
         SelectedRasterBackend,
@@ -67,10 +66,10 @@ fn rasterSceneGlobBuffImpl(
     ctx_report: report.ReportContext(report_mode),
     requested_workers: u16,
     tiling: elemtilebinning.TileElemOverlaps,
-    meshes: []const meshtypes.MeshPrepared,
+    meshes: []const ?meshtypes.MeshPrepared,
     mesh_hulls: meshtypes.MeshHulls,
     target: *subpxframe_globbuff.SubpxTarget,
-    image_out_arr: *ndarray.NDArray(F),
+    image_out_arr: *lm.NDArray(F),
 ) !usize {
     if (tiling.active_tiles.len == 0) return 0;
 
@@ -80,7 +79,7 @@ fn rasterSceneGlobBuffImpl(
         ctx_rast: rasterfrontend.RasterContext,
         shared_log: *report.LogType(report_mode),
         tiling: elemtilebinning.TileElemOverlaps,
-        meshes: []const meshtypes.MeshPrepared,
+        meshes: []const ?meshtypes.MeshPrepared,
         mesh_hulls: meshtypes.MeshHulls,
         target: *subpxframe_globbuff.SubpxTarget,
         worker_states: []WorkerState,
@@ -143,7 +142,7 @@ fn rasterSceneGlobBuffImpl(
         requested_workers,
         tiling.active_tiles.len,
     );
-    var chunk_exec = parachunkexec.ParaChunkExecutor.init(io, @intCast(workers_num));
+    var chunk_exec = luca.parachunkexec.ParaChunkExecutor.init(io, @intCast(workers_num));
     var arena = std.heap.ArenaAllocator.init(outer_alloc);
     defer arena.deinit();
     const arena_alloc = arena.allocator();
@@ -205,8 +204,8 @@ const GlobalSubpxBuffsScalar = struct {
 
     stride_subpx: usize,
     inv_z: []F,
-    image: matslice.MatSlice(F),
-    filter_tmp: matslice.MatSlice(F),
+    image: lm.MatSlice(F),
+    filter_tmp: lm.MatSlice(F),
     touched_min_x: []usize,
     touched_max_x: []usize,
     ideal_pix_cent: []F,
@@ -243,8 +242,8 @@ pub const GlobalBackendScalar = struct {
         return .{
             .stride_subpx = subpx_tile_size,
             .inv_z = try arena_alloc.alloc(F, total),
-            .image = matslice.MatSlice(F).init(image_mem, fields_num, 0),
-            .filter_tmp = matslice.MatSlice(F).init(
+            .image = lm.MatSlice(F).init(image_mem, fields_num, 0),
+            .filter_tmp = lm.MatSlice(F).init(
                 image_mem,
                 fields_num,
                 0,
@@ -312,8 +311,8 @@ pub const GlobalSubpxBuffsSIMD = struct {
 
     stride_subpx: usize,
     inv_z: []align(64) F,
-    image: matslice.MatSlice(F),
-    filter_tmp: matslice.MatSlice(F),
+    image: lm.MatSlice(F),
+    filter_tmp: lm.MatSlice(F),
     simd_chunks: []rasterengine_simd.SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
     multi_root_remaining: []u8,
@@ -384,7 +383,7 @@ pub const GlobalBackendSIMD = struct {
         );
 
         const empty_image_mem = try arena_alloc.alloc(F, 0);
-        const empty_image = matslice.MatSlice(F).init(
+        const empty_image = lm.MatSlice(F).init(
             empty_image_mem,
             @as(usize, fields_num),
             0,

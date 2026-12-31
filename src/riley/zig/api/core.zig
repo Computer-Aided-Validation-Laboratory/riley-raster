@@ -9,7 +9,8 @@
 
 //! Public render entry points and scene types forwarded by `@import("riley")`.
 
-const shaderfunc = @import("../shaderfunc.zig");
+const luca = @import("luca");
+
 pub const dataio = @import("dataio.zig");
 pub const maths = @import("maths.zig");
 pub const ops = @import("ops.zig");
@@ -26,86 +27,87 @@ pub const calcAllFramesImageDims = @import("../riley.zig").calcAllFramesImageDim
 // Mesh Types
 // --------------------------------------------------------------------------------------
 
-pub const MeshInput = @import("../meshtypes.zig").MeshInput;
-pub const MeshType = @import("../geometrykernels.zig").MeshType;
-pub const NormalType = @import("../normals.zig").NormalType;
-pub const Coords = @import("../meshtypes.zig").Coords;
-pub const Connect = @import("../meshtypes.zig").Connect;
-pub const Field = @import("../fieldtypes.zig").Field;
+pub const MeshInput = luca.MeshInput;
+pub const MeshType = luca.MeshType;
+pub const NormalType = luca.NormalType;
+pub const Coords = luca.Coords;
+pub const Connect = luca.Connect;
+pub const Field = luca.Field;
 
 // --------------------------------------------------------------------------------------
 // Camera Types
 // --------------------------------------------------------------------------------------
 
-pub const CameraInput = @import("../cameratypes.zig").CameraInput;
-pub const StereoPairInput = @import("../cameratypes.zig").StereoPairInput;
-pub const CameraCoordSys = @import("../cameratypes.zig").CameraCoordSys;
-pub const SubPixelCenterMap = @import("../cameratypes.zig").SubPixelCenterMap;
-pub const FOVScaling = @import("../cameratypes.zig").FOVScaling;
-pub const FrameFitMode = @import("../cameratypes.zig").FrameFitMode;
-pub const OrbitCam = @import("../cameratypes.zig").OrbitCam;
-pub const StereoPairPosRot = @import("../cameratypes.zig").StereoPairPosRot;
-pub const CameraPlaneMetrics = @import("../cameratypes.zig").CameraPlaneMetrics;
+pub const CameraInput = luca.CameraInput;
+pub const StereoPairInput = luca.StereoPairInput;
+pub const CameraCoordSys = luca.CameraCoordSys;
+pub const SubPixelCenterMap = luca.SubPixelCenterMap;
+pub const FOVScaling = luca.FOVScaling;
+pub const FrameFitMode = luca.FrameFitMode;
+pub const OrbitCam = luca.OrbitCam;
+pub const StereoPairPosRot = luca.StereoPairPosRot;
+pub const CameraPlaneMetrics = luca.CameraPlaneMetrics;
 
 // --------------------------------------------------------------------------------------
 // Camera Models
 // --------------------------------------------------------------------------------------
 
-pub const BrownConParams = @import("../cameramodels.zig").BrownConParams;
-pub const BrownConExtParams = @import("../cameramodels.zig").BrownConExtParams;
-pub const BrownConPoly = @import("../cameramodels.zig").BrownConPoly;
-pub const BrownConExtPolyParams = @import("../cameramodels.zig").BrownConExtPolyParams;
-pub const PolyMap = @import("../cameramodels.zig").PolyMap;
-pub const PolyMode = @import("../cameramodels.zig").PolyMode;
-pub const DistortParams = @import("../cameramodels.zig").DistortParams;
-pub const PointSpreadFunc = @import("../cameramodels.zig").PointSpreadFunc;
-pub const SeparablePSF = @import("../cameramodels.zig").SeparablePSF;
-pub const PixelBoxPSF = @import("../cameramodels.zig").PixelBoxPSF;
-pub const GaussianPSF = @import("../cameramodels.zig").GaussianPSF;
-pub const AnisotropicGaussianPSF = @import("../cameramodels.zig").AnisotropicGaussianPSF;
+pub const BrownConParams = luca.BrownConParams;
+pub const BrownConExtParams = luca.BrownConExtParams;
+pub const BrownConPoly = luca.BrownConPoly;
+pub const BrownConExtPolyParams = luca.BrownConExtPolyParams;
+pub const PolyMap = luca.PolyMap;
+pub const PolyMode = luca.PolyMode;
+pub const DistortParams = luca.DistortParams;
+pub const PointSpreadFunc = luca.PointSpreadFunc;
+pub const SeparablePSF = luca.SeparablePSF;
+pub const PixelBoxPSF = luca.PixelBoxPSF;
+pub const GaussianPSF = luca.GaussianPSF;
+pub const AnisotropicGaussianPSF = luca.AnisotropicGaussianPSF;
 
 // --------------------------------------------------------------------------------------
 // Shader Types
 // --------------------------------------------------------------------------------------
 
-pub const MeshShaderSetInput = @import("../shadertypes.zig").MeshShaderSetInput;
-pub const ShaderMonoInput = @import("../shadertypes.zig").ShaderMonoInput;
-pub const SpeckleInput = @import("../shadertypes.zig").SpeckleInput;
-pub const SpeckleParams = @import("../speckleparams.zig").SpeckleParams;
-pub const Disk2DParams = @import("../speckleparams.zig").Disk2DParams;
-pub const Gaussian2DParams = @import("../speckleparams.zig").Gaussian2DParams;
-pub const Perlin2DParams = @import("../speckleparams.zig").Perlin2DParams;
-pub const ShaderPipeInput = @import("../shadertypes.zig").ShaderPipeInput;
-pub const ShaderPipeStageInput = @import("../shadertypes.zig").ShaderPipeStageInput;
-pub const PipeSourceInput = @import("../shadertypes.zig").PipeSourceInput;
-pub const NodalInput = @import("../shadertypes.zig").NodalInput;
-pub const FuncInput = @import("../shadertypes.zig").FuncInput;
-pub const FuncMultiInput = @import("../shadertypes.zig").FuncMultiInput;
-pub const TexInput = @import("../shadertypes.zig").TexInput;
-pub const RenderFormat = @import("../shadertypes.zig").RenderFormat;
-pub const ScaleOver = @import("../shadertypes.zig").ScaleOver;
-pub const FuncShaderBuiltin = shaderfunc.FuncShaderBuiltin;
-pub const FuncShaderParams = shaderfunc.FuncShaderParams;
+pub const MeshShaderSetInput = luca.MeshShaderSetInput;
+pub const ShaderMonoInput = luca.ShaderMonoInput;
+pub const SpeckleInput = luca.SpeckleInput;
+pub const SpeckleParams = luca.SpeckleParams;
+pub const Disk2DParams = luca.Disk2DParams;
+pub const Gaussian2DParams = luca.Gaussian2DParams;
+pub const Perlin2DParams = luca.Perlin2DParams;
+pub const ShaderPipeInput = luca.ShaderPipeInput;
+pub const ShaderPipeStageInput = luca.ShaderPipeStageInput;
+pub const PipeSourceInput = luca.PipeSourceInput;
+pub const NodalInput = luca.NodalInput;
+pub const ElemInput = luca.ElemInput;
+pub const FuncInput = luca.FuncInput;
+pub const FuncMultiInput = luca.FuncMultiInput;
+pub const TexInput = luca.TexInput;
+pub const RenderFormat = luca.RenderFormat;
+pub const ScaleOver = luca.ScaleOver;
+pub const FuncShaderBuiltin = luca.FuncShaderBuiltin;
+pub const FuncShaderParams = luca.FuncShaderParams;
 
 // --------------------------------------------------------------------------------------
 // Shader Pipe
 // --------------------------------------------------------------------------------------
 
-pub const RegisterKind = @import("../shaderpipe.zig").RegisterKind;
-pub const Register = @import("../shaderpipe.zig").Register;
-pub const ResolverOp = @import("../shaderpipe.zig").ResolverOp;
-pub const SpectralBandResponse = @import("../shaderpipe.zig").SpectralBandResponse;
-pub const ResolverInput = @import("../shaderpipe.zig").ResolverInput;
+pub const RegisterKind = luca.RegisterKind;
+pub const Register = luca.Register;
+pub const ResolverOp = luca.ResolverOp;
+pub const SpectralBandResponse = luca.SpectralBandResponse;
+pub const ResolverInput = luca.ResolverInput;
 
 // --------------------------------------------------------------------------------------
 // Texture Types
 // --------------------------------------------------------------------------------------
 
-pub const TexSamp = @import("../texturetypes.zig").TexSamp;
-pub const TexSampMode = @import("../texturetypes.zig").TexSampMode;
-pub const TexSampConfig = @import("../texturetypes.zig").TexSampConfig;
-pub const TexDataFix = @import("../texturetypes.zig").TexDataFix;
-pub const TexDataDyn = @import("../texturetypes.zig").TexDataDyn;
+pub const TexSamp = luca.TexSamp;
+pub const TexSampMode = luca.TexSampMode;
+pub const TexSampConfig = luca.TexSampConfig;
+pub const TexDataFix = luca.TexDataFix;
+pub const TexDataDyn = luca.TexDataDyn;
 
 // --------------------------------------------------------------------------------------
 // Configuration
@@ -130,10 +132,10 @@ pub const ReportMode = @import("../rasterconfig.zig").ReportMode;
 pub const ValidateInput = @import("../rasterconfig.zig").ValidateInput;
 
 // Input types used by scene builders and language adapters.
-pub const ScaleStrategy = @import("../imageops.zig").ScaleStrategy;
-pub const FuncCoordMode = shaderfunc.FuncCoordMode;
-pub const FuncChannel = @import("../shadertypes.zig").FuncChannel;
-pub const LookupTable = @import("../shaderpipe.zig").LookupTable;
+pub const ScaleStrategy = luca.ScaleStrategy;
+pub const FuncCoordMode = luca.FuncCoordMode;
+pub const FuncChannel = luca.FuncChannel;
+pub const LookupTable = luca.LookupTable;
 pub const SingleRootHullMode = @import("../rasterconfig.zig").SingleRootHullMode;
 pub const SingleRootHullConfig = @import("../rasterconfig.zig").SingleRootHullConfig;
 pub const AdaptiveHullFallback = @import("../rasterconfig.zig").AdaptiveHullFallback;

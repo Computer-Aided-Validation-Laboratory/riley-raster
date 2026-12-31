@@ -179,7 +179,7 @@ def test_procedural_compare_rejects_matching_blank_images(tmp_path: Path) -> Non
 def test_zig_parity_windows_target_matches_python_platform(
     platform_tag: str, target: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from riley import _zig_toolchain as toolchain
+    from lagobind import toolchain
     from riley.pytests import test_riley as parity
 
     monkeypatch.setattr(parity.platform, "system", lambda: "Windows")
@@ -210,23 +210,6 @@ def test_zig_parity_does_not_probe_without_checkout(
     monkeypatch.setattr(parity, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(parity, "select_zig_runner", lambda: pytest.fail("unexpected probe"))
     parity.ensure_zig_demo_renders.__wrapped__()
-
-
-def test_zig_parity_skips_with_pinned_compiler_diagnostic(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from riley import _zig_toolchain as toolchain
-    from riley.pytests import test_riley as parity
-
-    monkeypatch.setattr(parity, "_repo_assets_available", lambda: True)
-    monkeypatch.setattr(toolchain.shutil, "which", lambda _: "zig")
-    monkeypatch.setattr(toolchain.subprocess, "check_output", lambda *a, **kw: "0.15.2\n")
-    monkeypatch.setattr(toolchain, "find_spec", lambda _: None)
-    with pytest.raises(pytest.skip.Exception) as skipped:
-        parity.ensure_zig_demo_renders.__wrapped__()
-    assert f"Riley requires Zig {toolchain.REQUIRED_ZIG_VERSION}" in str(skipped.value)
-    assert "0.15.2" in str(skipped.value)
-    assert "ziglang is not installed" in str(skipped.value)
 
 
 def test_missing_zig_skips_only_parity_tests(

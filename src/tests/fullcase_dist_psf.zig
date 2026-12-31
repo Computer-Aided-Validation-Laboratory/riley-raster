@@ -6,27 +6,25 @@
 //
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
-const cameramodels = @import("../riley/zig/cameramodels.zig");
 const meshtypes = @import("../riley/zig/meshtypes.zig");
-const cameratypes = @import("../riley/zig/cameratypes.zig");
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("../riley/zig/buildconfig.zig");
-const camera = @import("../riley/zig/cameraprojops.zig");
 const common_full = @import("../dev_support/fullfixtures.zig");
 const mo = @import("../riley/zig/meshpipeline.zig");
 
 const F = buildconfig.F;
-const CameraInput = cameratypes.CameraInput;
-const MeshInput = meshtypes.MeshInput;
+const CameraInput = luca.CameraInput;
+const MeshInput = luca.MeshInput;
 
 pub const DistCase = struct {
     tag: []const u8,
-    distort: cameramodels.DistortParams,
+    distort: luca.DistortParams,
 };
 
 pub const PsfCase = struct {
     tag: []const u8,
-    psf: cameramodels.PointSpreadFunc,
+    psf: luca.PointSpreadFunc,
 };
 
 pub const dist_cases = [_]DistCase{
@@ -151,7 +149,7 @@ pub fn buildScene1Mesh(prep: *const common_full.Scene1Prepared) MeshInput {
         .disp = null,
         .shaders = .{ .mono_direct = .{
             .func = .{
-                .uvs = prep.uvs.array,
+                .uvs = .{ .nodal = prep.uvs.array },
                 .builtin = .checker,
                 .params = .{
                     .coord_scale = .{ 24.0, 24.0 },

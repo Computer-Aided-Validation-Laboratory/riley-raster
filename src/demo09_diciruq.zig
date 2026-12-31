@@ -100,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
     );
 
     const speckle_tex = riley.TexInput(riley.TexDataFix(u8, 1)){
-        .uvs = uvs.array,
+        .uvs = .{ .nodal = uvs.array },
         .tex = texture,
         .samp_cfg = .{
             .sample = .cubic_catmull_rom,

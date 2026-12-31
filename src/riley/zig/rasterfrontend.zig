@@ -10,23 +10,17 @@ const bernstein = @import("bernstein.zig");
 const elemfacing = @import("elemfacing.zig");
 const hulladaptive = @import("hulladaptive.zig");
 const hullmultiroot = @import("hullmultiroot.zig");
-const rotation = @import("rotation.zig");
 const meshtypes = @import("meshtypes.zig");
-const cameramodels = @import("cameramodels.zig");
 const std = @import("std");
-const vecstack = @import("vecstack.zig");
+const luca = @import("luca");
+const lm = @import("luca").lagomath;
 const vecsimd = @import("vecsimd.zig");
-const ndarray = @import("ndarray.zig");
 const buildconfig = @import("buildconfig.zig");
 const F = buildconfig.F;
 const tol = buildconfig.config.tol;
-const cameraprojops = @import("cameraprojops.zig");
-const shapefun = @import("shapefun.zig");
-const matstack = @import("matstack.zig");
 const rasterconfig = @import("rasterconfig.zig");
 
 const geometrykernels = @import("geometrykernels.zig");
-const distortbounds = @import("distortbounds.zig");
 const elemtilebinning = @import("elemtilebinning.zig");
 const hulledge = @import("hulledge.zig");
 
@@ -74,18 +68,18 @@ pub const ElemBBox = struct {
 
 pub const DistortElemBBox = struct {
     box_ints: ElemBBox,
-    box_floats: distortbounds.DistortBounds,
+    box_floats: luca.distortbounds.DistortBounds,
 };
 
 pub fn calcVisibleDistortBBox(
-    comptime MT: geometrykernels.MeshType,
-    camera: *const cameraprojops.CameraPrepared,
-    coords_nodes: *const meshtypes.Coords,
-    connect: *const meshtypes.Connect,
+    comptime MT: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coords_nodes: *const luca.Coords,
+    connect: *const luca.Connect,
     elem_idx: usize,
     hull: rasterconfig.SingleRootHullConfig,
     raster_halo_px: u16,
-    ideal_sensor: distortbounds.DistortBounds,
+    ideal_sensor: luca.distortbounds.DistortBounds,
     edge_spacing_px: F,
     route_multiroot: bool,
     root_class_out: ?*?ElemRootClass,
@@ -98,7 +92,7 @@ pub fn calcVisibleDistortBBox(
 
         const nodes = RasterCoords2D(N){ .x = coords.x, .y = coords.y };
         if (isTri3BackfaceRaster(nodes)) return null;
-        break :blk distortbounds.DistortBounds.fromCoords2D(N, nodes);
+        break :blk luca.distortbounds.DistortBounds.fromCoords2D(N, nodes);
     } else blk: {
         const visibility = calcHighOrdVisibility(N, camera, coords, hull, route_multiroot) orelse return null;
         if (root_class_out) |out| out.* = visibility.root_class;
@@ -107,7 +101,7 @@ pub fn calcVisibleDistortBBox(
 
     const walk = ideal_bounds.intersect(ideal_sensor) orelse return null;
 
-    var observed = distortbounds.sampleRectEdges(camera, walk, edge_spacing_px);
+    var observed = luca.distortbounds.sampleRectEdges(camera, walk, edge_spacing_px);
 
     if (!isOnScreen(
         camera,
@@ -147,7 +141,7 @@ pub fn calcVisibleDistortBBox(
 }
 
 pub const RasterContext = struct {
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     config: rasterconfig.RasterConfig,
     frame_idx: usize,
     tile_size: u16,
@@ -158,8 +152,8 @@ pub const RasterContext = struct {
 //------------------------------------------------------------------------------------------
 
 pub fn nodesToRasterRangeInPlace(
-    camera: *const cameraprojops.CameraPrepared,
-    coords_nodes: *meshtypes.Coords,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coords_nodes: *luca.Coords,
     node_start: usize,
     node_end: usize,
 ) void {
@@ -173,8 +167,8 @@ pub fn nodesToRasterRangeInPlace(
 }
 
 pub fn nodesToClipPxLengRangeInPlace(
-    camera: *const cameraprojops.CameraPrepared,
-    coords_nodes: *meshtypes.Coords,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coords_nodes: *luca.Coords,
     node_start: usize,
     node_end: usize,
 ) void {
@@ -191,7 +185,7 @@ pub fn worldToRasterSIMD(
     comptime N: usize,
     comptime T: type,
     coord_world: vecsimd.Vec3SIMD(N, T),
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
 ) vecsimd.Vec3SIMD(N, T) {
     var coord_raster: vecsimd.Vec3SIMD(N, T) = vecsimd.mat44Mul(
         N,
@@ -224,9 +218,9 @@ pub fn worldToRasterSIMD(
 pub fn elemsToRasterSIMD(
     comptime N: usize,
     comptime T: type,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     dim_elem: usize,
-    elem_coord_arr: *ndarray.NDArray(T),
+    elem_coord_arr: *lm.NDArray(T),
 ) !void {
     for (0..elem_coord_arr.dims[dim_elem]) |ee| {
         const coords_world: vecsimd.Vec3SIMD(N, T) = try vecsimd.loadElemVec3SIMD(
@@ -243,9 +237,9 @@ pub fn elemsToRasterSIMD(
 pub fn elemsToClipPxLengSIMD(
     comptime N: usize,
     comptime T: type,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     dim_elem: usize,
-    elem_coord_arr: *ndarray.NDArray(T),
+    elem_coord_arr: *lm.NDArray(T),
 ) !void {
     const x_scale = camera.image_dist *
         @as(F, @floatFromInt(camera.pixels_num[0])) / camera.image_dims[0];
@@ -286,20 +280,20 @@ pub fn elemsToClipPxLengSIMD(
 //------------------------------------------------------------------------------------------
 
 pub fn calcVisibleNodeBBoxTri3(
-    comptime MT: geometrykernels.MeshType,
-    camera: *const cameraprojops.CameraPrepared,
-    coords_nodes: *const meshtypes.Coords,
-    connect: *const meshtypes.Connect,
+    comptime MT: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coords_nodes: *const luca.Coords,
+    connect: *const luca.Connect,
     elem_idx: usize,
 ) ?ElemBBox {
     return calcVisibleNodeBBoxTri3WithHalo(MT, camera, coords_nodes, connect, elem_idx, 0);
 }
 
 pub fn calcVisibleNodeBBoxTri3WithHalo(
-    comptime MT: geometrykernels.MeshType,
-    camera: *const cameraprojops.CameraPrepared,
-    coords_nodes: *const meshtypes.Coords,
-    connect: *const meshtypes.Connect,
+    comptime MT: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coords_nodes: *const luca.Coords,
+    connect: *const luca.Connect,
     elem_idx: usize,
     raster_halo_px: u16,
 ) ?ElemBBox {
@@ -343,16 +337,16 @@ pub fn calcVisibleNodeBBoxTri3WithHalo(
 }
 
 pub fn calcVisibleNodeBBoxHighOrd(
-    comptime MT: geometrykernels.MeshType,
-    camera: *const cameraprojops.CameraPrepared,
-    coords_nodes: *const meshtypes.Coords,
-    connect: *const meshtypes.Connect,
+    comptime MT: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coords_nodes: *const luca.Coords,
+    connect: *const luca.Connect,
     elem_idx: usize,
     hull: rasterconfig.SingleRootHullConfig,
 ) ?ElemBBox {
-    if (!cameraprojops.isNoDistort(camera.distort)) {
+    if (!luca.cameraprojops.isNoDistort(camera.distort)) {
         const ideal_sensor = camera.ideal_sensor_bounds orelse
-            distortbounds.idealSensorBounds(camera, 0) catch return null;
+            luca.distortbounds.idealSensorBounds(camera, 0) catch return null;
         const bounds = calcVisibleDistortBBox(
             MT,
             camera,
@@ -382,10 +376,10 @@ pub fn calcVisibleNodeBBoxHighOrd(
 }
 
 pub fn calcVisibleNodeBBoxHighOrdWithHalo(
-    comptime MT: geometrykernels.MeshType,
-    camera: *const cameraprojops.CameraPrepared,
-    coords_nodes: *const meshtypes.Coords,
-    connect: *const meshtypes.Connect,
+    comptime MT: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coords_nodes: *const luca.Coords,
+    connect: *const luca.Connect,
     elem_idx: usize,
     hull: rasterconfig.SingleRootHullConfig,
     raster_halo_px: u16,
@@ -407,13 +401,13 @@ pub fn calcVisibleNodeBBoxHighOrdWithHalo(
 }
 
 const HighOrdVisibility = struct {
-    ideal_bounds: distortbounds.DistortBounds,
+    ideal_bounds: luca.distortbounds.DistortBounds,
     root_class: ElemRootClass,
 };
 
 fn calcHighOrdVisibility(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords_clip: ElemCoords(N),
     hull: rasterconfig.SingleRootHullConfig,
     route_multiroot: bool,
@@ -426,7 +420,7 @@ fn calcHighOrdVisibility(
     if (route_multiroot and root_class == .multi_root) {
         const points = buildMultiRootBounds(N, camera, controls);
         if (points.count < 3) return null;
-        var bounds = distortbounds.DistortBounds.initEmpty();
+        var bounds = luca.distortbounds.DistortBounds.initEmpty();
         for (0..points.count) |nn| {
             bounds.include(points.x[nn], points.y[nn]);
         }
@@ -441,16 +435,16 @@ fn calcHighOrdVisibility(
 
 fn singleRootIdealBounds(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords: ElemCoords(N),
     hull: rasterconfig.SingleRootHullConfig,
-) distortbounds.DistortBounds {
+) luca.distortbounds.DistortBounds {
     if (hull.mode != .off) {
         const points = hulladaptive.HullAdaptive.buildPointsFromClip(N, camera, coords, hull.fallback);
-        return distortbounds.DistortBounds.fromCoords2D(points.x.len, points);
+        return luca.distortbounds.DistortBounds.fromCoords2D(points.x.len, points);
     }
     const projected = projectClipToIdealRaster(N, camera, coords);
-    var bounds = distortbounds.DistortBounds.fromCoords2D(N, projected);
+    var bounds = luca.distortbounds.DistortBounds.fromCoords2D(N, projected);
     const pad = hull.nodal_bbox_padding_fraction *
         @max(bounds.x_max - bounds.x_min, bounds.y_max - bounds.y_min);
     bounds.x_min -= pad;
@@ -473,8 +467,8 @@ pub fn ElemCoords(comptime N: usize) type {
 
 pub fn gatherElemNodeCoords(
     comptime N: usize,
-    coords_nodes: *const meshtypes.Coords,
-    connect: *const meshtypes.Connect,
+    coords_nodes: *const luca.Coords,
+    connect: *const luca.Connect,
     elem_idx: usize,
 ) ElemCoords(N) {
     var coords_elem: ElemCoords(N) = undefined;
@@ -493,7 +487,7 @@ pub fn gatherElemNodeCoords(
 pub fn loadElemVec3Slices(
     comptime N: usize,
     comptime T: type,
-    elem_array: *const ndarray.NDArray(T),
+    elem_array: *const lm.NDArray(T),
     elem_idx: usize,
 ) !Vec3Slices(T) {
     std.debug.assert(elem_array.dims.len == 3);
@@ -519,10 +513,10 @@ pub fn loadElemVec3Slices(
 //------------------------------------------------------------------------------------------
 
 pub fn prepareVisibleAdaptiveHullsRange(
-    comptime MT: geometrykernels.MeshType,
-    camera: *const cameraprojops.CameraPrepared,
-    elem_coords: *const ndarray.NDArray(F),
-    hull_adaptive: *ndarray.NDArray(F),
+    comptime MT: luca.MeshType,
+    camera: *const luca.cameraprojops.CameraPrepared,
+    elem_coords: *const lm.NDArray(F),
+    hull_adaptive: *lm.NDArray(F),
     root_classes: []const ElemRootClass,
     hull: rasterconfig.SingleRootHullConfig,
     visible_start: usize,
@@ -531,7 +525,7 @@ pub fn prepareVisibleAdaptiveHullsRange(
     if (MT == .tri3) return;
 
     const N = comptime MT.getNodesNum();
-    const NH = comptime MT.getNumHullPoints();
+    const NH = comptime geometrykernels.getNumHullPoints(MT);
 
     for (visible_start..visible_end) |pp| {
         if (root_classes.len != 0 and root_classes[pp] == .multi_root) continue;
@@ -559,10 +553,10 @@ pub fn prepareVisibleAdaptiveHullsRange(
 }
 
 fn transformWorldNodeToRaster(
-    camera: *const cameraprojops.CameraPrepared,
-    coord_world: vecstack.Vec3T(F),
-) vecstack.Vec3T(F) {
-    var coord_raster = matstack.Mat44Ops.mulVec3(F, camera.world_to_cam_mat, coord_world);
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coord_world: lm.Vec3T(F),
+) lm.Vec3T(F) {
+    var coord_raster = lm.Mat44Ops.mulVec3(F, camera.world_to_cam_mat, coord_world);
 
     coord_raster.vec[0] = camera.image_dist * coord_raster.vec[0] /
         (-coord_raster.vec[2]);
@@ -583,15 +577,15 @@ fn transformWorldNodeToRaster(
 }
 
 fn transformWorldNodeToClipPx(
-    camera: *const cameraprojops.CameraPrepared,
-    coord_world: vecstack.Vec3T(F),
-) vecstack.Vec3T(F) {
+    camera: *const luca.cameraprojops.CameraPrepared,
+    coord_world: lm.Vec3T(F),
+) lm.Vec3T(F) {
     const x_scale = camera.image_dist *
         @as(F, @floatFromInt(camera.pixels_num[0])) / camera.image_dims[0];
     const y_scale = camera.image_dist *
         @as(F, @floatFromInt(camera.pixels_num[1])) / camera.image_dims[1];
 
-    var coord_clip = matstack.Mat44Ops.mulVec3(F, camera.world_to_cam_mat, coord_world);
+    var coord_clip = lm.Mat44Ops.mulVec3(F, camera.world_to_cam_mat, coord_world);
     coord_clip.vec[0] *= x_scale;
     coord_clip.vec[1] *= -y_scale;
     coord_clip.vec[2] = -coord_clip.vec[2];
@@ -654,7 +648,7 @@ fn classifyControls(
 
 fn buildMultiRootBounds(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     controls: elemfacing.Controls(bernstein.controlCount(N)),
 ) hullmultiroot.HullMultiRoot.Points {
     const K = comptime bernstein.controlCount(N);
@@ -676,7 +670,7 @@ pub fn projectedJacDetPhysical(
     var weights: [N]F = undefined;
     var d_xi: [N]F = undefined;
     var d_eta: [N]F = undefined;
-    shapefun.shapeFunc(N, xi, eta, &weights, &d_xi, &d_eta);
+    luca.shapefun.shapeFunc(N, xi, eta, &weights, &d_xi, &d_eta);
     var x: F = 0;
     var y: F = 0;
     var z: F = 0;
@@ -705,7 +699,7 @@ pub fn projectedJacDetPhysical(
 }
 
 fn isOnScreen(
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     x_min: F,
     x_max: F,
     y_min: F,
@@ -721,7 +715,7 @@ fn isOnScreen(
 
 fn projectClipToIdealRaster(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords_clip: ElemCoords(N),
 ) RasterCoords2D(N) {
     const offsets = camera.calcRasterOffsets();
@@ -735,21 +729,21 @@ fn projectClipToIdealRaster(
 
 fn distortIdealRasterCoords(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     coords_ideal: RasterCoords2D(N),
 ) RasterCoords2D(N) {
     const focal_px = camera.calcFocalPx();
     const offsets = camera.calcRasterOffsets();
     var coords_distorted = coords_ideal;
 
-    if (cameraprojops.isNoDistort(camera.distort)) {
+    if (luca.cameraprojops.isNoDistort(camera.distort)) {
         return coords_distorted;
     }
 
     for (0..N) |nn| {
         const x_ideal = (coords_ideal.x[nn] - offsets.x_off) / focal_px.fx;
         const y_ideal = (coords_ideal.y[nn] - offsets.y_off) / focal_px.fy;
-        const distorted = cameramodels.fordDistortModelScal(
+        const distorted = luca.cameramodels.fordDistortModelScal(
             camera.distort,
             x_ideal,
             y_ideal,
@@ -775,7 +769,7 @@ fn packHullPointsAsRasterCoords(
 
 fn calcBBoxFromRasterCoords(
     comptime N: usize,
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     elem_idx: usize,
     coords_raster: RasterCoords2D(N),
     raster_halo_px: u16,
@@ -794,9 +788,9 @@ fn calcBBoxFromRasterCoords(
 }
 
 fn calcBBoxFromBounds(
-    camera: *const cameraprojops.CameraPrepared,
+    camera: *const luca.cameraprojops.CameraPrepared,
     elem_idx: usize,
-    bounds: distortbounds.DistortBounds,
+    bounds: luca.distortbounds.DistortBounds,
     raster_halo_px: u16,
 ) ?ElemBBox {
     if (!isOnScreen(
@@ -841,7 +835,7 @@ pub fn boundIndMaxSigned(val: F, max: i32) i32 {
 
 fn initTestCullCamera(
     allocator: std.mem.Allocator,
-) !cameraprojops.CameraPrepared {
+) !luca.cameraprojops.CameraPrepared {
     return try initTestCullCameraWithDistort(
         allocator,
         .{
@@ -858,16 +852,16 @@ fn initTestCullCamera(
 
 fn initTestCullCameraWithDistort(
     allocator: std.mem.Allocator,
-    distort: cameramodels.DistortModel,
-) !cameraprojops.CameraPrepared {
-    return cameraprojops.CameraPrepared.init(
+    distort: luca.DistortModel,
+) !luca.cameraprojops.CameraPrepared {
+    return luca.cameraprojops.CameraPrepared.init(
         allocator,
         .{
             .pixels_num = .{ 10, 10 },
             .pixels_size = .{ 0.01, 0.01 },
-            .pos_world = vecstack.Vec3F.initZeros(),
-            .rot_world = rotation.Rotation.init(0, 0, 0),
-            .roi_cent_world = vecstack.Vec3F.initZeros(),
+            .pos_world = luca.Vec3F.initZeros(),
+            .rot_world = luca.Rotation.init(0, 0, 0),
+            .roi_cent_world = luca.Vec3F.initZeros(),
             .focal_length = 1.0,
             .sub_sample = 1,
             .distort = distort.paramsFromModel(),
@@ -878,8 +872,8 @@ fn initTestCullCameraWithDistort(
 fn initSingleElemConnect(
     comptime N: usize,
     allocator: std.mem.Allocator,
-) !meshtypes.Connect {
-    var connect = try meshtypes.Connect.initAlloc(allocator, 1, N);
+) !luca.Connect {
+    var connect = try luca.Connect.initAlloc(allocator, 1, N);
     for (0..N) |nn| {
         connect.table_mem[nn] = nn;
     }
@@ -892,8 +886,8 @@ fn initElemCoords(
     x_coords: [N]F,
     y_coords: [N]F,
     z_coords: [N]F,
-) !meshtypes.Coords {
-    var coords = try meshtypes.Coords.initAlloc(allocator, N);
+) !luca.Coords {
+    var coords = try luca.Coords.initAlloc(allocator, N);
     for (0..N) |nn| {
         coords.mat.set(nn, 0, x_coords[nn]);
         coords.mat.set(nn, 1, y_coords[nn]);
@@ -906,22 +900,22 @@ fn initElemCoords(
 // Tests
 // --------------------------------------------------------------------------------------
 
-fn initTestCullCameraManual(distort: cameramodels.DistortModel) cameraprojops.CameraPrepared {
+fn initTestCullCameraManual(distort: luca.DistortModel) luca.cameraprojops.CameraPrepared {
     return .{
         .pixels_num = .{ 10, 10 },
         .principal_point_px = .{ 5, 5 },
         .pixels_size = .{ 0.01, 0.01 },
-        .pos_world = vecstack.Vec3F.initZeros(),
-        .rot_world = rotation.Rotation.init(0, 0, 0),
-        .roi_cent_world = vecstack.Vec3F.initZeros(),
+        .pos_world = luca.Vec3F.initZeros(),
+        .rot_world = luca.Rotation.init(0, 0, 0),
+        .roi_cent_world = luca.Vec3F.initZeros(),
         .focal_length = 1.0,
         .sub_sample = 1,
         .background_value = 0.0,
         .sensor_size = .{ 0.1, 0.1 },
         .image_dims = .{ 0.1, 0.1 },
         .image_dist = 1.0,
-        .cam_to_world_mat = matstack.Mat44F.initIdentity(),
-        .world_to_cam_mat = matstack.Mat44F.initIdentity(),
+        .cam_to_world_mat = luca.Mat44F.initIdentity(),
+        .world_to_cam_mat = luca.Mat44F.initIdentity(),
         .distort = distort,
         .psf = .{ .pixel_box = .{} },
         .prep_psf = .{},
@@ -954,7 +948,7 @@ test "fixed scalar and SIMD bounds recover the distorted triangle interior" {
     var connect = try initSingleElemConnect(3, outer_alloc);
     defer connect.deinit(outer_alloc);
 
-    const sensor = distortbounds.DistortBounds{
+    const sensor = luca.distortbounds.DistortBounds{
         .x_min = 0.0,
         .x_max = 200.0,
         .y_min = 0.0,
@@ -997,14 +991,14 @@ test "fixed scalar and SIMD bounds recover the distorted triangle interior" {
     try std.testing.expect(ideal[0] > 110.0 and ideal[0] < 120.0);
     try std.testing.expect(ideal[1] > 50.0 and ideal[1] < 150.0);
 
-    const rect = distortbounds.DistortBounds{
+    const rect = luca.distortbounds.DistortBounds{
         .x_min = 110.0,
         .x_max = 120.0,
         .y_min = 50.0,
         .y_max = 150.0,
     };
-    const scalar = distortbounds.sampleRectEdgesScalar(&camera, rect, 1.0);
-    const simd = distortbounds.sampleRectEdgesSIMD(&camera, rect, 1.0);
+    const scalar = luca.distortbounds.sampleRectEdgesScalar(&camera, rect, 1.0);
+    const simd = luca.distortbounds.sampleRectEdgesSIMD(&camera, rect, 1.0);
     const bound_tol: F = if (F == f32) 1e-4 else 1e-10;
     try std.testing.expectApproxEqAbs(scalar.x_min, simd.x_min, bound_tol);
     try std.testing.expectApproxEqAbs(scalar.x_max, simd.x_max, bound_tol);
@@ -1023,14 +1017,14 @@ test "one-pixel fixed spacing resolves a smooth between-sample radial minimum" {
     camera.pixels_num = .{ 2000, 2000 };
     camera.principal_point_px = .{ 1000, 1000 };
     camera.pixels_size = .{ 0.001, 0.001 };
-    const rect = distortbounds.DistortBounds{
+    const rect = luca.distortbounds.DistortBounds{
         .x_min = 1600.0,
         .x_max = 1700.0,
         .y_min = 560.3,
         .y_max = 1560.3,
     };
-    const scalar = distortbounds.sampleRectEdgesScalar(&camera, rect, 1.0);
-    const simd = distortbounds.sampleRectEdgesSIMD(&camera, rect, 1.0);
+    const scalar = luca.distortbounds.sampleRectEdgesScalar(&camera, rect, 1.0);
+    const simd = luca.distortbounds.sampleRectEdgesSIMD(&camera, rect, 1.0);
     const exact_min: F = 1000.0 + 1000.0 * 0.6 * (1.0 + 0.3 * 0.6 * 0.6);
     const error_limit: F = if (F == f32) 0.002 else 0.0001;
     try std.testing.expect(scalar.x_min >= exact_min - error_limit);
@@ -1361,7 +1355,7 @@ test "calcVisibleNodeBBoxHighOrd noninvertible_z" {
 
 test "calcVisibleNodeBBoxTri3 distorted_on_screen_shift" {
     const allocator = std.testing.allocator;
-    const distort = cameramodels.DistortModel{
+    const distort = luca.DistortModel{
         .brown_con = .{
             .k1 = 0.05,
             .k2 = 0.0,
@@ -1400,7 +1394,7 @@ test "calcVisibleNodeBBoxTri3 distorted_on_screen_shift" {
 
 test "calcVisibleNodeBBoxTri3 distorted_off_screen_shift" {
     const allocator = std.testing.allocator;
-    const distort = cameramodels.DistortModel{
+    const distort = luca.DistortModel{
         .brown_con = .{
             .k1 = 0.0,
             .k2 = 0.0,
@@ -1445,7 +1439,7 @@ test "calcVisibleNodeBBoxTri3 distorted_off_screen_shift" {
 }
 
 test "high_order_distorted_hull_shift" {
-    const distort = cameramodels.DistortModel{
+    const distort = luca.DistortModel{
         .brown_con = .{
             .k1 = 0.0,
             .k2 = 0.0,
@@ -1488,7 +1482,7 @@ test "high_order_distorted_hull_shift" {
 
 test "calcVisibleNodeBBoxHighOrd distorted_off_screen_shift" {
     const allocator = std.testing.allocator;
-    const distort = cameramodels.DistortModel{
+    const distort = luca.DistortModel{
         .brown_con = .{
             .k1 = 0.2,
             .k2 = 0.0,
@@ -1524,7 +1518,7 @@ test "calcVisibleNodeBBoxHighOrd distorted_off_screen_shift" {
 
 test "calcVisibleNodeBBoxHighOrd backface_uses_ideal_pinhole" {
     const allocator = std.testing.allocator;
-    const distort = try cameramodels.DistortModel.init(.{
+    const distort = try luca.DistortModel.init(.{
         .brown_con_ext = .{
             .k1 = -0.2,
             .k2 = 0.05,
@@ -1585,7 +1579,7 @@ test "single-root hull modes select ideal binning bounds before distortion" {
     try std.testing.expectEqual(@as(i32, 7), bbox.y_max);
 
     const distorted = initTestCullCameraManual(.{ .brown_con = .{ .k1 = 2 } });
-    const sensor: distortbounds.DistortBounds = .{
+    const sensor: luca.distortbounds.DistortBounds = .{
         .x_min = 0,
         .x_max = 10,
         .y_min = 0,
@@ -1619,7 +1613,7 @@ test "single-root hull modes select ideal binning bounds before distortion" {
         true,
         null,
     ).?;
-    const expected = distortbounds.sampleRectEdges(&distorted, .{
+    const expected = luca.distortbounds.sampleRectEdges(&distorted, .{
         .x_min = 3.5,
         .x_max = 6.5,
         .y_min = 3.5,

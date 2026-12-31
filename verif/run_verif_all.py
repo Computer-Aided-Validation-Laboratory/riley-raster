@@ -21,6 +21,7 @@ if __name__ == "__main__":
     parser.add_argument("--smoke", action="store_true", default=p.SMOKE_MODE)
     parser.add_argument("--case", action="append", choices=TAGS)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--accuracy-px", type=float)
     args = parser.parse_args()
     cases = [case for case in TAGS if case in (args.case or p.RUN_CASES)]
     preflight(cases)
@@ -34,6 +35,8 @@ if __name__ == "__main__":
             cmd.extend(("--output", str(args.output.resolve())))
         if args.smoke:
             cmd.append("--smoke")
+        if args.accuracy_px is not None:
+            cmd.extend(("--accuracy-px", str(args.accuracy_px)))
         try:
             subprocess.run(cmd, cwd=ROOT, check=True)
             code = 0
