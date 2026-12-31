@@ -158,6 +158,15 @@ class BenchmarkHarnessTests(unittest.TestCase):
             self.assertEqual(metadata["precision"], "f64")
             self.assertTrue((outputs[0] / "stderr.txt").is_file())
 
+    def test_geom_geomsweep_experiment(self):
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            main("geom", ["--experiment", "geomsweep", "--dry-run"])
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines), 4)
+        for line, size in zip(lines, ("1e2", "1e3", "1e4", "1e5")):
+            self.assertIn(f"--data-suffix geom_{size}", line)
+            self.assertIn("--shader-subset paper", line)
+
     def test_study_receives_runs_and_native_options(self):
         with patch("benchmark_harness.subprocess.run") as run, contextlib.redirect_stdout(io.StringIO()):
             main("multiroot_raster", ["--study", "--runs", "1", "--", "--quick"])
