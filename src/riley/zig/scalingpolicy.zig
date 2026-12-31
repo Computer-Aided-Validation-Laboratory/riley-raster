@@ -19,11 +19,11 @@ const l2_safety_margin = 0.8;
 const F = buildconfig.F;
 
 fn bytesPerSubpixelForF64() comptime_int {
-    return 154;
+    return 64;
 }
 
 fn bytesPerSubpixelForF32() comptime_int {
-    return 86;
+    return 36;
 }
 
 const bytes_per_subpixel = switch (F) {

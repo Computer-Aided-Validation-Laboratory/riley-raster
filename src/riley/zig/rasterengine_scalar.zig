@@ -103,10 +103,13 @@ pub fn resetSubpxScratch(
     subpx_scratch: *SubpxScratchBuffs,
     subpx_tile_size: usize,
     background_value: F,
+    has_psf: bool,
 ) void {
     @memset(subpx_scratch.inv_z, -std.math.inf(F));
     @memset(subpx_scratch.image.slice, background_value);
-    @memset(subpx_scratch.filter_tmp.slice, background_value);
+    if (has_psf) {
+        @memset(subpx_scratch.filter_tmp.slice, background_value);
+    }
     @memset(subpx_scratch.touched_min_x, subpx_tile_size);
     @memset(subpx_scratch.touched_max_x, 0);
 }

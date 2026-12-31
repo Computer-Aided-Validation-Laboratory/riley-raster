@@ -211,6 +211,7 @@ fn rasterTileLoc(
         subpx_scratch,
         subpx_tile_size,
         ctx_rast.camera.background_value,
+        ctx_rast.camera.prep_psf.hasFilter(),
     );
 
     const result = try rasterengine_common.rasterTileCore(

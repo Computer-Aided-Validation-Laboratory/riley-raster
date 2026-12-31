@@ -98,7 +98,6 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
     )
     default_runs = (
         30 if name in ("multiroot_raster", "multiroot_meshes")
-        else 10 if name == "dicrep"
         else 5
     )
     runs = args.runs or (1 if args.profile == "smoke" else default_runs)
