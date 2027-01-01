@@ -151,17 +151,6 @@ pub inline fn fillElemSIMD(
 // Texture Shader
 // --------------------------------------------------------------------------------------
 
-fn texSimdInterpMode(
-    comptime C: comptime_int,
-    comptime samp_cfg: luca.TexSampConfig,
-) buildconfig.SimdTexInterpMode {
-    return buildconfig.TexSIMDPolicy.resolve(
-        C,
-        samp_cfg.sample == .linear,
-        samp_cfg.mode == .lut or samp_cfg.mode == .lut_lerp,
-    );
-}
-
 pub inline fn fillTexClipSIMD(
     comptime N: usize,
     comptime T: type,
@@ -182,24 +171,14 @@ pub inline fn fillTexClipSIMD(
         v_tex_v += v_weights[nn] * @as(VecSF, @splat(shader_buf.data[N + nn]));
     }
 
-    const sampled_vecs = switch (comptime texSimdInterpMode(C, samp_cfg)) {
-        .inner => luca.textureops.sampLanes(
-            C,
-            samp_cfg,
-            v_mask_active,
-            shader.tex,
-            v_tex_u,
-            v_tex_v,
-        ),
-        .over_pixels => luca.textureops.sampWideMasked(
-            C,
-            samp_cfg,
-            v_mask_active,
-            shader.tex,
-            v_tex_u,
-            v_tex_v,
-        ),
-    };
+    const sampled_vecs = luca.textureops.sampWideMasked(
+        C,
+        samp_cfg,
+        v_mask_active,
+        shader.tex,
+        v_tex_u,
+        v_tex_v,
+    );
 
     inline for (0..C) |ch| {
         const v_final = sampled_vecs[ch] *
@@ -241,37 +220,14 @@ pub inline fn fillTexPerspSIMD(
     v_tex_u *= v_subpx_z;
     v_tex_v *= v_subpx_z;
 
-    const sampled_vecs = switch (comptime texSimdInterpMode(
+    const sampled_vecs = luca.textureops.sampWideMasked(
         C,
         samp_cfg,
-    )) {
-        .inner => if (comptime N == 3)
-            luca.textureops.sampLanesTri3(
-                C,
-                samp_cfg,
-                v_mask_active,
-                shader.tex,
-                v_tex_u,
-                v_tex_v,
-            )
-        else
-            luca.textureops.sampLanes(
-                C,
-                samp_cfg,
-                v_mask_active,
-                shader.tex,
-                v_tex_u,
-                v_tex_v,
-            ),
-        .over_pixels => luca.textureops.sampWideMasked(
-            C,
-            samp_cfg,
-            v_mask_active,
-            shader.tex,
-            v_tex_u,
-            v_tex_v,
-        ),
-    };
+        v_mask_active,
+        shader.tex,
+        v_tex_u,
+        v_tex_v,
+    );
 
     inline for (0..C) |ch| {
         const v_final = sampled_vecs[ch] * v_splat_mul + v_splat_add;

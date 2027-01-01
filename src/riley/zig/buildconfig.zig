@@ -93,31 +93,7 @@ pub const NewtonMode = config.newton_solver_mode;
 pub const SimdMode = buildoptions.SimdMode;
 pub const TolTuning = buildoptions.TolTuning;
 
-pub const SimdTexInterpMode = enum {
-    inner,
-    over_pixels,
-};
-
 pub const NewtonSolverMode = buildoptions.NewtonSolverMode;
-
-pub const TexSIMDPolicy = struct {
-    pub fn resolve(
-        comptime channels: comptime_int,
-        comptime is_linear: bool,
-        comptime uses_lut: bool,
-    ) SimdTexInterpMode {
-        if (is_linear) {
-            return .over_pixels;
-        }
-        if (channels == 1) {
-            if (uses_lut) {
-                return .inner;
-            }
-            return .over_pixels;
-        }
-        return .inner;
-    }
-};
 
 // --------------------------------------------------------------------------------------
 // Public Entry-Point Func
@@ -362,36 +338,3 @@ comptime {
 // --------------------------------------------------------------------------------------
 // Tests
 // --------------------------------------------------------------------------------------
-
-test "TexSIMDPolicy resolves tex cases" {
-    const expectEqual = std.testing.expectEqual;
-
-    try expectEqual(
-        SimdTexInterpMode.over_pixels,
-        TexSIMDPolicy.resolve(1, true, false),
-    );
-    try expectEqual(
-        SimdTexInterpMode.inner,
-        TexSIMDPolicy.resolve(1, false, true),
-    );
-    try expectEqual(
-        SimdTexInterpMode.inner,
-        TexSIMDPolicy.resolve(1, false, true),
-    );
-    try expectEqual(
-        SimdTexInterpMode.over_pixels,
-        TexSIMDPolicy.resolve(1, false, false),
-    );
-    try expectEqual(
-        SimdTexInterpMode.over_pixels,
-        TexSIMDPolicy.resolve(3, true, false),
-    );
-    try expectEqual(
-        SimdTexInterpMode.inner,
-        TexSIMDPolicy.resolve(3, false, true),
-    );
-    try expectEqual(
-        SimdTexInterpMode.inner,
-        TexSIMDPolicy.resolve(3, false, false),
-    );
-}
