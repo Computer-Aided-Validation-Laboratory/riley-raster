@@ -1,0 +1,130 @@
+{
+  "dims": 2,
+  "use_plasticity": false,
+  "local_notch_refinement": false,
+  "mesh_ref_levels": [
+    1,
+    4,
+    12,
+    32
+  ],
+  "elem_types": [
+    "tri3",
+    "tri6",
+    "quad4",
+    "quad8",
+    "quad9"
+  ],
+  "cases": {
+    "tri3": {
+      "1": {
+        "stem": "platenotch_2d_elas_unif_tri3_ref1",
+        "num_elems": 209,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_tri3_ref1"
+      },
+      "4": {
+        "stem": "platenotch_2d_elas_unif_tri3_ref4",
+        "num_elems": 2038,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_tri3_ref4"
+      },
+      "12": {
+        "stem": "platenotch_2d_elas_unif_tri3_ref12",
+        "num_elems": 16541,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_tri3_ref12"
+      },
+      "32": {
+        "stem": "platenotch_2d_elas_unif_tri3_ref32",
+        "num_elems": 112281,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_tri3_ref32"
+      }
+    },
+    "tri6": {
+      "1": {
+        "stem": "platenotch_2d_elas_unif_tri6_ref1",
+        "num_elems": 209,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_tri6_ref1"
+      },
+      "4": {
+        "stem": "platenotch_2d_elas_unif_tri6_ref4",
+        "num_elems": 2038,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_tri6_ref4"
+      },
+      "12": {
+        "stem": "platenotch_2d_elas_unif_tri6_ref12",
+        "num_elems": 16553,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_tri6_ref12"
+      },
+      "32": {
+        "stem": "platenotch_2d_elas_unif_tri6_ref32",
+        "num_elems": 112205,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_tri6_ref32"
+      }
+    },
+    "quad4": {
+      "1": {
+        "stem": "platenotch_2d_elas_unif_quad4_ref1",
+        "num_elems": 480,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad4_ref1"
+      },
+      "4": {
+        "stem": "platenotch_2d_elas_unif_quad4_ref4",
+        "num_elems": 4012,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad4_ref4"
+      },
+      "12": {
+        "stem": "platenotch_2d_elas_unif_quad4_ref12",
+        "num_elems": 31780,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad4_ref12"
+      },
+      "32": {
+        "stem": "platenotch_2d_elas_unif_quad4_ref32",
+        "num_elems": 220956,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad4_ref32"
+      }
+    },
+    "quad8": {
+      "1": {
+        "stem": "platenotch_2d_elas_unif_quad8_ref1",
+        "num_elems": 474,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad8_ref1"
+      },
+      "4": {
+        "stem": "platenotch_2d_elas_unif_quad8_ref4",
+        "num_elems": 4008,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad8_ref4"
+      },
+      "12": {
+        "stem": "platenotch_2d_elas_unif_quad8_ref12",
+        "num_elems": 31784,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad8_ref12"
+      },
+      "32": {
+        "stem": "platenotch_2d_elas_unif_quad8_ref32",
+        "num_elems": 221040,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad8_ref32"
+      }
+    },
+    "quad9": {
+      "1": {
+        "stem": "platenotch_2d_elas_unif_quad9_ref1",
+        "num_elems": 476,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad9_ref1"
+      },
+      "4": {
+        "stem": "platenotch_2d_elas_unif_quad9_ref4",
+        "num_elems": 3996,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad9_ref4"
+      },
+      "12": {
+        "stem": "platenotch_2d_elas_unif_quad9_ref12",
+        "num_elems": 31720,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad9_ref12"
+      },
+      "32": {
+        "stem": "platenotch_2d_elas_unif_quad9_ref32",
+        "num_elems": 221052,
+        "csv_dir": "riley_csv/platenotch_2d_elas_unif_quad9_ref32"
+      }
+    }
+  }
+}

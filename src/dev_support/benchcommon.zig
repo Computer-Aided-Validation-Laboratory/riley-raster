@@ -495,6 +495,8 @@ pub const BenchRenderDefaults = struct {
     distort: DistortParams = .none,
     psf: luca.PointSpreadFunc = .{ .pixel_box = .{} },
     shader_path: BenchShaderPath = .direct,
+    speckle_disk_radius: F = @floatCast(0.02),
+    uv_rot_deg: F = 0.0,
 };
 
 pub const RunMode = enum { all, element, texture, interpolator };
@@ -662,6 +664,20 @@ pub fn extractFirstFrameImage(
     return image;
 }
 
+fn rotateUVsInPlace(uvs: anytype, deg: F) void {
+    if (deg == 0.0) return;
+    const rad: F = deg * (@as(F, std.math.pi) / @as(F, 180.0));
+    const cos_t: F = @cos(rad);
+    const sin_t: F = @sin(rad);
+    const num_nodes = uvs.dims[0];
+    for (0..num_nodes) |nn| {
+        const du = uvs.get(&[_]usize{ nn, 0 }) - @as(F, 0.5);
+        const dv = uvs.get(&[_]usize{ nn, 1 }) - @as(F, 0.5);
+        uvs.set(&[_]usize{ nn, 0 }, @as(F, 0.5) + du * cos_t - dv * sin_t);
+        uvs.set(&[_]usize{ nn, 1 }, @as(F, 0.5) + du * sin_t + dv * cos_t);
+    }
+}
+
 pub fn loadBenchmarkMeshInput(
     comptime T: type,
     allocator: std.mem.Allocator,
@@ -673,6 +689,8 @@ pub fn loadBenchmarkMeshInput(
     data_dir: []const u8,
     texture_grey: luca.TexDataFix(T, 1),
     texture_rgb: luca.TexDataFix(T, 3),
+    speckle_disk_radius: F,
+    uv_rot_deg: F,
 ) !luca.MeshInput {
     const coord_path = try std.fs.path.join(allocator, &[_][]const u8{
         data_dir,
@@ -789,13 +807,14 @@ pub fn loadBenchmarkMeshInput(
                 } };
             },
             .tex8_grey => blk_t: {
-                const uvs_raw = try loadNDArrayFromCSV(
+                var uvs_raw = try loadNDArrayFromCSV(
                     allocator,
                     io,
                     uv_path,
                     2,
                     false,
                 );
+                rotateUVsInPlace(&uvs_raw, uv_rot_deg);
                 if (T == u8) {
                     break :blk_t .{ .tex_u8 = .{
                         .uvs = .{ .nodal = uvs_raw },
@@ -837,18 +856,19 @@ pub fn loadBenchmarkMeshInput(
                 } };
             },
             .speckle_disk => blk_s: {
-                const uvs_raw = try loadNDArrayFromCSV(
+                var uvs_raw = try loadNDArrayFromCSV(
                     allocator,
                     io,
                     uv_path,
                     2,
                     false,
                 );
+                rotateUVsInPlace(&uvs_raw, uv_rot_deg);
                 break :blk_s .{ .speckle = .{
                     .uvs = .{ .nodal = uvs_raw },
                     .params = .{ .disk = .{
                         .coverage = @floatCast(0.5),
-                        .radius = @floatCast(0.02),
+                        .radius = speckle_disk_radius,
                         .edge_softness = @floatCast(0.0),
                     } },
                     .bits = 8,
@@ -1039,6 +1059,8 @@ fn runBenchmarkInternal(
         data_dir,
         texture_grey,
         texture_rgb,
+        render_defaults.speckle_disk_radius,
+        render_defaults.uv_rot_deg,
     );
     const base_source: luca.PipeSourceInput = if (calcOutputChannels(shader_type) == 3)
         mesh_input.shaders.rgb_pipe.?.stages[0].shader.shader

@@ -55,7 +55,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--out-root",
         type=pathlib.Path,
-        default=pathlib.Path("out/bench_stats_buffer_psf"),
+        default=pathlib.Path("out/benchmarks/buffer_psf"),
     )
     parser.add_argument("--elements-per-type", type=int, default=24)
     parser.add_argument("--width", type=int, default=512)

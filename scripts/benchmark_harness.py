@@ -111,7 +111,7 @@ def main(name: str | None = None, argv: list[str] | None = None) -> int:
                 "--warmup", "0", "--sub-sample", "1",
             ]
     else:
-        default_threads = "6" if name == "dicrep" else "1"
+        default_threads = "6" if name in ("dicfull", "dicnotch") else "1"
         command += [
             "--total-threads", default_threads,
             "--image-out-dir", "",

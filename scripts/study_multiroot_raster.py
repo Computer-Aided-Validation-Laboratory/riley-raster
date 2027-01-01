@@ -28,7 +28,7 @@ import statistics
 
 ROOT = repo_root()
 # Default workload. Synthetic scenes place four element types over a sensor grid.
-DEFAULT_OUT_ROOT = pathlib.Path("out/bench_stats_multiroot_raster")
+DEFAULT_OUT_ROOT = pathlib.Path("out/benchmarks/multiroot_raster")
 DEFAULT_ELEMENTS_PER_TYPE = 24
 DEFAULT_WIDTH = 512
 DEFAULT_HEIGHT = 512

@@ -568,9 +568,14 @@ pub fn build(b: *std.Build) void {
             .source_path = "src/bench_geom.zig",
         },
         .{
-            .step_name = "bench-dicrep",
-            .description = "Run the representative DIC benchmark",
-            .source_path = "src/bench_dicrep.zig",
+            .step_name = "bench-dicfull",
+            .description = "Run the full-plate DIC benchmark",
+            .source_path = "src/bench_dicfull.zig",
+        },
+        .{
+            .step_name = "bench-dicnotch",
+            .description = "Run the notched-plate DIC benchmark",
+            .source_path = "src/bench_dicnotch.zig",
         },
         .{
             .step_name = "bench-sphere2000",

@@ -10,4 +10,4 @@
 from benchmark_harness import main
 
 if __name__ == "__main__":
-    raise SystemExit(main("dicrep"))
+    raise SystemExit(main("dicfull"))
