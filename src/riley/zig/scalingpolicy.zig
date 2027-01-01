@@ -189,13 +189,73 @@ pub fn frameBatchSize(
     return @min(@as(usize, frames_in_flight), jobs_num);
 }
 
-pub fn tileSize(
+pub const ScratchSizeParams = struct {
+    fields_num: u8 = 1,
+    use_multiroot: bool = false,
+    child_scratch: bool = false,
+    needs_gather_fallback: bool = false,
+};
+
+pub fn estimateTileScratchBytes(
+    subpx_tile_size: usize,
+    params: ScratchSizeParams,
+) usize {
+    const subpx_total = subpx_tile_size * subpx_tile_size;
+    if (comptime buildconfig.config.simd == .off) {
+        const inv_z_b = subpx_total * @sizeOf(F);
+        const img_b = subpx_total * @as(usize, params.fields_num) * @sizeOf(F);
+        const filter_b = img_b;
+        const ideal_b = subpx_total * 2 * @sizeOf(F);
+        const row_b = subpx_tile_size * 2 * @sizeOf(usize);
+        return inv_z_b + img_b + filter_b + ideal_b + row_b;
+    }
+
+    const S = buildconfig.SimdWidth;
+    const padded = std.mem.alignForward(usize, subpx_total, S);
+    const padded_s = padded + S;
+    const fields_u: usize = @as(usize, params.fields_num);
+
+    const inv_z_b = padded_s * @sizeOf(F);
+    const img_b = padded_s * fields_u * @sizeOf(F);
+    const filter_b = padded_s * fields_u * @sizeOf(F);
+    const ideal_b = padded_s * 2 * @sizeOf(F);
+    const row_b = subpx_tile_size * 2 * @sizeOf(usize);
+
+    const alloc_chunks = (comptime buildconfig.NewtonSimdStrat == .gather) or
+        params.needs_gather_fallback;
+    const alloc_deferred = (comptime buildconfig.NewtonSimdStrat == .gather) or
+        params.use_multiroot or params.needs_gather_fallback;
+
+    const chunk_size = (2 * S + 1) * @sizeOf(usize) + 4 * S * @sizeOf(F);
+    const chunk_count = if (alloc_chunks)
+        @divFloor(padded + (S - 1), S) + 1
+    else
+        0;
+    const chunks_b = chunk_count * chunk_size;
+
+    const deferred_b = if (alloc_deferred)
+        padded_s * (@sizeOf(bool) + 2 * @sizeOf(F))
+    else
+        0;
+
+    const multi_b = if (params.use_multiroot)
+        padded * (@sizeOf(F) + @sizeOf(u32))
+    else
+        0;
+    const cert_b = if (F == f64 and params.child_scratch) padded else 0;
+
+    return inv_z_b + img_b + filter_b + ideal_b + row_b +
+        chunks_b + deferred_b + multi_b + cert_b;
+}
+
+pub fn tileSizeForConfig(
     tile_size_override: ?u16,
     tile_size_min: u16,
     tile_size_max: u16,
     pixels_num: [2]u32,
     sub_sample: u32,
     halo_px: u16,
+    params: ScratchSizeParams,
 ) u16 {
     if (tile_size_override) |tile_size| {
         return tile_size;
@@ -218,18 +278,48 @@ pub fn tileSize(
     );
 
     const min_tile_size = @max(@as(u16, 1), tile_size_min);
+    const l2_budget: usize = @intFromFloat(
+        @as(f64, l2_cache_size_bytes) * l2_safety_margin,
+    );
 
     while (tile_size > min_tile_size) {
         const tile_size_u: usize = @intCast(tile_size);
         const eff_tile_size_u = tile_size_u + 2 * @as(usize, halo_px);
-        const subpx_per_tile = eff_tile_size_u * eff_tile_size_u * sub_samp * sub_samp;
-        if (subpx_per_tile <= targ_subpx_per_tile) {
-            break;
+        if (comptime buildconfig.TileSizing == .strategy_aware) {
+            const subpx_tile_size = eff_tile_size_u * sub_samp;
+            if (estimateTileScratchBytes(subpx_tile_size, params) <= l2_budget) {
+                break;
+            }
+        } else {
+            const subpx_per_tile = eff_tile_size_u * eff_tile_size_u *
+                sub_samp * sub_samp;
+            if (subpx_per_tile <= targ_subpx_per_tile) {
+                break;
+            }
         }
         tile_size = @max(min_tile_size, tile_size / 2);
     }
 
     return tile_size;
+}
+
+pub fn tileSize(
+    tile_size_override: ?u16,
+    tile_size_min: u16,
+    tile_size_max: u16,
+    pixels_num: [2]u32,
+    sub_sample: u32,
+    halo_px: u16,
+) u16 {
+    return tileSizeForConfig(
+        tile_size_override,
+        tile_size_min,
+        tile_size_max,
+        pixels_num,
+        sub_sample,
+        halo_px,
+        .{},
+    );
 }
 
 pub fn geometryWorkers(

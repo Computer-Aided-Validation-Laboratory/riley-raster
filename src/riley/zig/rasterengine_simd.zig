@@ -94,11 +94,18 @@ pub fn initSubpxScratch(
     subpx_tile_size: usize,
     use_multiroot: bool,
     child_scratch: bool,
+    needs_gather_fallback: bool,
 ) !SubpxScratchBuffs {
     const subpx_tile_total = subpx_tile_size * subpx_tile_size;
     // Rounds up to the nearest multiple of S for align
     const subpx_tile_total_padded = std.mem.alignForward(usize, subpx_tile_total, S);
     const mem_align = std.mem.Alignment.@"64";
+
+    const alloc_chunks = (comptime buildconfig.NewtonSimdStrat == .gather) or
+        needs_gather_fallback;
+    const alloc_deferred_winners = (comptime buildconfig.NewtonSimdStrat == .gather) or
+        use_multiroot or needs_gather_fallback;
+    const deferred_len = if (alloc_deferred_winners) subpx_tile_total_padded + S else 0;
 
     const subpx_inv_z_scratch = try arena_alloc.alignedAlloc(
         F,
@@ -109,19 +116,19 @@ pub fn initSubpxScratch(
     const subpx_mask_scratch = try arena_alloc.alignedAlloc(
         bool,
         mem_align,
-        subpx_tile_total_padded + S,
+        deferred_len,
     );
 
     const subpx_xi_scratch = try arena_alloc.alignedAlloc(
         F,
         mem_align,
-        subpx_tile_total_padded + S,
+        deferred_len,
     );
 
     const subpx_eta_scratch = try arena_alloc.alignedAlloc(
         F,
         mem_align,
-        subpx_tile_total_padded + S,
+        deferred_len,
     );
 
     const subpx_img_mem = try arena_alloc.alignedAlloc(
@@ -145,7 +152,10 @@ pub fn initSubpxScratch(
         subpx_tile_total_padded + S,
     );
 
-    const subpx_simd_chunk_count = @divFloor(subpx_tile_total_padded + (S - 1), S) + 1;
+    const subpx_simd_chunk_count = if (alloc_chunks)
+        @divFloor(subpx_tile_total_padded + (S - 1), S) + 1
+    else
+        0;
     const subpx_simd_chunks = try arena_alloc.alloc(
         SubpxSimdChunk,
         subpx_simd_chunk_count,
@@ -1107,25 +1117,81 @@ fn rasterNewtonSIMDImpl(
 
             if (!@reduce(.Or, v_mask_active)) continue;
 
-            if (can_stream_dense and @reduce(.And, v_mask_active)) {
+            const is_full_active = @reduce(.And, v_mask_active);
+            const stream_packet = can_stream_dense and
+                (is_full_active or (comptime buildconfig.NewtonSimdStrat == .flush));
+
+            if (stream_packet) {
                 const v_xi_seed: VecSF = xi_arr;
                 const v_eta_seed: VecSF = eta_arr;
-                const result = GeomKern.solveWeightsNewtonSIMD(
-                    buildconfig.config.raster_newton_iter_max,
-                    nodes_coords,
-                    ideal.x,
-                    ideal.y,
-                    v_xi_seed,
-                    v_eta_seed,
-                    subpx_dom.x_off,
-                    subpx_dom.y_off,
-                    null,
-                );
+                const result = if (is_full_active) blk: {
+                    ctx_report.recordSolverCalls(S);
+                    break :blk GeomKern.solveWeightsNewtonSIMD(
+                        buildconfig.config.raster_newton_iter_max,
+                        nodes_coords,
+                        ideal.x,
+                        ideal.y,
+                        v_xi_seed,
+                        v_eta_seed,
+                        subpx_dom.x_off,
+                        subpx_dom.y_off,
+                        null,
+                    );
+                } else blk: {
+                    const first_active = std.simd.firstTrue(v_mask_active).?;
+                    const ix_arr: [S]F = ideal.x;
+                    const iy_arr: [S]F = ideal.y;
+                    const v_x_safe = @select(
+                        F,
+                        v_mask_active,
+                        ideal.x,
+                        @as(VecSF, @splat(ix_arr[first_active])),
+                    );
+                    const v_y_safe = @select(
+                        F,
+                        v_mask_active,
+                        ideal.y,
+                        @as(VecSF, @splat(iy_arr[first_active])),
+                    );
+                    const v_xi_safe = @select(
+                        F,
+                        v_mask_active,
+                        v_xi_seed,
+                        @as(VecSF, @splat(xi_arr[first_active])),
+                    );
+                    const v_eta_safe = @select(
+                        F,
+                        v_mask_active,
+                        v_eta_seed,
+                        @as(VecSF, @splat(eta_arr[first_active])),
+                    );
+                    const v_act_one: VecSU8 = @splat(1);
+                    const v_act_zero: VecSU8 = @splat(0);
+                    const v_act_cnt = @select(u8, v_mask_active, v_act_one, v_act_zero);
+                    ctx_report.recordSolverCalls(@intCast(@reduce(.Add, v_act_cnt)));
+                    break :blk GeomKern.solveWeightsNewtonSIMD(
+                        buildconfig.config.raster_newton_iter_max,
+                        nodes_coords,
+                        v_x_safe,
+                        v_y_safe,
+                        v_xi_safe,
+                        v_eta_safe,
+                        subpx_dom.x_off,
+                        subpx_dom.y_off,
+                        null,
+                    );
+                };
 
                 ctx_report.recordSolverIters(@intCast(@reduce(.Add, result.v_iters)));
-                ctx_report.recordSolverCalls(S);
 
-                const v_fail_mask = !result.v_mask;
+                const v_converged_mask = if (is_full_active)
+                    result.v_mask
+                else
+                    v_mask_active & result.v_mask;
+                const v_fail_mask = if (is_full_active)
+                    !result.v_mask
+                else
+                    v_mask_active & !result.v_mask;
                 if (@reduce(.Or, v_fail_mask)) {
                     const v_fail_one: VecSU8 = @splat(1);
                     const v_fail_zero: VecSU8 = @splat(0);
@@ -1140,17 +1206,17 @@ fn rasterNewtonSIMDImpl(
                     );
                 }
 
-                if (@reduce(.Or, result.v_mask)) {
+                if (@reduce(.Or, v_converged_mask)) {
                     var v_xi_valid = result.v_xi_out;
                     var v_eta_valid = result.v_eta_out;
-                    if (!@reduce(.And, result.v_mask)) {
-                        const first = std.simd.firstTrue(result.v_mask).?;
+                    if (!@reduce(.And, v_converged_mask)) {
+                        const first = std.simd.firstTrue(v_converged_mask).?;
                         const xi_out_arr: [S]F = v_xi_valid;
                         const eta_out_arr: [S]F = v_eta_valid;
                         const v_first_xi: VecSF = @splat(xi_out_arr[first]);
                         const v_first_eta: VecSF = @splat(eta_out_arr[first]);
-                        v_xi_valid = @select(F, result.v_mask, v_xi_valid, v_first_xi);
-                        v_eta_valid = @select(F, result.v_mask, v_eta_valid, v_first_eta);
+                        v_xi_valid = @select(F, v_converged_mask, v_xi_valid, v_first_xi);
+                        v_eta_valid = @select(F, v_converged_mask, v_eta_valid, v_first_eta);
                     }
 
                     var v_weights: [N]VecSF = undefined;
@@ -1171,7 +1237,7 @@ fn rasterNewtonSIMDImpl(
                         subpx_scratch.inv_z,
                         scratch_idx,
                     );
-                    const v_depth_mask = result.v_mask &
+                    const v_depth_mask = v_converged_mask &
                         (v_inv_z + v_depth_tol >= v_old_inv_z);
 
                     if (@reduce(.Or, v_depth_mask)) {

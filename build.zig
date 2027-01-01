@@ -51,6 +51,16 @@ pub fn build(b: *std.Build) void {
             "newton-solver",
             "Newton solver mode: fast or robust",
         ) orelse defaults.newton_solver,
+        .newton_simd_strat = b.option(
+            buildoptions.NewtonSIMDStrat,
+            "newton-simd-strat",
+            "Newton SIMD irregular packet strategy: gather or flush",
+        ) orelse defaults.newton_simd_strat,
+        .tile_sizing = b.option(
+            buildoptions.TileSizingMode,
+            "tile-sizing",
+            "Tile sizing policy: legacy or strategy_aware",
+        ) orelse defaults.tile_sizing,
         .tol_tuning = b.option(
             buildoptions.TolTuning,
             "tol-tuning",

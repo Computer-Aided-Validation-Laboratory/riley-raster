@@ -1511,14 +1511,25 @@ fn prepareFrameContext(
     ctx: *FrameContext,
 ) !void {
     _ = group_alloc;
+    const use_multiroot = input.config.advanced.solver.mode != .singleroot;
+    const oneroot_cfg = input.config.advanced.solver.oneroot;
+    const scratch_params = scalingpolicy.ScratchSizeParams{
+        .fields_num = input.num_fields,
+        .use_multiroot = use_multiroot,
+        .child_scratch = use_multiroot and
+            input.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
+        .needs_gather_fallback = (oneroot_cfg.newton_seed_mode == .hull) or
+            (oneroot_cfg.newton_seed_reuse != .off),
+    };
     ctx.actual_tile_size = switch (input.config.advanced.raster.buffer_mode) {
-        .tile_local => scalingpolicy.tileSize(
+        .tile_local => scalingpolicy.tileSizeForConfig(
             input.config.advanced.raster.tile_size_override,
             input.config.advanced.raster.tile_size_min,
             input.config.advanced.raster.tile_size_max,
             input.camera.pixels_num,
             input.camera.sub_sample,
             input.camera.prep_psf.halo_px,
+            scratch_params,
         ),
         .global_subpx_full, .global_subpx_stripe => blk: {
             const requested_subpx =

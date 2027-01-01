@@ -436,6 +436,12 @@ pub fn writeBenchmarkConfig(
     try writer.print("build_simd={s}\n", .{
         @tagName(buildconfig.config.simd),
     });
+    try writer.print("build_newton_simd_strat={s}\n", .{
+        @tagName(buildconfig.NewtonSimdStrat),
+    });
+    try writer.print("build_tile_sizing={s}\n", .{
+        @tagName(buildconfig.TileSizing),
+    });
     try writer.print("build_simd_vector_width={d}\n", .{
         buildconfig.config.simd_vec_width,
     });

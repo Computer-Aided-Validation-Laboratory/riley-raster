@@ -49,6 +49,7 @@ pub const BenchArgs = struct {
     pixels_num: [2]u32,
     sub_sample: u32,
     runs: usize,
+    tile_size_override: ?u16 = null,
     distort: DistortMode = .none,
 };
 
@@ -232,6 +233,8 @@ pub fn parseArgsWithDefaults(
             } else if (std.mem.eql(u8, arg, "--distort")) {
                 bench_args.distort =
                     try parseEnum(DistortMode, value);
+            } else if (std.mem.eql(u8, arg, "--tile-size-override")) {
+                bench_args.tile_size_override = try parseInt(u16, value);
             } else {
                 return error.UnknownArgument;
             }
@@ -284,6 +287,7 @@ pub fn applyRasterConfig(
         .max_raster_workers_per_job = bench_args.max_raster_workers_per_job,
     };
     raster_config.advanced.solver.oneroot.hull = bench_args.hull;
+    raster_config.advanced.raster.tile_size_override = bench_args.tile_size_override;
     raster_config.save_strategy = bench_args.save_strategy;
     raster_config.output.disk_save_overlap = bench_args.disk_save_overlap;
     return raster_config;

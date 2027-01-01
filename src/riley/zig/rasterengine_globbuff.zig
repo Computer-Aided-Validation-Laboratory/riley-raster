@@ -153,6 +153,9 @@ fn rasterSceneGlobBuffImpl(
         worker_state.deinit();
     };
     const use_multiroot = ctx_rast.config.advanced.solver.mode != .singleroot;
+    const oneroot_cfg = ctx_rast.config.advanced.solver.oneroot;
+    const needs_gather_fallback = (oneroot_cfg.newton_seed_mode == .hull) or
+        (oneroot_cfg.newton_seed_reuse != .off);
     for (worker_states) |*worker_state| {
         worker_state.* = try WorkerState.init(
             arena_alloc,
@@ -160,6 +163,7 @@ fn rasterSceneGlobBuffImpl(
             rasterengine_common.tileScratchSubpxSize(ctx_rast),
             use_multiroot,
             use_multiroot and ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
+            needs_gather_fallback,
         );
         initialized_num += 1;
     }
@@ -234,6 +238,7 @@ pub const GlobalBackendScalar = struct {
         arena_alloc: std.mem.Allocator,
         fields_num: u8,
         subpx_tile_size: usize,
+        _: bool,
         _: bool,
         _: bool,
     ) !GlobalSubpxBuffsScalar {
@@ -352,6 +357,7 @@ pub const GlobalBackendSIMD = struct {
         subpx_tile_size: usize,
         use_multiroot: bool,
         child_scratch: bool,
+        needs_gather_fallback: bool,
     ) !GlobalSubpxBuffsSIMD {
         const subpx_tile_total = subpx_tile_size * subpx_tile_size;
         const subpx_tile_total_padded = std.mem.alignForward(
@@ -361,6 +367,12 @@ pub const GlobalBackendSIMD = struct {
         );
         const mem_align = std.mem.Alignment.@"64";
 
+        const alloc_chunks = (comptime cfg.newton_simd_strat == .gather) or
+            needs_gather_fallback;
+        const alloc_deferred_winners = (comptime cfg.newton_simd_strat == .gather) or
+            use_multiroot or needs_gather_fallback;
+        const deferred_len = if (alloc_deferred_winners) subpx_tile_total_padded + S else 0;
+
         const subpx_inv_z_scratch = try arena_alloc.alignedAlloc(
             F,
             mem_align,
@@ -369,17 +381,17 @@ pub const GlobalBackendSIMD = struct {
         const subpx_mask_scratch = try arena_alloc.alignedAlloc(
             bool,
             mem_align,
-            subpx_tile_total_padded + S,
+            deferred_len,
         );
         const subpx_xi_scratch = try arena_alloc.alignedAlloc(
             F,
             mem_align,
-            subpx_tile_total_padded + S,
+            deferred_len,
         );
         const subpx_eta_scratch = try arena_alloc.alignedAlloc(
             F,
             mem_align,
-            subpx_tile_total_padded + S,
+            deferred_len,
         );
 
         const empty_image_mem = try arena_alloc.alloc(F, 0);
@@ -389,8 +401,10 @@ pub const GlobalBackendSIMD = struct {
             0,
         );
 
-        const subpx_simd_chunk_count =
-            @divFloor(subpx_tile_total_padded + (S - 1), S) + 1;
+        const subpx_simd_chunk_count = if (alloc_chunks)
+            @divFloor(subpx_tile_total_padded + (S - 1), S) + 1
+        else
+            0;
         const subpx_simd_chunks = try arena_alloc.alloc(
             rasterengine_simd.SubpxSimdChunk,
             subpx_simd_chunk_count,
@@ -502,6 +516,7 @@ fn ThreadState(
             subpx_tile_size: usize,
             use_multiroot: bool,
             child_scratch: bool,
+            needs_gather_fallback: bool,
         ) !Self {
             var arena = std.heap.ArenaAllocator.init(outer_alloc);
             errdefer arena.deinit();
@@ -515,6 +530,7 @@ fn ThreadState(
                     subpx_tile_size,
                     use_multiroot,
                     child_scratch,
+                    needs_gather_fallback,
                 ),
                 .log = initThreadReportLog(report_mode),
             };
