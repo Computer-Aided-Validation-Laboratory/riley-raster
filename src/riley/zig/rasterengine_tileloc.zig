@@ -146,9 +146,6 @@ fn rasterSceneTileLocImpl(
     };
 
     const use_multiroot = ctx_rast.config.advanced.solver.mode != .singleroot;
-    const oneroot_cfg = ctx_rast.config.advanced.solver.oneroot;
-    const needs_gather_fallback = (oneroot_cfg.newton_seed_mode == .hull) or
-        (oneroot_cfg.newton_seed_reuse != .off);
     for (worker_states) |*worker_state| {
         worker_state.* = try WorkerState.init(
             arena_alloc,
@@ -156,7 +153,6 @@ fn rasterSceneTileLocImpl(
             rasterengine_common.tileScratchSubpxSize(ctx_rast),
             use_multiroot,
             use_multiroot and ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
-            needs_gather_fallback,
         );
         worker_states_initialized += 1;
     }
@@ -340,7 +336,6 @@ fn ThreadState(
             subpx_tile_size: usize,
             use_multiroot: bool,
             child_scratch: bool,
-            needs_gather_fallback: bool,
         ) !Self {
             var arena = std.heap.ArenaAllocator.init(outer_alloc);
             errdefer arena.deinit();
@@ -354,7 +349,6 @@ fn ThreadState(
                     subpx_tile_size,
                     use_multiroot,
                     child_scratch,
-                    needs_gather_fallback,
                 ),
                 .log = initThreadReportLog(report_mode),
             };

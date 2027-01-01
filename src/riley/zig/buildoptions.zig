@@ -22,16 +22,12 @@ pub const Precision = enum {
 
 pub const SimdMode = enum { off, on };
 pub const NewtonSolverMode = enum { fast, robust };
-pub const NewtonSIMDStrat = enum { gather, flush };
-pub const TileSizingMode = enum { legacy, strategy_aware };
 pub const TolTuning = enum { accurate, fast };
 
 pub const Options = struct {
     precision: Precision = .f64,
     simd: SimdMode = .on,
     newton_solver: NewtonSolverMode = .fast,
-    newton_simd_strat: NewtonSIMDStrat = .gather,
-    tile_sizing: TileSizingMode = .legacy,
     tol_tuning: TolTuning = .accurate,
     simd_vector_width: u32 = 0,
     enable_all_evaluators: bool = false,

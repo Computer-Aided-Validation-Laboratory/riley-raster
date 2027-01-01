@@ -64,7 +64,6 @@ pub fn initSubpxScratch(
     subpx_tile_size: usize,
     _: bool,
     _: bool,
-    _: bool,
 ) !SubpxScratchBuffs {
     const subpx_tile_total: usize = subpx_tile_size * subpx_tile_size;
     const subpx_inv_z_scratch = try arena_alloc.alloc(F, subpx_tile_total);

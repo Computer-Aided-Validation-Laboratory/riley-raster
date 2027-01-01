@@ -193,7 +193,6 @@ pub const ScratchSizeParams = struct {
     fields_num: u8 = 1,
     use_multiroot: bool = false,
     child_scratch: bool = false,
-    needs_gather_fallback: bool = false,
 };
 
 pub fn estimateTileScratchBytes(
@@ -221,19 +220,7 @@ pub fn estimateTileScratchBytes(
     const ideal_b = padded_s * 2 * @sizeOf(F);
     const row_b = subpx_tile_size * 2 * @sizeOf(usize);
 
-    const alloc_chunks = (comptime buildconfig.NewtonSimdStrat == .gather) or
-        params.needs_gather_fallback;
-    const alloc_deferred = (comptime buildconfig.NewtonSimdStrat == .gather) or
-        params.use_multiroot or params.needs_gather_fallback;
-
-    const chunk_size = (2 * S + 1) * @sizeOf(usize) + 4 * S * @sizeOf(F);
-    const chunk_count = if (alloc_chunks)
-        @divFloor(padded + (S - 1), S) + 1
-    else
-        0;
-    const chunks_b = chunk_count * chunk_size;
-
-    const deferred_b = if (alloc_deferred)
+    const deferred_b = if (params.use_multiroot)
         padded_s * (@sizeOf(bool) + 2 * @sizeOf(F))
     else
         0;
@@ -245,7 +232,7 @@ pub fn estimateTileScratchBytes(
     const cert_b = if (F == f64 and params.child_scratch) padded else 0;
 
     return inv_z_b + img_b + filter_b + ideal_b + row_b +
-        chunks_b + deferred_b + multi_b + cert_b;
+        deferred_b + multi_b + cert_b;
 }
 
 pub fn tileSizeForConfig(
@@ -265,37 +252,29 @@ pub fn tileSizeForConfig(
         @as(u32, 1),
         @min(pixels_num[0], pixels_num[1]),
     );
-
-    var tile_size = @max(@as(u16, 1), tile_size_max);
-    tile_size = @min(
-        tile_size,
-        @as(u16, @intCast(@min(min_sensor_dim, std.math.maxInt(u16)))),
-    );
+    const sensor_cap: u16 = @intCast(@min(min_sensor_dim, std.math.maxInt(u16)));
+    const policy_max: u16 = if (halo_px == 0) 32 else 64;
+    const max_tile_size = @min(@max(@as(u16, 1), tile_size_max), @min(sensor_cap, policy_max));
 
     const sub_samp: usize = @max(
         @as(usize, 1),
         @as(usize, @intCast(sub_sample)),
     );
 
-    const min_tile_size = @max(@as(u16, 1), tile_size_min);
+    const base_min_tile = @max(@as(u16, 1), tile_size_min);
+    const halo_floor: u16 = if (halo_px > 0 and sub_samp <= 4) 32 else 1;
+    const min_tile_size = @min(max_tile_size, @max(base_min_tile, halo_floor));
     const l2_budget: usize = @intFromFloat(
         @as(f64, l2_cache_size_bytes) * l2_safety_margin,
     );
 
+    var tile_size = max_tile_size;
     while (tile_size > min_tile_size) {
         const tile_size_u: usize = @intCast(tile_size);
         const eff_tile_size_u = tile_size_u + 2 * @as(usize, halo_px);
-        if (comptime buildconfig.TileSizing == .strategy_aware) {
-            const subpx_tile_size = eff_tile_size_u * sub_samp;
-            if (estimateTileScratchBytes(subpx_tile_size, params) <= l2_budget) {
-                break;
-            }
-        } else {
-            const subpx_per_tile = eff_tile_size_u * eff_tile_size_u *
-                sub_samp * sub_samp;
-            if (subpx_per_tile <= targ_subpx_per_tile) {
-                break;
-            }
+        const subpx_tile_size = eff_tile_size_u * sub_samp;
+        if (estimateTileScratchBytes(subpx_tile_size, params) <= l2_budget) {
+            break;
         }
         tile_size = @max(min_tile_size, tile_size / 2);
     }

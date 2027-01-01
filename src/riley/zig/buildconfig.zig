@@ -33,8 +33,6 @@ pub const BuildConfig = struct {
     shaderpipe: ShaderPipeConfig = .{},
     simd: SimdMode = default_simd,
     newton_solver_mode: NewtonSolverMode = default_newton_solver_mode,
-    newton_simd_strat: NewtonSIMDStrat = default_newton_simd_strat,
-    tile_sizing: TileSizingMode = default_tile_sizing,
     tol_tuning: TolTuning = default_tol_tuning,
     simd_vec_width: comptime_int = defaultSimdVecWidthForPrecision(F),
     max_nodal_fields: comptime_int = 8,
@@ -76,10 +74,6 @@ pub const Scalar = Scal;
 pub const default_simd: SimdMode = @field(SimdMode, @tagName(build_options.simd));
 pub const default_newton_solver_mode: NewtonSolverMode =
     @field(NewtonSolverMode, @tagName(build_options.newton_solver));
-pub const default_newton_simd_strat: NewtonSIMDStrat =
-    @field(NewtonSIMDStrat, @tagName(build_options.newton_simd_strat));
-pub const default_tile_sizing: TileSizingMode =
-    @field(TileSizingMode, @tagName(build_options.tile_sizing));
 pub const default_tol_tuning: TolTuning =
     @field(TolTuning, @tagName(build_options.tol_tuning));
 pub const enable_all_evaluators = build_options.enable_all_evaluators;
@@ -91,8 +85,6 @@ pub const config = configForPrecision(F);
 pub const SimdWidth = config.simd_vec_width;
 pub const SaveFrameBuffCount = config.save_frame_buff_count;
 pub const NewtonMode = config.newton_solver_mode;
-pub const NewtonSimdStrat = config.newton_simd_strat;
-pub const TileSizing = config.tile_sizing;
 
 // --------------------------------------------------------------------------------------
 // Public Constants & Public Types
@@ -107,8 +99,6 @@ pub const SimdTexInterpMode = enum {
 };
 
 pub const NewtonSolverMode = buildoptions.NewtonSolverMode;
-pub const NewtonSIMDStrat = buildoptions.NewtonSIMDStrat;
-pub const TileSizingMode = buildoptions.TileSizingMode;
 
 pub const TexSIMDPolicy = struct {
     pub fn resolve(
