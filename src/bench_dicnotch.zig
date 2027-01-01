@@ -247,7 +247,7 @@ pub fn main(init: std.process.Init) !void {
         .tex_catmull_rom,
         .speckle_disk_4px,
     };
-    const uv_rot_degs = [_]F{ 0.0, 45.0, 90.0 };
+    const uv_rot_degs = [_]F{ 0.0, 45.0 };
 
     var stats = try benchstats.BenchStatsCollector.init(
         outer_alloc,
