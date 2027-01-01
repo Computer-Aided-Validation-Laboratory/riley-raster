@@ -191,9 +191,10 @@ pub inline fn fillTexClipSIMD(
             v_tex_u,
             v_tex_v,
         ),
-        .over_pixels => luca.textureops.sampWide(
+        .over_pixels => luca.textureops.sampWideMasked(
             C,
             samp_cfg,
+            v_mask_active,
             shader.tex,
             v_tex_u,
             v_tex_v,
@@ -262,9 +263,10 @@ pub inline fn fillTexPerspSIMD(
                 v_tex_u,
                 v_tex_v,
             ),
-        .over_pixels => luca.textureops.sampWide(
+        .over_pixels => luca.textureops.sampWideMasked(
             C,
             samp_cfg,
+            v_mask_active,
             shader.tex,
             v_tex_u,
             v_tex_v,
