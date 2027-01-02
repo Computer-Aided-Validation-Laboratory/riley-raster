@@ -95,6 +95,7 @@ const DicNotchMode = enum {
     full,
     cam,
     raster,
+    cam_study,
 };
 
 const OpticsCase = struct {
@@ -134,8 +135,9 @@ const ShaderCase = enum {
 fn parseModeAndFilterArgs(
     alloc: std.mem.Allocator,
     raw_args: []const []const u8,
-) !struct { mode: DicNotchMode, filtered: []const []const u8 } {
+) !struct { mode: DicNotchMode, num_frames: usize, filtered: []const []const u8 } {
     var mode: DicNotchMode = .full;
+    var num_frames: usize = 1;
     var list: std.ArrayList([]const u8) = .empty;
     errdefer list.deinit(alloc);
 
@@ -152,8 +154,21 @@ fn parseModeAndFilterArgs(
                 mode = .cam;
             } else if (std.mem.eql(u8, val, "raster")) {
                 mode = .raster;
+            } else if (std.mem.eql(u8, val, "cam_study")) {
+                mode = .cam_study;
             } else {
                 return error.InvalidModeValue;
+            }
+            ii += 2;
+            continue;
+        }
+        if (ii > 0 and std.mem.eql(u8, raw_args[ii], "--frames")) {
+            if (ii + 1 >= raw_args.len) {
+                return error.MissingFramesValue;
+            }
+            num_frames = try std.fmt.parseInt(usize, raw_args[ii + 1], 10);
+            if (num_frames == 0) {
+                return error.InvalidFramesValue;
             }
             ii += 2;
             continue;
@@ -163,6 +178,7 @@ fn parseModeAndFilterArgs(
     }
     return .{
         .mode = mode,
+        .num_frames = num_frames,
         .filtered = try list.toOwnedSlice(alloc),
     };
 }
@@ -175,6 +191,7 @@ pub fn main(init: std.process.Init) !void {
         raw_args,
     );
     const dicnotch_mode = parsed_mode.mode;
+    const num_frames = parsed_mode.num_frames;
     const args = parsed_mode.filtered;
 
     const base_raster_config = tcfg.getRasterConfig(.bench);
@@ -219,14 +236,26 @@ pub fn main(init: std.process.Init) !void {
     );
     defer texture_rgb.deinit(outer_alloc);
 
-    const mesh_types = [_]luca.MeshType{
+    const mesh_types_all = [_]luca.MeshType{
         .tri3,
         .tri6,
         .quad4,
         .quad8,
         .quad9,
     };
-    const mesh_refs = [_]u32{ 1, 4, 12 };
+    const mesh_types_cam_study = [_]luca.MeshType{.tri3};
+    const mesh_types: []const luca.MeshType = if (dicnotch_mode == .cam_study)
+        mesh_types_cam_study[0..]
+    else
+        mesh_types_all[0..];
+
+    const mesh_refs_all = [_]u32{ 1, 4, 12 };
+    const mesh_refs_cam_study = [_]u32{1};
+    const mesh_refs: []const u32 = if (dicnotch_mode == .cam_study)
+        mesh_refs_cam_study[0..]
+    else
+        mesh_refs_all[0..];
+
     const sub_samples = [_]u32{ 1, 4 };
     const optics_full = [_]OpticsCase{
         .{ .distort = .off, .psf = .off },
@@ -238,16 +267,34 @@ pub fn main(init: std.process.Init) !void {
     const optics_cam = [_]OpticsCase{
         .{ .distort = .mild_barrel, .psf = .gaussian_0p5 },
     };
+    const optics_cam_study = [_]OpticsCase{
+        .{ .distort = .off, .psf = .off },
+        .{ .distort = .off, .psf = .gaussian_0p5 },
+        .{ .distort = .mild_barrel, .psf = .off },
+        .{ .distort = .mild_barrel, .psf = .gaussian_0p5 },
+    };
     const optics_cases: []const OpticsCase = switch (dicnotch_mode) {
         .full => optics_full[0..],
         .raster => optics_raster[0..],
         .cam => optics_cam[0..],
+        .cam_study => optics_cam_study[0..],
     };
-    const shader_cases = [_]ShaderCase{
+    const shader_cases_all = [_]ShaderCase{
         .tex_catmull_rom,
         .speckle_disk_4px,
     };
-    const uv_rot_degs = [_]F{ 0.0, 45.0 };
+    const shader_cases_cam_study = [_]ShaderCase{.tex_catmull_rom};
+    const shader_cases: []const ShaderCase = if (dicnotch_mode == .cam_study)
+        shader_cases_cam_study[0..]
+    else
+        shader_cases_all[0..];
+
+    const uv_rot_degs_all = [_]F{ 0.0, 45.0 };
+    const uv_rot_degs_cam_study = [_]F{0.0};
+    const uv_rot_degs: []const F = if (dicnotch_mode == .cam_study)
+        uv_rot_degs_cam_study[0..]
+    else
+        uv_rot_degs_all[0..];
 
     var stats = try benchstats.BenchStatsCollector.init(
         outer_alloc,
@@ -338,6 +385,8 @@ pub fn main(init: std.process.Init) !void {
                                 .rot = DEFAULT_ROT,
                                 .distort = distort_case.params(),
                                 .psf = psf_case.params(),
+                                .subpixel_center_map = bench_args.subpixel_center_map,
+                                .num_frames = num_frames,
                                 .speckle_disk_radius = SPECKLE_DISK_RADIUS_4PX,
                                 .uv_rot_deg = uv_rot_deg,
                             };

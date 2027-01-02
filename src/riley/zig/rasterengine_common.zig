@@ -241,22 +241,6 @@ pub const Tri3FixedEdges = struct {
     }
 };
 
-fn fillTileIdealCentFullInMem(
-    ctx_rast: rasterfrontend.RasterContext,
-    tile: elemtilebinning.ActiveTile,
-    subpx_scratch: anytype,
-    subpx_tile_size: usize,
-) void {
-    ctx_rast.camera.fillTileIdealCentersPerTile(
-        tile.scratch_px.x_min,
-        tile.scratch_px.x_max,
-        tile.scratch_px.y_min,
-        tile.scratch_px.y_max,
-        subpx_tile_size,
-        subpx_scratch.ideal_pix_cent,
-    ) catch unreachable;
-}
-
 fn fillTileIdealCent(
     ctx_rast: rasterfrontend.RasterContext,
     tile: elemtilebinning.ActiveTile,
@@ -264,11 +248,13 @@ fn fillTileIdealCent(
     subpx_tile_size: usize,
 ) !void {
     switch (ctx_rast.camera.subpixel_center_map) {
-        .full_in_mem => fillTileIdealCentFullInMem(
-            ctx_rast,
-            tile,
-            subpx_scratch,
+        .full_in_mem => try ctx_rast.camera.fillTileIdealCentersFullInMem(
+            tile.scratch_px.x_min,
+            tile.scratch_px.x_max,
+            tile.scratch_px.y_min,
+            tile.scratch_px.y_max,
             subpx_tile_size,
+            subpx_scratch.ideal_pix_cent,
         ),
         .per_tile => try ctx_rast.camera.fillTileIdealCentersPerTile(
             tile.scratch_px.x_min,
@@ -312,7 +298,7 @@ pub fn rasterTileCore(
         else
             null;
 
-    var camera_fill_ready = false;
+    var camera_fill_ready = luca.cameraprojops.isNoDistort(ctx_rast.camera.distort);
     var cam_duration_ns: u64 = 0;
 
     inline for (std.enums.values(elemtilebinning.ElemBin)) |bin_tag| {

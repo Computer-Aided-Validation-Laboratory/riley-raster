@@ -920,7 +920,7 @@ fn initTestCullCameraManual(distort: luca.DistortModel) luca.cameraprojops.Camer
         .psf = .{ .pixel_box = .{} },
         .prep_psf = .{},
         .coord_sys = .opengl,
-        .ideal_pixel_centers = undefined,
+        .ideal_center_cache = null,
         .subpixel_center_map = .per_tile,
     };
 }

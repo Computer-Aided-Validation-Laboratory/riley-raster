@@ -33,6 +33,12 @@ class EDicNotchMode(Enum):
     FULL = "full"
     CAM = "cam"
     RASTER = "raster"
+    CAM_STUDY = "cam_study"
+
+
+class ESubPixelCenterMap(Enum):
+    PER_TILE = "per_tile"
+    FULL_IN_MEM = "full_in_mem"
 
 
 def default_out_dir(root: Path, mode: EDicNotchMode) -> Path:
@@ -50,7 +56,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=[mode.value for mode in EDicNotchMode],
         default=EDicNotchMode.FULL.value,
-        help="Benchmark mode: full (120), cam (60), or raster (60).",
+        help=(
+            "Benchmark mode: full (120), cam (60), raster (60), "
+            "or cam_study (8 tri3 optics-matrix cases)."
+        ),
+    )
+    parser.add_argument(
+        "--frames",
+        type=int,
+        default=1,
+        help="Number of frames per case (duplicated displacements; default: 1).",
+    )
+    parser.add_argument(
+        "--subpixel-center-map",
+        choices=[item.value for item in ESubPixelCenterMap],
+        default=ESubPixelCenterMap.PER_TILE.value,
+        help="Camera subpixel center map mode (default: per_tile).",
+    )
+    parser.add_argument(
+        "--cam-mode-sweep",
+        action="store_true",
+        help=(
+            "Run cam_study across frames=(2,4,8) and "
+            "subpixel_center_map=(per_tile,full_in_mem)."
+        ),
     )
     parser.add_argument(
         "--runs",
@@ -121,10 +150,55 @@ def main(argv: list[str] | None = None) -> int:
         out_dir = root / out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    if args.cam_mode_sweep:
+        sweep_root = (
+            args.out_dir
+            if args.out_dir is not None
+            else default_out_dir(root, EDicNotchMode.CAM_STUDY)
+        )
+        if not sweep_root.is_absolute():
+            sweep_root = root / sweep_root
+        sweep_root.mkdir(parents=True, exist_ok=True)
+        for frames in (2, 4, 8):
+            for center_map in ESubPixelCenterMap:
+                sub_dir = sweep_root / f"f{frames}_{center_map.value}"
+                sub_dir.mkdir(parents=True, exist_ok=True)
+                cmd: list[str] = [
+                    str(binary),
+                    "--mode",
+                    EDicNotchMode.CAM_STUDY.value,
+                    "--frames",
+                    str(frames),
+                    "--subpixel-center-map",
+                    center_map.value,
+                    "--out-dir",
+                    str(sub_dir),
+                    "--runs",
+                    str(args.runs),
+                    "--total-threads",
+                    str(args.threads),
+                    "--image-out-dir",
+                    args.image_out_dir,
+                    "--save-strategy",
+                    args.save_strategy,
+                ]
+                if args.smoke:
+                    cmd.extend(["--smoke", "true"])
+                print(f"Running: {shlex.join(cmd)}")
+                proc = subprocess.run(cmd, cwd=root, check=False)
+                if proc.returncode != 0:
+                    return proc.returncode
+        print(f"Sweep complete. Output root: {sweep_root}")
+        return 0
+
     cmd: list[str] = [
         str(binary),
         "--mode",
         mode.value,
+        "--frames",
+        str(args.frames),
+        "--subpixel-center-map",
+        args.subpixel_center_map,
         "--out-dir",
         str(out_dir),
         "--runs",

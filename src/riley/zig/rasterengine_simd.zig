@@ -405,12 +405,17 @@ pub fn RasterEngine(
     };
 }
 
+const IdealCenterPacket = struct {
+    x: VecSF,
+    y: VecSF,
+};
+
 inline fn loadIdealCenterPacket(
     ideal_x: []const F,
     ideal_y: []const F,
     scratch_idx: usize,
     lanes_num: usize,
-) struct { x: VecSF, y: VecSF } {
+) IdealCenterPacket {
     if (lanes_num == S) return .{
         .x = luca.simdops.loadVecSF(ideal_x, scratch_idx),
         .y = luca.simdops.loadVecSF(ideal_y, scratch_idx),
@@ -513,6 +518,14 @@ fn rasterDirectSIMDImpl(
 
     const v_start_x_u: VecSU = @splat(rast_bounds.start_x_u);
     const v_end_x_u: VecSU = @splat(rast_bounds.end_x_u);
+    const is_pinhole = luca.cameraprojops.isNoDistort(ctx_rast.camera.distort);
+    const subpx_step: F = 1.0 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
+    const subpx_off: F = 0.5 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
+    const v_subpx_step: VecSF = @splat(subpx_step);
+    const v_subpx_off: VecSF = @splat(subpx_off);
+    const v_lane_f: VecSF = @floatFromInt(std.simd.iota(i32, S));
+    const tile_start_subx: i32 = tile.scratch_px.x_min * @as(i32, @intCast(sub_samp));
+    const tile_start_suby: i32 = tile.scratch_px.y_min * @as(i32, @intCast(sub_samp));
     const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
@@ -522,6 +535,10 @@ fn rasterDirectSIMDImpl(
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y_u| {
         const row_offset = scratch_y_u * subpx_dom.tile_size;
+        const v_pinhole_y: VecSF = @splat(
+            @as(F, @floatFromInt(tile_start_suby + @as(i32, @intCast(scratch_y_u)))) *
+                subpx_step + subpx_off,
+        );
 
         var scratch_x_u = rast_bounds.start_x_u;
         while (scratch_x_u < rast_bounds.end_x_u) : (scratch_x_u += S) {
@@ -532,7 +549,16 @@ fn rasterDirectSIMDImpl(
                 (v_subpx_x_u < v_end_x_u);
 
             const scratch_idx = row_offset + scratch_x_u;
-            const ideal = loadIdealCenterPacket(
+            const ideal: IdealCenterPacket = if (is_pinhole) blk: {
+                const v_base_x: VecSF = @splat(@as(
+                    F,
+                    @floatFromInt(tile_start_subx + @as(i32, @intCast(scratch_x_u))),
+                ));
+                break :blk .{
+                    .x = (v_base_x + v_lane_f) * v_subpx_step + v_subpx_off,
+                    .y = v_pinhole_y,
+                };
+            } else loadIdealCenterPacket(
                 ideal_x_plane,
                 ideal_y_plane,
                 scratch_idx,
@@ -704,16 +730,39 @@ fn rasterNewtonMultiSIMDImpl(
 
     const v_lane_idx: VecSU = std.simd.iota(usize, S);
     const v_end_x: VecSU = @splat(rast_bounds.end_x_u);
+    const is_pinhole = luca.cameraprojops.isNoDistort(ctx_rast.camera.distort);
+    const subpx_step: F = 1.0 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
+    const subpx_off: F = 0.5 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
+    const v_subpx_step: VecSF = @splat(subpx_step);
+    const v_subpx_off: VecSF = @splat(subpx_off);
+    const v_lane_f: VecSF = @floatFromInt(std.simd.iota(i32, S));
+    const tile_start_subx: i32 = tile.scratch_px.x_min *
+        @as(i32, @intCast(ctx_rast.camera.sub_sample));
+    const tile_start_suby: i32 = tile.scratch_px.y_min *
+        @as(i32, @intCast(ctx_rast.camera.sub_sample));
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row = scratch_y * subpx_dom.tile_size;
+        const v_pinhole_y: VecSF = @splat(
+            @as(F, @floatFromInt(tile_start_suby + @as(i32, @intCast(scratch_y)))) *
+                subpx_step + subpx_off,
+        );
 
         var scratch_x = rast_bounds.start_x_u;
         while (scratch_x < rast_bounds.end_x_u) : (scratch_x += S) {
             const idx = row + scratch_x;
             const valid = @as(VecSU, @splat(scratch_x)) + v_lane_idx < v_end_x;
 
-            const ideal = loadIdealCenterPacket(
+            const ideal: IdealCenterPacket = if (is_pinhole) blk: {
+                const v_base_x: VecSF = @splat(@as(
+                    F,
+                    @floatFromInt(tile_start_subx + @as(i32, @intCast(scratch_x))),
+                ));
+                break :blk .{
+                    .x = (v_base_x + v_lane_f) * v_subpx_step + v_subpx_off,
+                    .y = v_pinhole_y,
+                };
+            } else loadIdealCenterPacket(
                 ideal_x_plane,
                 ideal_y_plane,
                 idx,
@@ -761,8 +810,21 @@ fn rasterNewtonMultiSIMDImpl(
         for (candidates[0..candidates_count]) |idx| {
             const ll = chunk.count;
             chunk.scratch_idx[ll] = idx;
-            chunk.px_f[ll] = ideal_x_plane[idx];
-            chunk.py_f[ll] = ideal_y_plane[idx];
+            if (is_pinhole) {
+                const cand_y: usize = idx / subpx_dom.tile_size;
+                const cand_x: usize = idx % subpx_dom.tile_size;
+                chunk.px_f[ll] = @as(
+                    F,
+                    @floatFromInt(tile_start_subx + @as(i32, @intCast(cand_x))),
+                ) * subpx_step + subpx_off;
+                chunk.py_f[ll] = @as(
+                    F,
+                    @floatFromInt(tile_start_suby + @as(i32, @intCast(cand_y))),
+                ) * subpx_step + subpx_off;
+            } else {
+                chunk.px_f[ll] = ideal_x_plane[idx];
+                chunk.py_f[ll] = ideal_y_plane[idx];
+            }
             chunk.count += 1;
 
             if (chunk.count == S) solveMultiRootChunk(
@@ -1009,6 +1071,15 @@ fn rasterNewtonSIMDImpl(
     const v_start_x_u: VecSU = @splat(rast_bounds.start_x_u);
     const v_bounds_end_x_u: VecSU = @splat(rast_bounds.end_x_u);
 
+    const is_pinhole = luca.cameraprojops.isNoDistort(ctx_rast.camera.distort);
+    const subpx_step: F = 1.0 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
+    const subpx_off: F = 0.5 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
+    const v_subpx_step: VecSF = @splat(subpx_step);
+    const v_subpx_off: VecSF = @splat(subpx_off);
+    const v_lane_f: VecSF = @floatFromInt(std.simd.iota(i32, S));
+    const tile_start_subx: i32 = tile.scratch_px.x_min * @as(i32, @intCast(sub_samp));
+    const tile_start_suby: i32 = tile.scratch_px.y_min * @as(i32, @intCast(sub_samp));
+
     const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
@@ -1018,6 +1089,10 @@ fn rasterNewtonSIMDImpl(
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y_u| {
         const row_offset = scratch_y_u * subpx_dom.tile_size;
+        const v_pinhole_y: VecSF = @splat(
+            @as(F, @floatFromInt(tile_start_suby + @as(i32, @intCast(scratch_y_u)))) *
+                subpx_step + subpx_off,
+        );
 
         var scratch_x_u: usize = rast_bounds.start_x_u;
         while (scratch_x_u < rast_bounds.end_x_u) : (scratch_x_u += S) {
@@ -1027,7 +1102,16 @@ fn rasterNewtonSIMDImpl(
                 (v_subpx_x_u < v_bounds_end_x_u);
 
             const scratch_idx = row_offset + scratch_x_u;
-            const ideal = loadIdealCenterPacket(
+            const ideal: IdealCenterPacket = if (is_pinhole) blk: {
+                const v_base_x: VecSF = @splat(@as(
+                    F,
+                    @floatFromInt(tile_start_subx + @as(i32, @intCast(scratch_x_u))),
+                ));
+                break :blk .{
+                    .x = (v_base_x + v_lane_f) * v_subpx_step + v_subpx_off,
+                    .y = v_pinhole_y,
+                };
+            } else loadIdealCenterPacket(
                 ideal_x_plane,
                 ideal_y_plane,
                 scratch_idx,

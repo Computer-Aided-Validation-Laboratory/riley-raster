@@ -37,6 +37,7 @@ pub const CalculatedMetrics = struct {
 
 pub const BenchResult = struct {
     e2e_ms: F,
+    setup_ms: F = 0.0,
     geom_ms: F,
     raster_ms: F,
     cam_ms: F,
@@ -494,6 +495,8 @@ pub const BenchRenderDefaults = struct {
     rot: luca.Rotation,
     distort: DistortParams = .none,
     psf: luca.PointSpreadFunc = .{ .pixel_box = .{} },
+    subpixel_center_map: luca.SubPixelCenterMap = .per_tile,
+    num_frames: usize = 1,
     shader_path: BenchShaderPath = .direct,
     speckle_disk_radius: F = @floatCast(0.02),
     uv_rot_deg: F = 0.0,
@@ -546,6 +549,50 @@ pub fn loadNDArray(
         return array;
     }
     return try loadNDArrayFromCSV(outer_alloc, io, path, requested_channels, is_time_series);
+}
+
+pub fn loadDuplicatedDisplacements(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    data_dir: []const u8,
+    nodes_num: usize,
+    num_frames: usize,
+) !luca.Field {
+    var field = try luca.Field.initAlloc(allocator, num_frames, nodes_num, 3);
+    errdefer field.deinit(allocator);
+
+    const disp_names = [_][]const u8{
+        "field_disp_x.csv",
+        "field_disp_y.csv",
+        "field_disp_z.csv",
+    };
+
+    for (disp_names, 0..) |fname, comp_idx| {
+        const disp_path = try std.fs.path.join(
+            allocator,
+            &[_][]const u8{ data_dir, fname },
+        );
+        const csv_data = luca.csvio.loadScalarCsv2D(
+            allocator,
+            io,
+            disp_path,
+        ) catch |err| switch (err) {
+            error.FileNotFound => continue,
+            else => return err,
+        };
+        const src_nodes = @min(nodes_num, csv_data.dims[0]);
+        const src_frames = csv_data.dims[1];
+        if (src_frames == 0) continue;
+
+        for (0..num_frames) |ff| {
+            const src_col = ff % src_frames;
+            for (0..src_nodes) |nn| {
+                const val = csv_data.get(&[_]usize{ nn, src_col });
+                field.array.set(&[_]usize{ ff, nn, comp_idx }, val);
+            }
+        }
+    }
+    return field;
 }
 
 pub fn loadNDArrayFromCSV(
@@ -1062,6 +1109,15 @@ fn runBenchmarkInternal(
         render_defaults.speckle_disk_radius,
         render_defaults.uv_rot_deg,
     );
+    if (render_defaults.num_frames > 1) {
+        mesh_input.disp = try loadDuplicatedDisplacements(
+            aa,
+            io,
+            data_dir,
+            mesh_input.coords.mat.rows_num,
+            render_defaults.num_frames,
+        );
+    }
     const base_source: luca.PipeSourceInput = if (calcOutputChannels(shader_type) == 3)
         mesh_input.shaders.rgb_pipe.?.stages[0].shader.shader
     else
@@ -1209,6 +1265,7 @@ fn runBenchmarkInternal(
         .sub_sample = camera.sub_sample,
         .distort = render_defaults.distort,
         .psf = render_defaults.psf,
+        .subpixel_center_map = render_defaults.subpixel_center_map,
         .render_format = if (render_defaults.shader_path == .static_preparation) .ir else if (calcOutputChannels(shader_type) == 3) .rgb else .mono,
     };
 
@@ -1243,8 +1300,10 @@ fn runBenchmarkInternal(
         case_out_dir.close(io);
     }
 
-    var bench_capture_storage: [1]report.FrameBenchCapture = undefined;
-    const bench_capture: ?[]report.FrameBenchCapture = bench_capture_storage[0..];
+    const num_frames = @max(@as(usize, 1), render_defaults.num_frames);
+    const bench_capture_storage = try aa.alloc(report.FrameBenchCapture, num_frames);
+    const bench_capture: ?[]report.FrameBenchCapture = bench_capture_storage;
+    var e2e_times: report.EndToEndTimes = .{};
 
     const needs_images_arr = config_run.save_strategy == .memory or
         config_run.save_strategy == .both;
@@ -1270,22 +1329,32 @@ fn runBenchmarkInternal(
         config_run,
         out_path,
         if (image_arr) |*arr| arr else null,
-        .{ .bench_capture = bench_capture },
+        .{
+            .bench_capture = bench_capture,
+            .end_to_end_capture = &e2e_times,
+        },
     );
     const e2e_end = Timestamp.now(io, .awake);
 
     const e2e_ms = @as(F, @floatFromInt(
         e2e_start.durationTo(e2e_end).raw.nanoseconds,
     )) / 1e6;
-    const geom_ms = if (report_mode == .bench)
-        (bench_capture_storage[0].bench_log.frame_times.geometry_prep +
-            bench_capture_storage[0].bench_log.frame_times.tile_overlap) / 1e6
-    else
-        0.0;
-    const raster_ms = if (report_mode == .bench)
-        report.rasterStageTime(bench_capture_storage[0].bench_log.frame_times) / 1e6
-    else
-        0.0;
+    const setup_ms: F = if (report_mode == .bench) e2e_times.setup_time / 1e6 else 0.0;
+    var sum_geom_ns: F = 0.0;
+    var sum_raster_ns: F = 0.0;
+    var sum_cam_ns: F = 0.0;
+    var sum_resolve_ns: F = 0.0;
+    if (report_mode == .bench) {
+        for (bench_capture_storage) |capt| {
+            const ft = capt.bench_log.frame_times;
+            sum_geom_ns += ft.geometry_prep + ft.tile_overlap;
+            sum_raster_ns += report.rasterStageTime(ft);
+            sum_cam_ns += ft.cam_invert;
+            sum_resolve_ns += ft.scratch_resolve;
+        }
+    }
+    const geom_ms = sum_geom_ns / 1e6;
+    const raster_ms = sum_raster_ns / 1e6;
     const metrics = if (report_mode == .bench)
         calcMetrics(
             etype,
@@ -1330,16 +1399,11 @@ fn runBenchmarkInternal(
 
     return .{
         .e2e_ms = e2e_ms,
+        .setup_ms = setup_ms,
         .geom_ms = geom_ms,
         .raster_ms = raster_ms,
-        .cam_ms = if (report_mode == .bench)
-            pipeline_times.cam_invert / 1e6
-        else
-            0.0,
-        .resolve_ms = if (report_mode == .bench)
-            pipeline_times.scratch_resolve / 1e6
-        else
-            0.0,
+        .cam_ms = sum_cam_ns / 1e6,
+        .resolve_ms = sum_resolve_ns / 1e6,
         .fps = if (e2e_ms > 0.0) 1000.0 / e2e_ms else 0.0,
         .total_elems = if (report_mode == .bench)
             bench_capture_storage[0].bench_log.total_elems
