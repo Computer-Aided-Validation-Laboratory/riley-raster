@@ -315,11 +315,6 @@ pub fn rasterDirectScalComm(
         GeomKern.getInvElemArea(nodes_coords)
     else {};
 
-    const is_pinhole = luca.cameraprojops.isNoDistort(ctx_rast.camera.distort);
-    const subpx_step: F = 1.0 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
-    const subpx_off: F = 0.5 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
-    const tile_start_subx: i32 = tile.scratch_px.x_min * @as(i32, @intCast(sub_samp));
-    const tile_start_suby: i32 = tile.scratch_px.y_min * @as(i32, @intCast(sub_samp));
     const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
@@ -329,19 +324,11 @@ pub fn rasterDirectScalComm(
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y_u| {
         const row_offset = scratch_y_u * subpx_dom.tile_size;
-        const pinhole_y: F = @as(
-            F,
-            @floatFromInt(tile_start_suby + @as(i32, @intCast(scratch_y_u))),
-        ) * subpx_step + subpx_off;
 
         for (rast_bounds.start_x_u..rast_bounds.end_x_u) |scratch_x_u| {
             const scratch_idx = row_offset + scratch_x_u;
-            const ideal_x_pix = if (is_pinhole)
-                @as(F, @floatFromInt(tile_start_subx + @as(i32, @intCast(scratch_x_u)))) *
-                    subpx_step + subpx_off
-            else
-                ideal_x_plane[scratch_idx];
-            const ideal_y_pix = if (is_pinhole) pinhole_y else ideal_y_plane[scratch_idx];
+            const ideal_x_pix = ideal_x_plane[scratch_idx];
+            const ideal_y_pix = ideal_y_plane[scratch_idx];
 
             const global_subx = rasterengine_common.globalSubpxForReport(
                 tile.scratch_px.x_min,
@@ -532,11 +519,6 @@ fn rasterNewtonImpl(
     }
 
     var seed_state = newton.NewtonSeedState{};
-    const is_pinhole = luca.cameraprojops.isNoDistort(ctx_rast.camera.distort);
-    const subpx_step: F = 1.0 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
-    const subpx_off: F = 0.5 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
-    const tile_start_subx: i32 = tile.scratch_px.x_min * @as(i32, @intCast(sub_samp));
-    const tile_start_suby: i32 = tile.scratch_px.y_min * @as(i32, @intCast(sub_samp));
     const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(
         subpx_scratch.ideal_pix_cent,
     );
@@ -546,19 +528,11 @@ fn rasterNewtonImpl(
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row_offset = scratch_y * subpx_dom.tile_size;
-        const pinhole_y: F = @as(
-            F,
-            @floatFromInt(tile_start_suby + @as(i32, @intCast(scratch_y))),
-        ) * subpx_step + subpx_off;
 
         for (rast_bounds.start_x_u..rast_bounds.end_x_u) |scratch_x| {
             const scratch_idx = row_offset + scratch_x;
-            const ideal_x_pix = if (is_pinhole)
-                @as(F, @floatFromInt(tile_start_subx + @as(i32, @intCast(scratch_x)))) *
-                    subpx_step + subpx_off
-            else
-                ideal_x_plane[scratch_idx];
-            const ideal_y_pix = if (is_pinhole) pinhole_y else ideal_y_plane[scratch_idx];
+            const ideal_x_pix = ideal_x_plane[scratch_idx];
+            const ideal_y_pix = ideal_y_plane[scratch_idx];
 
             const global_subx = rasterengine_common.globalSubpxForReport(
                 tile.scratch_px.x_min,
@@ -792,11 +766,6 @@ fn rasterNewtonMultiImpl(
 
     const sub_samp: usize = @intCast(ctx_rast.camera.sub_sample);
     const fields_num: u8 = @intCast(subpx_scratch.image.rows_num);
-    const is_pinhole = luca.cameraprojops.isNoDistort(ctx_rast.camera.distort);
-    const subpx_step: F = 1.0 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
-    const subpx_off: F = 0.5 / @as(F, @floatFromInt(ctx_rast.camera.sub_sample));
-    const tile_start_subx: i32 = tile.scratch_px.x_min * @as(i32, @intCast(sub_samp));
-    const tile_start_suby: i32 = tile.scratch_px.y_min * @as(i32, @intCast(sub_samp));
     const ideal_x_plane = luca.cameraprojops.getIdealXPlaneScratch(subpx_scratch.ideal_pix_cent);
     const ideal_y_plane = luca.cameraprojops.getIdealYPlaneScratch(subpx_scratch.ideal_pix_cent);
     var nodes_inv_z: [N]F = undefined;
@@ -819,18 +788,10 @@ fn rasterNewtonMultiImpl(
 
     for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y| {
         const row_offset = scratch_y * subpx_dom.tile_size;
-        const pinhole_y: F = @as(
-            F,
-            @floatFromInt(tile_start_suby + @as(i32, @intCast(scratch_y))),
-        ) * subpx_step + subpx_off;
         for (rast_bounds.start_x_u..rast_bounds.end_x_u) |scratch_x| {
             const scratch_idx = row_offset + scratch_x;
-            const ideal_x = if (is_pinhole)
-                @as(F, @floatFromInt(tile_start_subx + @as(i32, @intCast(scratch_x)))) *
-                    subpx_step + subpx_off
-            else
-                ideal_x_plane[scratch_idx];
-            const ideal_y = if (is_pinhole) pinhole_y else ideal_y_plane[scratch_idx];
+            const ideal_x = ideal_x_plane[scratch_idx];
+            const ideal_y = ideal_y_plane[scratch_idx];
             const global_subx = rasterengine_common.globalSubpxForReport(
                 tile.scratch_px.x_min,
                 sub_samp,

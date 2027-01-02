@@ -298,7 +298,7 @@ pub fn rasterTileCore(
         else
             null;
 
-    var camera_fill_ready = luca.cameraprojops.isNoDistort(ctx_rast.camera.distort);
+    var camera_fill_ready = false;
     var cam_duration_ns: u64 = 0;
 
     inline for (std.enums.values(elemtilebinning.ElemBin)) |bin_tag| {
@@ -308,17 +308,28 @@ pub fn rasterTileCore(
         const range = tile.bins[@backingInt(bin_tag)];
         const overlaps = overlaps_all[range.start .. range.start + range.count];
 
+        const render_role = std.meta.activeTag(ctx_rast.camera.render_format);
+        var cached_mesh_idx: ?usize = null;
+        var cached_selected: ?luca.shadertypes.SelectedShader(
+            luca.shadertypes.ShaderMonoPrepared,
+            luca.shadertypes.ShaderPipePrepared,
+        ) = null;
+
         for (overlaps) |ov| {
             const mesh_idx: usize = ov.mesh_idx;
             const mesh_ptr = &meshes[mesh_idx].?;
             std.debug.assert(mesh_ptr.mesh_type == geom_tag);
 
-            const selected = luca.shaderops.selectShader(
-                luca.shadertypes.ShaderMonoPrepared,
-                luca.shadertypes.ShaderPipePrepared,
-                &mesh_ptr.shaders,
-                std.meta.activeTag(ctx_rast.camera.render_format),
-            ) orelse continue;
+            if (cached_mesh_idx == null or cached_mesh_idx.? != mesh_idx) {
+                cached_mesh_idx = mesh_idx;
+                cached_selected = luca.shaderops.selectShader(
+                    luca.shadertypes.ShaderMonoPrepared,
+                    luca.shadertypes.ShaderPipePrepared,
+                    &mesh_ptr.shaders,
+                    render_role,
+                );
+            }
+            const selected = cached_selected orelse continue;
 
             const coords = &mesh_ptr.coords;
 

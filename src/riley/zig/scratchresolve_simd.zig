@@ -97,7 +97,38 @@ pub fn avgScratchCoreSIMD(
             continue;
         }
 
-        for (tx_start..tx_end + 1) |jj| {
+        var jj: usize = tx_start;
+        if (sub_samp == 4 and S == 8) {
+            while (jj + 1 <= tx_end) : (jj += 2) {
+                const image_px_x0 = core_x_min + jj;
+                const image_px_x1 = image_px_x0 + 1;
+                const spx_start_x = scratch_geom.core_start_x_subpx + 4 * jj;
+                std.debug.assert(spx_start_x + 8 <= scratch_geom.scratch_w_subpx);
+                std.debug.assert(spx_start_y + 4 <= scratch_geom.scratch_h_subpx);
+
+                for (0..fields_num) |ff| {
+                    var sum_vec: VecSF = @splat(0.0);
+                    const field_base = ff * cols_num + spx_start_x;
+                    inline for (0..4) |row_idx| {
+                        const offset = field_base + (spx_start_y + row_idx) * spx_stride;
+                        const ptr = @as(
+                            *const [8]F,
+                            @ptrCast(&spx_image_scratch.slice[offset]),
+                        );
+                        sum_vec += ptr.*;
+                    }
+                    const sum_arr: [8]F = sum_vec;
+                    const sum0 = (sum_arr[0] + sum_arr[1]) + (sum_arr[2] + sum_arr[3]);
+                    const sum1 = (sum_arr[4] + sum_arr[5]) + (sum_arr[6] + sum_arr[7]);
+                    const write_idx0 = image_out_arr.offset3(ff, image_px_y, image_px_x0);
+                    const write_idx1 = image_out_arr.offset3(ff, image_px_y, image_px_x1);
+                    image_out_arr.slice[write_idx0] = sum0 * inv_sub_samp_sq;
+                    image_out_arr.slice[write_idx1] = sum1 * inv_sub_samp_sq;
+                }
+            }
+        }
+
+        while (jj <= tx_end) : (jj += 1) {
             const image_px_x = core_x_min + jj;
             const spx_start_x = scratch_geom.core_start_x_subpx + sub_samp * jj;
 
@@ -230,18 +261,22 @@ pub fn filterScratchSeparableSIMD(
         );
         if (xx_start > xx_end) continue;
 
+        const interior_start = @max(xx_start, radius_x);
+        const interior_limit = if (scratch_geom.scratch_w_subpx >= radius_x)
+            @min(xx_end + 1, scratch_geom.scratch_w_subpx - radius_x)
+        else
+            0;
+
         for (0..fields_num) |ff| {
+            const field_row_base = ff * src.cols_num + yy * spx_stride;
             var xx = xx_start;
 
-            while (xx + S <= xx_end + 1) : (xx += S) {
+            // Left border (guarded)
+            while (xx < interior_start and xx + S <= xx_end + 1) : (xx += S) {
                 var sum_h_vec = @as(VecSF, @splat(0.0));
-
                 for (0..psf.weights_x.len) |kk| {
-                    const x_off = @as(
-                        isize,
-                        @intCast(kk),
-                    ) - @as(isize, @intCast(radius_x));
-
+                    const x_off = @as(isize, @intCast(kk)) -
+                        @as(isize, @intCast(radius_x));
                     const src_row_vec = loadScratchRowSIMD(
                         src,
                         @as(isize, @intCast(xx)) + x_off,
@@ -251,21 +286,44 @@ pub fn filterScratchSeparableSIMD(
                         ff,
                         background_value,
                     );
-
-                    sum_h_vec += src_row_vec * @as(
-                        VecSF,
-                        @splat(psf.weights_x[kk]),
-                    );
+                    sum_h_vec += src_row_vec * @as(VecSF, @splat(psf.weights_x[kk]));
                 }
+                storeScratchRowSIMD(tmp, xx, yy, spx_stride, ff, sum_h_vec);
+            }
 
-                storeScratchRowSIMD(
-                    tmp,
-                    xx,
-                    yy,
-                    spx_stride,
-                    ff,
-                    sum_h_vec,
-                );
+            // Unguarded interior (zero per-tap bounds checks)
+            while (xx >= interior_start and xx + S <= interior_limit) : (xx += S) {
+                var sum_h_vec = @as(VecSF, @splat(0.0));
+                const base_col = xx - radius_x;
+                for (0..psf.weights_x.len) |kk| {
+                    const offset = field_row_base + base_col + kk;
+                    const src_row_vec = @as(
+                        VecSF,
+                        @as(*const [S]F, @ptrCast(&src.slice[offset])).*,
+                    );
+                    sum_h_vec += src_row_vec * @as(VecSF, @splat(psf.weights_x[kk]));
+                }
+                storeScratchRowSIMD(tmp, xx, yy, spx_stride, ff, sum_h_vec);
+            }
+
+            // Right border (guarded)
+            while (xx + S <= xx_end + 1) : (xx += S) {
+                var sum_h_vec = @as(VecSF, @splat(0.0));
+                for (0..psf.weights_x.len) |kk| {
+                    const x_off = @as(isize, @intCast(kk)) -
+                        @as(isize, @intCast(radius_x));
+                    const src_row_vec = loadScratchRowSIMD(
+                        src,
+                        @as(isize, @intCast(xx)) + x_off,
+                        @as(isize, @intCast(yy)),
+                        scratch_geom,
+                        spx_stride,
+                        ff,
+                        background_value,
+                    );
+                    sum_h_vec += src_row_vec * @as(VecSF, @splat(psf.weights_x[kk]));
+                }
+                storeScratchRowSIMD(tmp, xx, yy, spx_stride, ff, sum_h_vec);
             }
 
             while (xx <= xx_end) : (xx += 1) {
@@ -332,42 +390,46 @@ pub fn filterScratchSeparableSIMD(
 
         if (xx_start > xx_end) continue;
 
+        const vert_interior = (yy >= radius_y) and
+            (yy + radius_y < scratch_geom.scratch_h_subpx);
+
         for (0..fields_num) |ff| {
+            const field_base = ff * tmp.cols_num;
             var xx = xx_start;
 
-            while (xx + S <= xx_end + 1) : (xx += S) {
-                var sum_v_vec = @as(VecSF, @splat(0.0));
-
-                for (0..psf.weights_y.len) |kk| {
-                    const y_off = @as(
-                        isize,
-                        @intCast(kk),
-                    ) - @as(isize, @intCast(radius_y));
-
-                    const src_row_vec = loadScratchRowSIMD(
-                        tmp,
-                        @as(isize, @intCast(xx)),
-                        @as(isize, @intCast(yy)) + y_off,
-                        scratch_geom,
-                        spx_stride,
-                        ff,
-                        background_value,
-                    );
-
-                    sum_v_vec += src_row_vec * @as(
-                        VecSF,
-                        @splat(psf.weights_y[kk]),
-                    );
+            if (vert_interior) {
+                const base_row = yy - radius_y;
+                while (xx + S <= xx_end + 1) : (xx += S) {
+                    var sum_v_vec = @as(VecSF, @splat(0.0));
+                    for (0..psf.weights_y.len) |kk| {
+                        const offset = field_base + (base_row + kk) * spx_stride + xx;
+                        const src_row_vec = @as(
+                            VecSF,
+                            @as(*const [S]F, @ptrCast(&tmp.slice[offset])).*,
+                        );
+                        sum_v_vec += src_row_vec * @as(VecSF, @splat(psf.weights_y[kk]));
+                    }
+                    storeScratchRowSIMD(dst, xx, yy, spx_stride, ff, sum_v_vec);
                 }
-
-                storeScratchRowSIMD(
-                    dst,
-                    xx,
-                    yy,
-                    spx_stride,
-                    ff,
-                    sum_v_vec,
-                );
+            } else {
+                while (xx + S <= xx_end + 1) : (xx += S) {
+                    var sum_v_vec = @as(VecSF, @splat(0.0));
+                    for (0..psf.weights_y.len) |kk| {
+                        const y_off = @as(isize, @intCast(kk)) -
+                            @as(isize, @intCast(radius_y));
+                        const src_row_vec = loadScratchRowSIMD(
+                            tmp,
+                            @as(isize, @intCast(xx)),
+                            @as(isize, @intCast(yy)) + y_off,
+                            scratch_geom,
+                            spx_stride,
+                            ff,
+                            background_value,
+                        );
+                        sum_v_vec += src_row_vec * @as(VecSF, @splat(psf.weights_y[kk]));
+                    }
+                    storeScratchRowSIMD(dst, xx, yy, spx_stride, ff, sum_v_vec);
+                }
             }
 
             while (xx <= xx_end) : (xx += 1) {
