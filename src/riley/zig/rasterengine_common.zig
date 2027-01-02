@@ -241,22 +241,6 @@ pub const Tri3FixedEdges = struct {
     }
 };
 
-fn fillTileIdealCentFullInMem(
-    ctx_rast: rasterfrontend.RasterContext,
-    tile: elemtilebinning.ActiveTile,
-    subpx_scratch: anytype,
-    subpx_tile_size: usize,
-) void {
-    ctx_rast.camera.fillTileIdealCentersPerTile(
-        tile.scratch_px.x_min,
-        tile.scratch_px.x_max,
-        tile.scratch_px.y_min,
-        tile.scratch_px.y_max,
-        subpx_tile_size,
-        subpx_scratch.ideal_pix_cent,
-    ) catch unreachable;
-}
-
 fn fillTileIdealCent(
     ctx_rast: rasterfrontend.RasterContext,
     tile: elemtilebinning.ActiveTile,
@@ -264,11 +248,13 @@ fn fillTileIdealCent(
     subpx_tile_size: usize,
 ) !void {
     switch (ctx_rast.camera.subpixel_center_map) {
-        .full_in_mem => fillTileIdealCentFullInMem(
-            ctx_rast,
-            tile,
-            subpx_scratch,
+        .full_in_mem => try ctx_rast.camera.fillTileIdealCentersFullInMem(
+            tile.scratch_px.x_min,
+            tile.scratch_px.x_max,
+            tile.scratch_px.y_min,
+            tile.scratch_px.y_max,
             subpx_tile_size,
+            subpx_scratch.ideal_pix_cent,
         ),
         .per_tile => try ctx_rast.camera.fillTileIdealCentersPerTile(
             tile.scratch_px.x_min,
@@ -322,17 +308,28 @@ pub fn rasterTileCore(
         const range = tile.bins[@backingInt(bin_tag)];
         const overlaps = overlaps_all[range.start .. range.start + range.count];
 
+        const render_role = std.meta.activeTag(ctx_rast.camera.render_format);
+        var cached_mesh_idx: ?usize = null;
+        var cached_selected: ?luca.shadertypes.SelectedShader(
+            luca.shadertypes.ShaderMonoPrepared,
+            luca.shadertypes.ShaderPipePrepared,
+        ) = null;
+
         for (overlaps) |ov| {
             const mesh_idx: usize = ov.mesh_idx;
             const mesh_ptr = &meshes[mesh_idx].?;
             std.debug.assert(mesh_ptr.mesh_type == geom_tag);
 
-            const selected = luca.shaderops.selectShader(
-                luca.shadertypes.ShaderMonoPrepared,
-                luca.shadertypes.ShaderPipePrepared,
-                &mesh_ptr.shaders,
-                std.meta.activeTag(ctx_rast.camera.render_format),
-            ) orelse continue;
+            if (cached_mesh_idx == null or cached_mesh_idx.? != mesh_idx) {
+                cached_mesh_idx = mesh_idx;
+                cached_selected = luca.shaderops.selectShader(
+                    luca.shadertypes.ShaderMonoPrepared,
+                    luca.shadertypes.ShaderPipePrepared,
+                    &mesh_ptr.shaders,
+                    render_role,
+                );
+            }
+            const selected = cached_selected orelse continue;
 
             const coords = &mesh_ptr.coords;
 

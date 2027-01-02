@@ -91,7 +91,6 @@ const Scratch = struct {
     stride_subpx: usize,
     inv_z: []align(64) F,
     image: Accumulator = .{},
-    simd_chunks: []simd.SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
     multi_root_remaining: []u8,
     multi_root_inv_z: []F,
@@ -114,7 +113,6 @@ const Scratch = struct {
         return .{
             .stride_subpx = stride,
             .inv_z = try alloc.alignedAlloc(F, .@"64", count),
-            .simd_chunks = try alloc.alloc(simd.SubpxSimdChunk, @divFloor(count + S - 1, S)),
             .multi_root_candidate_indices = try alloc.alloc(u32, count),
             .multi_root_initial_mask = &.{},
             .multi_root_refined_order = &.{},

@@ -343,8 +343,18 @@ fn rasterIntoValidated(
     defer static_arena.deinit();
     const static_alloc = static_arena.allocator();
 
+    const cam_prep_workers: u16 = blk: {
+        var total_workers: usize = 0;
+        for (render_groups) |group| {
+            total_workers += group.workers;
+        }
+        break :blk @intCast(@max(1, @min(total_workers, std.math.maxInt(u16))));
+    };
+
     const cams = try initCameraPreparedSlice(
         outer_alloc,
+        user_io,
+        cam_prep_workers,
         cam_inps,
     );
     defer {
@@ -1346,12 +1356,19 @@ fn getFrameReportPtr(
 
 fn initCameraPreparedSlice(
     allocator: std.mem.Allocator,
+    io: std.Io,
+    workers_num: u16,
     camera_inputs: []const luca.CameraInput,
 ) ![]luca.cameraprojops.CameraPrepared {
-    const cameras = try allocator.alloc(luca.cameraprojops.CameraPrepared, camera_inputs.len);
+    const cameras = try allocator.alloc(
+        luca.cameraprojops.CameraPrepared,
+        camera_inputs.len,
+    );
     for (camera_inputs, 0..) |camera_input, cc| {
-        cameras[cc] = luca.cameraprojops.CameraPrepared.init(
+        cameras[cc] = luca.cameraprojops.CameraPrepared.initParallel(
             allocator,
+            io,
+            workers_num,
             camera_input,
         ) catch |err| {
             for (0..cc) |pp| cameras[pp].deinit(allocator);
@@ -1511,14 +1528,23 @@ fn prepareFrameContext(
     ctx: *FrameContext,
 ) !void {
     _ = group_alloc;
+    const use_multiroot = input.config.advanced.solver.mode != .singleroot;
+    const scratch_params = scalingpolicy.ScratchSizeParams{
+        .fields_num = input.num_fields,
+        .use_multiroot = use_multiroot,
+        .child_scratch = use_multiroot and
+            input.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
+        .psf_mode = input.camera.prep_psf.mode,
+    };
     ctx.actual_tile_size = switch (input.config.advanced.raster.buffer_mode) {
-        .tile_local => scalingpolicy.tileSize(
+        .tile_local => scalingpolicy.tileSizeForConfig(
             input.config.advanced.raster.tile_size_override,
             input.config.advanced.raster.tile_size_min,
             input.config.advanced.raster.tile_size_max,
             input.camera.pixels_num,
             input.camera.sub_sample,
             input.camera.prep_psf.halo_px,
+            scratch_params,
         ),
         .global_subpx_full, .global_subpx_stripe => blk: {
             const requested_subpx =
@@ -2061,7 +2087,7 @@ test "experimental speckles render a partial packet through direct and pipe shad
     const pitch: F = 1.0 / 32.0;
     const width: F = 1.25;
     const height: F = 0.75;
-    const cams = try initCameraPreparedSlice(static_alloc, &.{.{
+    const cams = try initCameraPreparedSlice(static_alloc, std.testing.io, 1, &.{.{
         .pixels_num = .{ cols, rows },
         .pixels_size = .{ pitch, pitch },
         .pos_world = luca.Vec3F.initSlice(&.{ 0, 0, 2 }),

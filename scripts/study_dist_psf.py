@@ -69,7 +69,7 @@ CSV_METRIC_MAP: list[tuple[str, str]] = [
     ("E2E TP [MPx/s]", "e2e_tp_mpx_s"),
 ]
 
-DEFAULT_OUT_ROOT: Path = Path("out") / "bench_stats_dist_psf"
+DEFAULT_OUT_ROOT: Path = Path("out") / "benchmarks" / "dist_psf"
 DEFAULT_IMAGE_OUT_DIR: Path = Path("out") / "bench_images_dist_psf"
 DEFAULT_RUNS: int = 25
 DEFAULT_FRAMES: int = 2

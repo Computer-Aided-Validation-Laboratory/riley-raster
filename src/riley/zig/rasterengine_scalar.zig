@@ -62,6 +62,7 @@ pub fn initSubpxScratch(
     arena_alloc: std.mem.Allocator,
     fields_num: u8,
     subpx_tile_size: usize,
+    filter_tmp_cols: usize,
     _: bool,
     _: bool,
 ) !SubpxScratchBuffs {
@@ -78,12 +79,12 @@ pub fn initSubpxScratch(
     );
     const filter_tmp_mem = try arena_alloc.alloc(
         F,
-        subpx_tile_total * @as(usize, fields_num),
+        filter_tmp_cols * @as(usize, fields_num),
     );
     const filter_tmp = lm.MatSlice(F).init(
         filter_tmp_mem,
         @as(usize, fields_num),
-        subpx_tile_total,
+        filter_tmp_cols,
     );
 
     const ideal_pix_cent = try arena_alloc.alloc(F, subpx_tile_total * 2);
@@ -103,10 +104,13 @@ pub fn resetSubpxScratch(
     subpx_scratch: *SubpxScratchBuffs,
     subpx_tile_size: usize,
     background_value: F,
+    has_psf: bool,
 ) void {
     @memset(subpx_scratch.inv_z, -std.math.inf(F));
     @memset(subpx_scratch.image.slice, background_value);
-    @memset(subpx_scratch.filter_tmp.slice, background_value);
+    if (has_psf and subpx_scratch.filter_tmp.slice.len > 0) {
+        @memset(subpx_scratch.filter_tmp.slice, background_value);
+    }
     @memset(subpx_scratch.touched_min_x, subpx_tile_size);
     @memset(subpx_scratch.touched_max_x, 0);
 }

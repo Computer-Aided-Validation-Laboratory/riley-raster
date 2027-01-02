@@ -34,6 +34,7 @@ pub const BuildConfig = struct {
     simd: SimdMode = default_simd,
     newton_solver_mode: NewtonSolverMode = default_newton_solver_mode,
     tol_tuning: TolTuning = default_tol_tuning,
+    psf_resolve_strat: PSFResolveStrat = default_psf_resolve_strat,
     simd_vec_width: comptime_int = defaultSimdVecWidthForPrecision(F),
     max_nodal_fields: comptime_int = 8,
     max_image_channels: comptime_int = 8,
@@ -76,6 +77,8 @@ pub const default_newton_solver_mode: NewtonSolverMode =
     @field(NewtonSolverMode, @tagName(build_options.newton_solver));
 pub const default_tol_tuning: TolTuning =
     @field(TolTuning, @tagName(build_options.tol_tuning));
+pub const default_psf_resolve_strat: PSFResolveStrat =
+    @field(PSFResolveStrat, @tagName(build_options.psf_resolve_strat));
 pub const enable_all_evaluators = build_options.enable_all_evaluators;
 pub const speckle_mask_samples_per_cell: comptime_int =
     @backingInt(build_options.speckle_mask_resolution);
@@ -85,6 +88,7 @@ pub const config = configForPrecision(F);
 pub const SimdWidth = config.simd_vec_width;
 pub const SaveFrameBuffCount = config.save_frame_buff_count;
 pub const NewtonMode = config.newton_solver_mode;
+pub const psf_resolve_strat = config.psf_resolve_strat;
 
 // --------------------------------------------------------------------------------------
 // Public Constants & Public Types
@@ -93,31 +97,8 @@ pub const NewtonMode = config.newton_solver_mode;
 pub const SimdMode = buildoptions.SimdMode;
 pub const TolTuning = buildoptions.TolTuning;
 
-pub const SimdTexInterpMode = enum {
-    inner,
-    over_pixels,
-};
-
 pub const NewtonSolverMode = buildoptions.NewtonSolverMode;
-
-pub const TexSIMDPolicy = struct {
-    pub fn resolve(
-        comptime channels: comptime_int,
-        comptime is_linear: bool,
-        comptime uses_lut: bool,
-    ) SimdTexInterpMode {
-        if (is_linear) {
-            return .over_pixels;
-        }
-        if (channels == 1) {
-            if (uses_lut) {
-                return .inner;
-            }
-            return .over_pixels;
-        }
-        return .inner;
-    }
-};
+pub const PSFResolveStrat = buildoptions.PSFResolveStrat;
 
 // --------------------------------------------------------------------------------------
 // Public Entry-Point Func
@@ -362,36 +343,3 @@ comptime {
 // --------------------------------------------------------------------------------------
 // Tests
 // --------------------------------------------------------------------------------------
-
-test "TexSIMDPolicy resolves tex cases" {
-    const expectEqual = std.testing.expectEqual;
-
-    try expectEqual(
-        SimdTexInterpMode.over_pixels,
-        TexSIMDPolicy.resolve(1, true, false),
-    );
-    try expectEqual(
-        SimdTexInterpMode.inner,
-        TexSIMDPolicy.resolve(1, false, true),
-    );
-    try expectEqual(
-        SimdTexInterpMode.inner,
-        TexSIMDPolicy.resolve(1, false, true),
-    );
-    try expectEqual(
-        SimdTexInterpMode.over_pixels,
-        TexSIMDPolicy.resolve(1, false, false),
-    );
-    try expectEqual(
-        SimdTexInterpMode.over_pixels,
-        TexSIMDPolicy.resolve(3, true, false),
-    );
-    try expectEqual(
-        SimdTexInterpMode.inner,
-        TexSIMDPolicy.resolve(3, false, true),
-    );
-    try expectEqual(
-        SimdTexInterpMode.inner,
-        TexSIMDPolicy.resolve(3, false, false),
-    );
-}

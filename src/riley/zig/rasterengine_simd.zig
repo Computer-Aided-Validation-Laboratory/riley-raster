@@ -42,7 +42,6 @@ pub const SubpxScratchBuffs = struct {
     inv_z: []align(64) F,
     image: lm.MatSlice(F),
     filter_tmp: lm.MatSlice(F),
-    simd_chunks: []SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
     multi_root_remaining: []u8,
     multi_root_inv_z: []F,
@@ -67,16 +66,6 @@ pub const SubpxScratchBuffs = struct {
     }
 };
 
-pub const SubpxSimdChunk = struct {
-    scratch_x_u: [S]usize,
-    scratch_y_u: [S]usize,
-    px_f: [S]F,
-    py_f: [S]F,
-    seed_xi: [S]F,
-    seed_eta: [S]F,
-    count: usize,
-};
-
 const MultiRootSimdChunk = struct {
     scratch_idx: [S]u32,
     px_f: [S]F,
@@ -92,6 +81,7 @@ pub fn initSubpxScratch(
     arena_alloc: std.mem.Allocator,
     fields_num: u8,
     subpx_tile_size: usize,
+    filter_tmp_cols: usize,
     use_multiroot: bool,
     child_scratch: bool,
 ) !SubpxScratchBuffs {
@@ -99,6 +89,8 @@ pub fn initSubpxScratch(
     // Rounds up to the nearest multiple of S for align
     const subpx_tile_total_padded = std.mem.alignForward(usize, subpx_tile_total, S);
     const mem_align = std.mem.Alignment.@"64";
+
+    const deferred_len = if (use_multiroot) subpx_tile_total_padded + S else 0;
 
     const subpx_inv_z_scratch = try arena_alloc.alignedAlloc(
         F,
@@ -109,19 +101,19 @@ pub fn initSubpxScratch(
     const subpx_mask_scratch = try arena_alloc.alignedAlloc(
         bool,
         mem_align,
-        subpx_tile_total_padded + S,
+        deferred_len,
     );
 
     const subpx_xi_scratch = try arena_alloc.alignedAlloc(
         F,
         mem_align,
-        subpx_tile_total_padded + S,
+        deferred_len,
     );
 
     const subpx_eta_scratch = try arena_alloc.alignedAlloc(
         F,
         mem_align,
-        subpx_tile_total_padded + S,
+        deferred_len,
     );
 
     const subpx_img_mem = try arena_alloc.alignedAlloc(
@@ -134,21 +126,19 @@ pub fn initSubpxScratch(
         @as(usize, fields_num),
         subpx_tile_total_padded + S,
     );
+    const filter_tmp_cols_padded = if (filter_tmp_cols > 0)
+        std.mem.alignForward(usize, filter_tmp_cols, S) + S
+    else
+        0;
     const filter_tmp_mem = try arena_alloc.alignedAlloc(
         F,
         mem_align,
-        (subpx_tile_total_padded + S) * @as(usize, fields_num),
+        filter_tmp_cols_padded * @as(usize, fields_num),
     );
     const filter_tmp = lm.MatSlice(F).init(
         filter_tmp_mem,
         @as(usize, fields_num),
-        subpx_tile_total_padded + S,
-    );
-
-    const subpx_simd_chunk_count = @divFloor(subpx_tile_total_padded + (S - 1), S) + 1;
-    const subpx_simd_chunks = try arena_alloc.alloc(
-        SubpxSimdChunk,
-        subpx_simd_chunk_count,
+        filter_tmp_cols_padded,
     );
 
     const ideal_pix_cent = try arena_alloc.alignedAlloc(
@@ -162,7 +152,6 @@ pub fn initSubpxScratch(
         .inv_z = subpx_inv_z_scratch,
         .image = subpx_image_scratch,
         .filter_tmp = filter_tmp,
-        .simd_chunks = subpx_simd_chunks,
         .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
         .multi_root_inv_z = try arena_alloc.alloc(F, if (use_multiroot) subpx_tile_total_padded else 0),
         .multi_root_candidate_indices = try arena_alloc.alloc(
@@ -182,10 +171,13 @@ pub fn resetSubpxScratch(
     subpx_scratch: *SubpxScratchBuffs,
     subpx_tile_size: usize,
     background_value: F,
+    has_psf: bool,
 ) void {
     @memset(subpx_scratch.inv_z, -std.math.inf(F));
     @memset(subpx_scratch.image.slice, background_value);
-    @memset(subpx_scratch.filter_tmp.slice, background_value);
+    if (has_psf and subpx_scratch.filter_tmp.slice.len > 0) {
+        @memset(subpx_scratch.filter_tmp.slice, background_value);
+    }
     @memset(subpx_scratch.touched_min_x, subpx_tile_size);
     @memset(subpx_scratch.touched_max_x, 0);
 }
@@ -418,12 +410,35 @@ pub fn RasterEngine(
     };
 }
 
+inline fn updateTouchedRowBounds(
+    subpx_scratch: anytype,
+    scratch_y_u: usize,
+    scratch_x_u: usize,
+    v_depth_mask: VecSB,
+) void {
+    const first_hit = std.simd.firstTrue(v_depth_mask) orelse return;
+    const last_hit = std.simd.lastTrue(v_depth_mask).?;
+    const min_x_hit = scratch_x_u + @as(usize, first_hit);
+    const max_x_hit = scratch_x_u + @as(usize, last_hit);
+    if (min_x_hit < subpx_scratch.touched_min_x[scratch_y_u]) {
+        subpx_scratch.touched_min_x[scratch_y_u] = min_x_hit;
+    }
+    if (max_x_hit > subpx_scratch.touched_max_x[scratch_y_u]) {
+        subpx_scratch.touched_max_x[scratch_y_u] = max_x_hit;
+    }
+}
+
+const IdealCenterPacket = struct {
+    x: VecSF,
+    y: VecSF,
+};
+
 inline fn loadIdealCenterPacket(
     ideal_x: []const F,
     ideal_y: []const F,
     scratch_idx: usize,
     lanes_num: usize,
-) struct { x: VecSF, y: VecSF } {
+) IdealCenterPacket {
     if (lanes_num == S) return .{
         .x = luca.simdops.loadVecSF(ideal_x, scratch_idx),
         .y = luca.simdops.loadVecSF(ideal_y, scratch_idx),
@@ -592,18 +607,7 @@ fn rasterDirectSIMDImpl(
                 v_nodes_inv_z,
             );
 
-            const v_depth_mask_arr: [S]bool = v_depth_mask;
-            inline for (0..S) |ll| {
-                if (v_depth_mask_arr[ll]) {
-                    const touched_x_u = scratch_x_u + ll;
-                    if (touched_x_u < subpx_scratch.touched_min_x[scratch_y_u]) {
-                        subpx_scratch.touched_min_x[scratch_y_u] = touched_x_u;
-                    }
-                    if (touched_x_u > subpx_scratch.touched_max_x[scratch_y_u]) {
-                        subpx_scratch.touched_max_x[scratch_y_u] = touched_x_u;
-                    }
-                }
-            }
+            updateTouchedRowBounds(subpx_scratch, scratch_y_u, scratch_x_u, v_depth_mask);
 
             const v_hit_one: VecSU8 = @splat(1);
             const v_hit_zero: VecSU8 = @splat(0);
@@ -902,15 +906,11 @@ fn solveMultiRootChunk(
     }
 
     var v_weights: [N]VecSF = undefined;
-    var v_dNu: [N]VecSF = undefined;
-    var v_dNv: [N]VecSF = undefined;
-    luca.shapefun.shapeFuncSIMD(
+    luca.shapefun.shapeWeightsSIMD(
         N,
         result.v_xi_out,
         result.v_eta_out,
         &v_weights,
-        &v_dNu,
-        &v_dNv,
     );
 
     var v_z: VecSF = @splat(0);
@@ -1003,14 +1003,25 @@ fn rasterNewtonSIMDImpl(
         if (ctx_rast.config.advanced.solver.oneroot.edge_fun_mode == .pre_calc)
             elem_tess.prepareEdges();
     }
-    for (rast_bounds.start_y_u..rast_bounds.end_y_u) |scratch_y_u| {
-        const row_offset = scratch_y_u * subpx_dom.tile_size;
-        const mask_start = row_offset + rast_bounds.start_x_u;
-        const mask_end = row_offset + rast_bounds.end_x_u;
-        @memset(subpx_scratch.mask[mask_start..mask_end], false);
-    }
+    const seed_mode = ctx_rast.config.advanced.solver.oneroot.newton_seed_mode;
+    const seed_reuse = ctx_rast.config.advanced.solver.oneroot.newton_seed_reuse;
 
-    var subpx_tess_pass_count: usize = 0;
+    const sub_samp: usize = @intCast(ctx_rast.camera.sub_sample);
+    std.debug.assert(subpx_scratch.image.rows_num <= std.math.maxInt(u8));
+    const fields_num: u8 = @intCast(subpx_scratch.image.rows_num);
+
+    var nodes_inv_z: [N]F = undefined;
+    var v_nodes_z: [N]VecSF = undefined;
+    var v_nodes_inv_z: [N]VecSF = undefined;
+    inline for (0..N) |nn| {
+        nodes_inv_z[nn] = 1.0 / nodes_coords.z[nn];
+        v_nodes_z[nn] = @splat(nodes_coords.z[nn]);
+        v_nodes_inv_z[nn] = @splat(nodes_inv_z[nn]);
+    }
+    const v_depth_tol: VecSF = @splat(tol.geometry.depth_buff_inv_z_cmp);
+
+    var streamed_shaded_px: u64 = 0;
+    var seed_state = newton.NewtonSeedState{};
     const v_lane_idx: VecSU = std.simd.iota(usize, S);
     const v_start_x_u: VecSU = @splat(rast_bounds.start_x_u);
     const v_bounds_end_x_u: VecSU = @splat(rast_bounds.end_x_u);
@@ -1045,7 +1056,6 @@ fn rasterNewtonSIMDImpl(
             var eta_arr: [S]F = @splat(0.0);
 
             if (maybe_hull_adaptive != null) {
-                const seed_mode = ctx_rast.config.advanced.solver.oneroot.newton_seed_mode;
                 const edge_mode = ctx_rast.config.advanced.solver.oneroot.edge_fun_mode;
                 const v_hull_in = if (seed_mode == .hull) blk: {
                     const v_hull_res: hulladaptive.HullAdaptive.CandidateSeedSIMD = elem_tess.isInSIMD(
@@ -1096,17 +1106,16 @@ fn rasterNewtonSIMDImpl(
 
             if (!@reduce(.Or, v_mask_active)) continue;
 
-            const mask_arr: [S]bool = v_mask_active;
-            const x_arr_f: [S]F = ideal.x;
-            const y_arr_f: [S]F = ideal.y;
-
-            for (0..S) |ss| {
-                if (!mask_arr[ss]) continue;
-
-                var seed_xi = xi_arr[ss];
-                var seed_eta = eta_arr[ss];
-                if (ctx_rast.config.advanced.solver.oneroot.newton_seed_mode == .hull) {
-                    const hull_seed = newton.NewtonSeed{ .xi = seed_xi, .eta = seed_eta };
+            if (seed_mode == .hull) {
+                const mask_arr: [S]bool = v_mask_active;
+                const x_arr_f: [S]F = ideal.x;
+                const y_arr_f: [S]F = ideal.y;
+                for (0..S) |ss| {
+                    if (!mask_arr[ss]) continue;
+                    const hull_seed = newton.NewtonSeed{
+                        .xi = xi_arr[ss],
+                        .eta = eta_arr[ss],
+                    };
                     const seed_quality = newton.evaluateSeedQuality(
                         GeomKern.nodes_num,
                         GeomKern.domViolation,
@@ -1118,147 +1127,226 @@ fn rasterNewtonSIMDImpl(
                         hull_seed,
                     );
                     if (!seed_quality.is_usable) {
-                        const centroid_seed = GeomKern.initSeed(
-                            ctx_rast.config.advanced.solver.oneroot.newton_seed_mode,
-                            null,
+                        const centroid_seed = GeomKern.initSeed(seed_mode, null);
+                        xi_arr[ss] = centroid_seed.xi;
+                        eta_arr[ss] = centroid_seed.eta;
+                    }
+                }
+            }
+            if (seed_reuse == .last_conv) {
+                newton.applySeedReuseInPlace(S, seed_state, &xi_arr, &eta_arr);
+            }
+
+            const is_full_active = @reduce(.And, v_mask_active);
+            {
+                const v_xi_seed: VecSF = xi_arr;
+                const v_eta_seed: VecSF = eta_arr;
+                const result = if (is_full_active) blk: {
+                    ctx_report.recordSolverCalls(S);
+                    break :blk GeomKern.solveWeightsNewtonSIMD(
+                        buildconfig.config.raster_newton_iter_max,
+                        nodes_coords,
+                        ideal.x,
+                        ideal.y,
+                        v_xi_seed,
+                        v_eta_seed,
+                        subpx_dom.x_off,
+                        subpx_dom.y_off,
+                        null,
+                    );
+                } else blk: {
+                    const first_active = std.simd.firstTrue(v_mask_active).?;
+                    const ix_arr: [S]F = ideal.x;
+                    const iy_arr: [S]F = ideal.y;
+                    const v_x_safe = @select(
+                        F,
+                        v_mask_active,
+                        ideal.x,
+                        @as(VecSF, @splat(ix_arr[first_active])),
+                    );
+                    const v_y_safe = @select(
+                        F,
+                        v_mask_active,
+                        ideal.y,
+                        @as(VecSF, @splat(iy_arr[first_active])),
+                    );
+                    const v_xi_safe = @select(
+                        F,
+                        v_mask_active,
+                        v_xi_seed,
+                        @as(VecSF, @splat(xi_arr[first_active])),
+                    );
+                    const v_eta_safe = @select(
+                        F,
+                        v_mask_active,
+                        v_eta_seed,
+                        @as(VecSF, @splat(eta_arr[first_active])),
+                    );
+                    const v_act_one: VecSU8 = @splat(1);
+                    const v_act_zero: VecSU8 = @splat(0);
+                    const v_act_cnt = @select(u8, v_mask_active, v_act_one, v_act_zero);
+                    ctx_report.recordSolverCalls(@intCast(@reduce(.Add, v_act_cnt)));
+                    break :blk GeomKern.solveWeightsNewtonSIMD(
+                        buildconfig.config.raster_newton_iter_max,
+                        nodes_coords,
+                        v_x_safe,
+                        v_y_safe,
+                        v_xi_safe,
+                        v_eta_safe,
+                        subpx_dom.x_off,
+                        subpx_dom.y_off,
+                        null,
+                    );
+                };
+
+                ctx_report.recordSolverIters(@intCast(@reduce(.Add, result.v_iters)));
+
+                const v_converged_mask = if (is_full_active)
+                    result.v_mask
+                else
+                    v_mask_active & result.v_mask;
+                const v_fail_mask = if (is_full_active)
+                    !result.v_mask
+                else
+                    v_mask_active & !result.v_mask;
+                if (@reduce(.Or, v_fail_mask)) {
+                    const v_fail_one: VecSU8 = @splat(1);
+                    const v_fail_zero: VecSU8 = @splat(0);
+                    const v_fail_count = @select(
+                        u8,
+                        v_fail_mask,
+                        v_fail_one,
+                        v_fail_zero,
+                    );
+                    ctx_report.recordSolverDivergedCount(
+                        @intCast(@reduce(.Add, v_fail_count)),
+                    );
+                }
+
+                if (@reduce(.Or, v_converged_mask)) {
+                    var v_xi_valid = result.v_xi_out;
+                    var v_eta_valid = result.v_eta_out;
+                    if (!@reduce(.And, v_converged_mask)) {
+                        const first = std.simd.firstTrue(v_converged_mask).?;
+                        const xi_out_arr: [S]F = v_xi_valid;
+                        const eta_out_arr: [S]F = v_eta_valid;
+                        const v_first_xi: VecSF = @splat(xi_out_arr[first]);
+                        const v_first_eta: VecSF = @splat(eta_out_arr[first]);
+                        v_xi_valid = @select(F, v_converged_mask, v_xi_valid, v_first_xi);
+                        v_eta_valid = @select(F, v_converged_mask, v_eta_valid, v_first_eta);
+                    }
+
+                    var v_weights: [N]VecSF = undefined;
+                    luca.shapefun.shapeWeightsSIMD(
+                        N,
+                        v_xi_valid,
+                        v_eta_valid,
+                        &v_weights,
+                    );
+
+                    var v_sum_z: VecSF = @splat(0.0);
+                    inline for (0..N) |nn| {
+                        v_sum_z = @mulAdd(VecSF, v_weights[nn], v_nodes_z[nn], v_sum_z);
+                    }
+                    const v_inv_z: VecSF = @as(VecSF, @splat(1.0)) / v_sum_z;
+
+                    const v_old_inv_z = luca.simdops.loadVecSF(
+                        subpx_scratch.inv_z,
+                        scratch_idx,
+                    );
+                    const v_depth_mask = v_converged_mask &
+                        (v_inv_z + v_depth_tol >= v_old_inv_z);
+
+                    if (@reduce(.Or, v_depth_mask)) {
+                        const v_new_inv_z = @select(
+                            F,
+                            v_depth_mask,
+                            v_inv_z,
+                            v_old_inv_z,
                         );
-                        seed_xi = centroid_seed.xi;
-                        seed_eta = centroid_seed.eta;
+                        luca.simdops.storeVecSF(
+                            subpx_scratch.inv_z,
+                            scratch_idx,
+                            v_new_inv_z,
+                        );
+
+                        const first_hit = std.simd.firstTrue(v_depth_mask).?;
+                        const last_hit = std.simd.lastTrue(v_depth_mask).?;
+                        const min_x_hit = scratch_x_u + first_hit;
+                        const max_x_hit = scratch_x_u + last_hit;
+                        if (min_x_hit < subpx_scratch.touched_min_x[scratch_y_u]) {
+                            subpx_scratch.touched_min_x[scratch_y_u] = min_x_hit;
+                        }
+                        if (max_x_hit > subpx_scratch.touched_max_x[scratch_y_u]) {
+                            subpx_scratch.touched_max_x[scratch_y_u] = max_x_hit;
+                        }
+
+                        const v_hit_one: VecSU8 = @splat(1);
+                        const v_hit_zero: VecSU8 = @splat(0);
+                        const v_hit_count = @select(
+                            u8,
+                            v_depth_mask,
+                            v_hit_one,
+                            v_hit_zero,
+                        );
+                        streamed_shaded_px += @intCast(@reduce(.Add, v_hit_count));
+
+                        const ctx_shade = luca.shadertypes.ShadeContext{
+                            .frame_idx = ctx_rast.frame_idx,
+                            .elem_idx = overlap.elem_idx,
+                            .fields_num = fields_num,
+                            .actual_fields = fields_num,
+                            .scratch_idx = subpx_scratch.resolveImageIdx(
+                                scratch_x_u,
+                                scratch_y_u,
+                                scratch_idx,
+                            ),
+                            .global_subx = rasterengine_common.globalSubpxForReport(
+                                tile.scratch_px.x_min,
+                                sub_samp,
+                                scratch_x_u,
+                            ),
+                            .global_suby = rasterengine_common.globalSubpxForReport(
+                                tile.scratch_px.y_min,
+                                sub_samp,
+                                scratch_y_u,
+                            ),
+                            .v_mask_active = v_depth_mask,
+                            .simd_full_vector_store_safe = ScratchBuffs.simd_full_vector_store_safe,
+                        };
+
+                        ShaderKern.shadeSIMD(
+                            GeomKern.coord_space,
+                            ctx_shade,
+                            v_depth_mask,
+                            v_weights,
+                            v_xi_valid,
+                            v_eta_valid,
+                            v_nodes_inv_z,
+                            v_sum_z,
+                            shader_buf,
+                            shader,
+                            &subpx_scratch.image,
+                        );
                     }
                 }
 
-                const chunk_idx = subpx_tess_pass_count / S;
-                const lane_idx = subpx_tess_pass_count % S;
-                if (lane_idx == 0) {
-                    subpx_scratch.simd_chunks[chunk_idx] = .{
-                        .scratch_x_u = @as([S]usize, @splat(0)),
-                        .scratch_y_u = @as([S]usize, @splat(0)),
-                        .px_f = @as([S]F, @splat(0.0)),
-                        .py_f = @as([S]F, @splat(0.0)),
-                        .seed_xi = @as([S]F, @splat(0.0)),
-                        .seed_eta = @as([S]F, @splat(0.0)),
-                        .count = 0,
-                    };
+                if (seed_reuse == .last_conv) {
+                    newton.updateSeedStateFromSIMDResult(
+                        &seed_state,
+                        v_mask_active,
+                        result.v_mask,
+                        result.v_xi_out,
+                        result.v_eta_out,
+                        result.v_resid_x,
+                        result.v_resid_y,
+                    );
                 }
-
-                subpx_scratch.simd_chunks[chunk_idx].scratch_x_u[lane_idx] =
-                    scratch_x_u + ss;
-                subpx_scratch.simd_chunks[chunk_idx].scratch_y_u[lane_idx] =
-                    scratch_y_u;
-                subpx_scratch.simd_chunks[chunk_idx].px_f[lane_idx] =
-                    x_arr_f[ss];
-                subpx_scratch.simd_chunks[chunk_idx].py_f[lane_idx] =
-                    y_arr_f[ss];
-                subpx_scratch.simd_chunks[chunk_idx].seed_xi[lane_idx] =
-                    seed_xi;
-                subpx_scratch.simd_chunks[chunk_idx].seed_eta[lane_idx] =
-                    seed_eta;
-                subpx_scratch.simd_chunks[chunk_idx].count = lane_idx + 1;
-                subpx_tess_pass_count += 1;
             }
         }
     }
 
-    const subpx_simd_chunk_count = @divFloor(subpx_tess_pass_count + (S - 1), S);
-    var seed_state = newton.NewtonSeedState{};
-    const v_full_mask: VecSB = @splat(true);
-
-    for (0..subpx_simd_chunk_count) |chunk_idx| {
-        var subpx_simd_chunk = subpx_scratch.simd_chunks[chunk_idx];
-        if (ctx_rast.config.advanced.solver.oneroot.newton_seed_reuse == .last_conv) {
-            newton.applySeedReuseInPlace(
-                subpx_simd_chunk.count,
-                seed_state,
-                subpx_simd_chunk.seed_xi[0..subpx_simd_chunk.count],
-                subpx_simd_chunk.seed_eta[0..subpx_simd_chunk.count],
-            );
-        }
-
-        const v_targ_x_f: VecSF = subpx_simd_chunk.px_f;
-        const v_targ_y_f: VecSF = subpx_simd_chunk.py_f;
-        const v_xi_seed: VecSF = subpx_simd_chunk.seed_xi;
-        const v_eta_seed: VecSF = subpx_simd_chunk.seed_eta;
-        const v_chunk_mask: VecSB = if (subpx_simd_chunk.count == S)
-            v_full_mask
-        else
-            v_lane_idx < @as(VecSU, @splat(subpx_simd_chunk.count));
-
-        const result = GeomKern.solveWeightsNewtonSIMD(
-            buildconfig.config.raster_newton_iter_max,
-            nodes_coords,
-            v_targ_x_f,
-            v_targ_y_f,
-            v_xi_seed,
-            v_eta_seed,
-            subpx_dom.x_off,
-            subpx_dom.y_off,
-            null,
-        );
-
-        const v_solver_iters = @select(
-            u8,
-            v_chunk_mask,
-            result.v_iters,
-            @as(VecSU8, @splat(0)),
-        );
-        ctx_report.recordSolverIters(@intCast(@reduce(.Add, v_solver_iters)));
-        ctx_report.recordSolverCalls(subpx_simd_chunk.count);
-
-        const v_fail_mask = v_chunk_mask & !result.v_mask;
-        if (@reduce(.Or, v_fail_mask)) {
-            const v_fail_one: VecSU8 = @splat(1);
-            const v_fail_zero: VecSU8 = @splat(0);
-            const v_fail_count = @select(u8, v_fail_mask, v_fail_one, v_fail_zero);
-            ctx_report.recordSolverDivergedCount(@intCast(@reduce(.Add, v_fail_count)));
-        }
-
-        const v_conv_mask = v_chunk_mask & result.v_mask;
-        if (!@reduce(.Or, v_conv_mask)) continue;
-
-        const v_scratch_idx =
-            @as(VecSU, subpx_simd_chunk.scratch_y_u) *
-            @as(VecSU, @splat(subpx_dom.tile_size)) +
-            @as(VecSU, subpx_simd_chunk.scratch_x_u);
-        const write_mask_arr: [S]bool = v_conv_mask;
-        const write_xi_arr: [S]F = result.v_xi_out;
-        const write_eta_arr: [S]F = result.v_eta_out;
-        const scratch_idx_arr: [S]usize = v_scratch_idx;
-        for (0..S) |jj| {
-            if (!write_mask_arr[jj]) continue;
-            const scratch_idx = scratch_idx_arr[jj];
-            subpx_scratch.xi[scratch_idx] = write_xi_arr[jj];
-            subpx_scratch.eta[scratch_idx] = write_eta_arr[jj];
-            subpx_scratch.mask[scratch_idx] = true;
-        }
-
-        if (ctx_rast.config.advanced.solver.oneroot.newton_seed_reuse == .last_conv) {
-            newton.updateSeedStateFromSIMDResult(
-                &seed_state,
-                v_chunk_mask,
-                result.v_mask,
-                result.v_xi_out,
-                result.v_eta_out,
-                result.v_resid_x,
-                result.v_resid_y,
-            );
-        }
-    }
-
-    return shadeNewtonWinnersSIMD(
-        ScratchBuffs,
-        GeomKern,
-        ShaderKern,
-        ShaderData,
-        ctx_rast,
-        tile,
-        overlap,
-        subpx_dom,
-        rast_bounds,
-        nodes_coords,
-        shader,
-        shader_buf,
-        subpx_scratch,
-    );
+    return streamed_shaded_px;
 }
 
 const NewtonWinnerPacket = struct {
@@ -1343,9 +1431,7 @@ inline fn shadeNewtonWinnersSIMD(
             const v_eta = winners.eta;
 
             var v_weights: [N]VecSF = undefined;
-            var v_dNu: [N]VecSF = undefined;
-            var v_dNv: [N]VecSF = undefined;
-            luca.shapefun.shapeFuncSIMD(N, v_xi, v_eta, &v_weights, &v_dNu, &v_dNv);
+            luca.shapefun.shapeWeightsSIMD(N, v_xi, v_eta, &v_weights);
 
             var v_sum_z: VecSF = @splat(0.0);
             inline for (0..N) |nn| v_sum_z += v_weights[nn] * v_nodes_z[nn];
@@ -1363,20 +1449,9 @@ inline fn shadeNewtonWinnersSIMD(
             const v_new_inv_z = @select(F, v_depth_mask, v_inv_z, v_old_inv_z);
 
             luca.simdops.storeVecSF(subpx_scratch.inv_z, scratch_idx, v_new_inv_z);
-            const v_subpx_z: VecSF = @as(VecSF, @splat(1.0)) / v_inv_z;
+            const v_subpx_z: VecSF = v_sum_z;
 
-            const lane_depth_mask: [S]bool = v_depth_mask;
-            inline for (0..S) |ll| {
-                if (lane_depth_mask[ll]) {
-                    const touched_x_u = scratch_x_u + ll;
-                    if (touched_x_u < subpx_scratch.touched_min_x[scratch_y_u]) {
-                        subpx_scratch.touched_min_x[scratch_y_u] = touched_x_u;
-                    }
-                    if (touched_x_u > subpx_scratch.touched_max_x[scratch_y_u]) {
-                        subpx_scratch.touched_max_x[scratch_y_u] = touched_x_u;
-                    }
-                }
-            }
+            updateTouchedRowBounds(subpx_scratch, scratch_y_u, scratch_x_u, v_depth_mask);
 
             const v_hit_one: VecSU8 = @splat(1);
             const v_hit_zero: VecSU8 = @splat(0);
@@ -1638,18 +1713,7 @@ fn rasterSteppedSIMDFixP(
                 v_nodes_inv_z,
             );
 
-            const v_depth_mask_arr: [S]bool = v_depth_mask;
-            inline for (0..S) |ll| {
-                if (v_depth_mask_arr[ll]) {
-                    const touched_x_u = scratch_x_u + ll;
-                    if (touched_x_u < subpx_scratch.touched_min_x[scratch_y_u]) {
-                        subpx_scratch.touched_min_x[scratch_y_u] = touched_x_u;
-                    }
-                    if (touched_x_u > subpx_scratch.touched_max_x[scratch_y_u]) {
-                        subpx_scratch.touched_max_x[scratch_y_u] = touched_x_u;
-                    }
-                }
-            }
+            updateTouchedRowBounds(subpx_scratch, scratch_y_u, scratch_x_u, v_depth_mask);
 
             const v_hit_one: VecSU8 = @splat(1);
             const v_hit_zero: VecSU8 = @splat(0);
@@ -1879,18 +1943,7 @@ fn rasterSteppedSIMDFloat(
                 v_nodes_inv_z,
             );
 
-            const v_depth_mask_arr: [S]bool = v_depth_mask;
-            inline for (0..S) |ll| {
-                if (v_depth_mask_arr[ll]) {
-                    const touched_x_u = scratch_x_u + ll;
-                    if (touched_x_u < subpx_scratch.touched_min_x[scratch_y_u]) {
-                        subpx_scratch.touched_min_x[scratch_y_u] = touched_x_u;
-                    }
-                    if (touched_x_u > subpx_scratch.touched_max_x[scratch_y_u]) {
-                        subpx_scratch.touched_max_x[scratch_y_u] = touched_x_u;
-                    }
-                }
-            }
+            updateTouchedRowBounds(subpx_scratch, scratch_y_u, scratch_x_u, v_depth_mask);
 
             const v_hit_one: VecSU8 = @splat(1);
             const v_hit_zero: VecSU8 = @splat(0);

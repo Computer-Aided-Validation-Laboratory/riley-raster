@@ -146,11 +146,19 @@ fn rasterSceneTileLocImpl(
     };
 
     const use_multiroot = ctx_rast.config.advanced.solver.mode != .singleroot;
+    const subpx_tile_size = rasterengine_common.tileScratchSubpxSize(ctx_rast);
+    const filter_tmp_cols = scalingpolicy.filterTmpCols(
+        subpx_tile_size,
+        @as(usize, @intCast(ctx_rast.tile_size)),
+        ctx_rast.camera.sub_sample,
+        ctx_rast.camera.prep_psf.mode,
+    );
     for (worker_states) |*worker_state| {
         worker_state.* = try WorkerState.init(
             arena_alloc,
             image_out_arr.dims[0],
-            rasterengine_common.tileScratchSubpxSize(ctx_rast),
+            subpx_tile_size,
+            filter_tmp_cols,
             use_multiroot,
             use_multiroot and ctx_rast.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
         );
@@ -211,6 +219,7 @@ fn rasterTileLoc(
         subpx_scratch,
         subpx_tile_size,
         ctx_rast.camera.background_value,
+        ctx_rast.camera.prep_psf.hasFilter(),
     );
 
     const result = try rasterengine_common.rasterTileCore(
@@ -333,6 +342,7 @@ fn ThreadState(
             outer_alloc: std.mem.Allocator,
             fields_num: usize,
             subpx_tile_size: usize,
+            filter_tmp_cols: usize,
             use_multiroot: bool,
             child_scratch: bool,
         ) !Self {
@@ -346,6 +356,7 @@ fn ThreadState(
                     arena_alloc,
                     @intCast(fields_num),
                     subpx_tile_size,
+                    filter_tmp_cols,
                     use_multiroot,
                     child_scratch,
                 ),

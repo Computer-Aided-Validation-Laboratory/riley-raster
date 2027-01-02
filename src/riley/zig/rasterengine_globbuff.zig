@@ -313,7 +313,6 @@ pub const GlobalSubpxBuffsSIMD = struct {
     inv_z: []align(64) F,
     image: lm.MatSlice(F),
     filter_tmp: lm.MatSlice(F),
-    simd_chunks: []rasterengine_simd.SubpxSimdChunk,
     multi_root_candidate_indices: []u32,
     multi_root_remaining: []u8,
     multi_root_inv_z: []F,
@@ -361,6 +360,8 @@ pub const GlobalBackendSIMD = struct {
         );
         const mem_align = std.mem.Alignment.@"64";
 
+        const deferred_len = if (use_multiroot) subpx_tile_total_padded + S else 0;
+
         const subpx_inv_z_scratch = try arena_alloc.alignedAlloc(
             F,
             mem_align,
@@ -369,17 +370,17 @@ pub const GlobalBackendSIMD = struct {
         const subpx_mask_scratch = try arena_alloc.alignedAlloc(
             bool,
             mem_align,
-            subpx_tile_total_padded + S,
+            deferred_len,
         );
         const subpx_xi_scratch = try arena_alloc.alignedAlloc(
             F,
             mem_align,
-            subpx_tile_total_padded + S,
+            deferred_len,
         );
         const subpx_eta_scratch = try arena_alloc.alignedAlloc(
             F,
             mem_align,
-            subpx_tile_total_padded + S,
+            deferred_len,
         );
 
         const empty_image_mem = try arena_alloc.alloc(F, 0);
@@ -387,13 +388,6 @@ pub const GlobalBackendSIMD = struct {
             empty_image_mem,
             @as(usize, fields_num),
             0,
-        );
-
-        const subpx_simd_chunk_count =
-            @divFloor(subpx_tile_total_padded + (S - 1), S) + 1;
-        const subpx_simd_chunks = try arena_alloc.alloc(
-            rasterengine_simd.SubpxSimdChunk,
-            subpx_simd_chunk_count,
         );
 
         const ideal_pix_cent = try arena_alloc.alignedAlloc(
@@ -407,7 +401,6 @@ pub const GlobalBackendSIMD = struct {
             .inv_z = subpx_inv_z_scratch,
             .image = empty_image,
             .filter_tmp = empty_image,
-            .simd_chunks = subpx_simd_chunks,
             .multi_root_remaining = try arena_alloc.alloc(u8, if (F == f64 and child_scratch) subpx_tile_total_padded else 0),
             .multi_root_inv_z = try arena_alloc.alloc(F, if (use_multiroot) subpx_tile_total_padded else 0),
             .multi_root_candidate_indices = try arena_alloc.alloc(

@@ -29,6 +29,14 @@ const filter_scratch_nonseparable_impl = if (cfg.simd == .on)
     scratchresolve_simd.filterScratchNonSeparableSIMD
 else
     scratchresolve_scalar.filterScratchNonSeparable;
+const resolve_separable_integrated_impl = if (cfg.simd == .on)
+    scratchresolve_simd.resolveSeparableIntegratedSIMD
+else
+    scratchresolve_scalar.resolveSeparableIntegratedScalar;
+const resolve_nonseparable_integrated_impl = if (cfg.simd == .on)
+    scratchresolve_simd.resolveNonSeparableIntegratedSIMD
+else
+    scratchresolve_scalar.resolveNonSeparableIntegratedScalar;
 
 // --------------------------------------------------------------------------------------
 // Public Entry-Point Func
@@ -98,6 +106,46 @@ pub fn resolveTileWithPSF(
     touched_max_x: []const usize,
     image_out_arr: *lm.NDArray(F),
 ) void {
+    if (comptime buildconfig.psf_resolve_strat == .integrated) {
+        if (sub_samp > 1) {
+            switch (prep_psf.mode) {
+                .separable => {
+                    resolve_separable_integrated_impl(
+                        tile,
+                        sub_samp,
+                        spx_stride,
+                        fields_num,
+                        background_value,
+                        prep_psf,
+                        scratch_geom,
+                        spx_image_scratch,
+                        filter_tmp,
+                        touched_min_x,
+                        touched_max_x,
+                        image_out_arr,
+                    );
+                    return;
+                },
+                .nonseparable => {
+                    resolve_nonseparable_integrated_impl(
+                        tile,
+                        sub_samp,
+                        spx_stride,
+                        fields_num,
+                        background_value,
+                        prep_psf,
+                        scratch_geom,
+                        spx_image_scratch,
+                        touched_min_x,
+                        touched_max_x,
+                        image_out_arr,
+                    );
+                    return;
+                },
+                .identity_fast => {},
+            }
+        }
+    }
     scratchresolve_common.resolveTileWithPSF(
         @TypeOf(scratchresolve_scalar.resolveScratchDirectCore),
         @TypeOf(avg_scratch_impl),

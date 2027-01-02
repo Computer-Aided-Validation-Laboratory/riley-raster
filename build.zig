@@ -56,6 +56,11 @@ pub fn build(b: *std.Build) void {
             "tol-tuning",
             "Newton convergence tolerances: accurate or fast",
         ) orelse defaults.tol_tuning,
+        .psf_resolve_strat = b.option(
+            buildoptions.PSFResolveStrat,
+            "psf-resolve-strat",
+            "PSF resolve strategy: conventional or integrated",
+        ) orelse defaults.psf_resolve_strat,
         .simd_vector_width = b.option(
             u32,
             "simd-vector-width",
@@ -566,6 +571,16 @@ pub fn build(b: *std.Build) void {
             .step_name = "bench-geom",
             .description = "Run the geom benchmark",
             .source_path = "src/bench_geom.zig",
+        },
+        .{
+            .step_name = "bench-dicfull",
+            .description = "Run the full-plate DIC benchmark",
+            .source_path = "src/bench_dicfull.zig",
+        },
+        .{
+            .step_name = "bench-dicnotch",
+            .description = "Run the notched-plate DIC benchmark",
+            .source_path = "src/bench_dicnotch.zig",
         },
         .{
             .step_name = "bench-sphere2000",

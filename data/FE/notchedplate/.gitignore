@@ -1,0 +1,5 @@
+# Ignore generated meshes and Exodus simulation outputs
+*.msh
+*.e
+*.e-s*
+*.log

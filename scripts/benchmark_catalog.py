@@ -13,6 +13,8 @@ BENCHMARKS = (
     "fullraster",
     "tiltraster",
     "geom",
+    "dicfull",
+    "dicnotch",
     "sphere2000",
     "sphere2000zoom",
     "thread_geom",

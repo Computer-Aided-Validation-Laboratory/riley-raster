@@ -7,6 +7,7 @@
 // Authors: scepticalrabbit (Lloyd Fletcher), James Panayis
 // --------------------------------------------------------------------------------------
 const std = @import("std");
+const luca = @import("luca");
 const buildconfig = @import("buildconfig.zig");
 const rasterconfig = @import("rasterconfig.zig");
 
@@ -19,11 +20,11 @@ const l2_safety_margin = 0.8;
 const F = buildconfig.F;
 
 fn bytesPerSubpixelForF64() comptime_int {
-    return 154;
+    return 64;
 }
 
 fn bytesPerSubpixelForF32() comptime_int {
-    return 86;
+    return 36;
 }
 
 const bytes_per_subpixel = switch (F) {
@@ -189,13 +190,100 @@ pub fn frameBatchSize(
     return @min(@as(usize, frames_in_flight), jobs_num);
 }
 
-pub fn tileSize(
+pub const ScratchSizeParams = struct {
+    fields_num: u8 = 1,
+    use_multiroot: bool = false,
+    child_scratch: bool = false,
+    psf_mode: luca.cameramodels.PreparedPSFMode = .identity_fast,
+};
+
+pub fn filterTmpCols(
+    subpx_tile_size: usize,
+    core_tile_size: usize,
+    sub_sample: u32,
+    psf_mode: luca.cameramodels.PreparedPSFMode,
+) usize {
+    if (psf_mode == .identity_fast) {
+        return 0;
+    }
+    if (comptime buildconfig.psf_resolve_strat == .integrated) {
+        if (sub_sample > 1) {
+            return switch (psf_mode) {
+                .separable => core_tile_size * subpx_tile_size,
+                .nonseparable, .identity_fast => 0,
+            };
+        }
+    }
+    return subpx_tile_size * subpx_tile_size;
+}
+
+pub fn estimateTileScratchBytesForTile(
+    subpx_tile_size: usize,
+    core_tile_size: usize,
+    sub_sample: u32,
+    params: ScratchSizeParams,
+) usize {
+    const subpx_total = subpx_tile_size * subpx_tile_size;
+    const filter_cols = filterTmpCols(
+        subpx_tile_size,
+        core_tile_size,
+        sub_sample,
+        params.psf_mode,
+    );
+    if (comptime buildconfig.config.simd == .off) {
+        const inv_z_b = subpx_total * @sizeOf(F);
+        const img_b = subpx_total * @as(usize, params.fields_num) * @sizeOf(F);
+        const filter_b = filter_cols * @as(usize, params.fields_num) * @sizeOf(F);
+        const ideal_b = subpx_total * 2 * @sizeOf(F);
+        const row_b = subpx_tile_size * 2 * @sizeOf(usize);
+        return inv_z_b + img_b + filter_b + ideal_b + row_b;
+    }
+
+    const S = buildconfig.SimdWidth;
+    const padded = std.mem.alignForward(usize, subpx_total, S);
+    const padded_s = padded + S;
+    const fields_u: usize = @as(usize, params.fields_num);
+
+    const inv_z_b = padded_s * @sizeOf(F);
+    const img_b = padded_s * fields_u * @sizeOf(F);
+    const filter_padded_s = if (filter_cols > 0)
+        std.mem.alignForward(usize, filter_cols, S) + S
+    else
+        0;
+    const filter_b = filter_padded_s * fields_u * @sizeOf(F);
+    const ideal_b = padded_s * 2 * @sizeOf(F);
+    const row_b = subpx_tile_size * 2 * @sizeOf(usize);
+
+    const deferred_b = if (params.use_multiroot)
+        padded_s * (@sizeOf(bool) + 2 * @sizeOf(F))
+    else
+        0;
+
+    const multi_b = if (params.use_multiroot)
+        padded * (@sizeOf(F) + @sizeOf(u32))
+    else
+        0;
+    const cert_b = if (F == f64 and params.child_scratch) padded else 0;
+
+    return inv_z_b + img_b + filter_b + ideal_b + row_b +
+        deferred_b + multi_b + cert_b;
+}
+
+pub fn estimateTileScratchBytes(
+    subpx_tile_size: usize,
+    params: ScratchSizeParams,
+) usize {
+    return estimateTileScratchBytesForTile(subpx_tile_size, subpx_tile_size, 1, params);
+}
+
+pub fn tileSizeForConfig(
     tile_size_override: ?u16,
     tile_size_min: u16,
     tile_size_max: u16,
     pixels_num: [2]u32,
     sub_sample: u32,
     halo_px: u16,
+    params: ScratchSizeParams,
 ) u16 {
     if (tile_size_override) |tile_size| {
         return tile_size;
@@ -205,31 +293,58 @@ pub fn tileSize(
         @as(u32, 1),
         @min(pixels_num[0], pixels_num[1]),
     );
-
-    var tile_size = @max(@as(u16, 1), tile_size_max);
-    tile_size = @min(
-        tile_size,
-        @as(u16, @intCast(@min(min_sensor_dim, std.math.maxInt(u16)))),
-    );
+    const sensor_cap: u16 = @intCast(@min(min_sensor_dim, std.math.maxInt(u16)));
+    const policy_max: u16 = if (halo_px == 0) 32 else 64;
+    const max_tile_size = @min(@max(@as(u16, 1), tile_size_max), @min(sensor_cap, policy_max));
 
     const sub_samp: usize = @max(
         @as(usize, 1),
         @as(usize, @intCast(sub_sample)),
     );
 
-    const min_tile_size = @max(@as(u16, 1), tile_size_min);
+    const base_min_tile = @max(@as(u16, 1), tile_size_min);
+    const halo_floor: u16 = if (halo_px > 0 and sub_samp <= 4) 32 else 1;
+    const min_tile_size = @min(max_tile_size, @max(base_min_tile, halo_floor));
+    const l2_budget: usize = @intFromFloat(
+        @as(f64, l2_cache_size_bytes) * l2_safety_margin,
+    );
 
+    var tile_size = max_tile_size;
     while (tile_size > min_tile_size) {
         const tile_size_u: usize = @intCast(tile_size);
         const eff_tile_size_u = tile_size_u + 2 * @as(usize, halo_px);
-        const subpx_per_tile = eff_tile_size_u * eff_tile_size_u * sub_samp * sub_samp;
-        if (subpx_per_tile <= targ_subpx_per_tile) {
+        const subpx_tile_size = eff_tile_size_u * sub_samp;
+        if (estimateTileScratchBytesForTile(
+            subpx_tile_size,
+            tile_size_u,
+            sub_sample,
+            params,
+        ) <= l2_budget) {
             break;
         }
         tile_size = @max(min_tile_size, tile_size / 2);
     }
 
     return tile_size;
+}
+
+pub fn tileSize(
+    tile_size_override: ?u16,
+    tile_size_min: u16,
+    tile_size_max: u16,
+    pixels_num: [2]u32,
+    sub_sample: u32,
+    halo_px: u16,
+) u16 {
+    return tileSizeForConfig(
+        tile_size_override,
+        tile_size_min,
+        tile_size_max,
+        pixels_num,
+        sub_sample,
+        halo_px,
+        .{},
+    );
 }
 
 pub fn geometryWorkers(

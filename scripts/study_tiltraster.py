@@ -20,7 +20,7 @@ import datetime as dt
 import pathlib
 import shlex
 
-DEFAULT_OUT_ROOT = pathlib.Path("out") / "bench_stats_perf"
+DEFAULT_OUT_ROOT = pathlib.Path("out") / "benchmarks" / "tiltraster"
 DEFAULT_IMAGE_OUT_DIR = pathlib.Path("out") / "bench_images_perf"
 DEFAULT_RUNS = 25
 DEFAULT_PIXELS_X: int | None = None

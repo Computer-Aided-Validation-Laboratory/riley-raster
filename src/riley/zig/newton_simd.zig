@@ -20,6 +20,250 @@ const VecSU8 = buildconfig.VecSU8;
 const tol = cfg.tol;
 
 // --------------------------------------------------------------------------------------
+// Monomial / Horner Basis Helpers
+// --------------------------------------------------------------------------------------
+
+fn MonomialPoly(comptime N: usize) type {
+    return struct {
+        c: [N]F,
+
+        const Self = @This();
+
+        inline fn init(p: []const F) Self {
+            return switch (N) {
+                4 => .{ .c = .{
+                    0.25 * (p[0] + p[1] + p[2] + p[3]),
+                    0.25 * (-p[0] + p[1] + p[2] - p[3]),
+                    0.25 * (-p[0] - p[1] + p[2] + p[3]),
+                    0.25 * (p[0] - p[1] + p[2] - p[3]),
+                } },
+                6 => .{ .c = .{
+                    p[0],
+                    -3.0 * p[0] - p[1] + 4.0 * p[3],
+                    -3.0 * p[0] - p[2] + 4.0 * p[5],
+                    2.0 * p[0] + 2.0 * p[1] - 4.0 * p[3],
+                    4.0 * (p[0] - p[3] + p[4] - p[5]),
+                    2.0 * p[0] + 2.0 * p[2] - 4.0 * p[5],
+                } },
+                8 => blk: {
+                    const s0123 = p[0] + p[1] + p[2] + p[3];
+                    const s46 = p[4] + p[6];
+                    const s57 = p[5] + p[7];
+                    const d01_23 = -p[0] - p[1] + p[2] + p[3];
+                    const d03_12 = -p[0] + p[1] + p[2] - p[3];
+                    break :blk .{ .c = .{
+                        -0.25 * s0123 + 0.5 * (s46 + s57),
+                        0.5 * (p[5] - p[7]),
+                        0.5 * (p[6] - p[4]),
+                        0.25 * (p[0] - p[1] + p[2] - p[3]),
+                        0.25 * s0123 - 0.5 * s46,
+                        0.25 * s0123 - 0.5 * s57,
+                        0.25 * d01_23 + 0.5 * (p[4] - p[6]),
+                        0.25 * d03_12 + 0.5 * (p[7] - p[5]),
+                    } };
+                },
+                9 => blk: {
+                    const s0123 = p[0] + p[1] + p[2] + p[3];
+                    const s46 = p[4] + p[6];
+                    const s57 = p[5] + p[7];
+                    const d01_23 = -p[0] - p[1] + p[2] + p[3];
+                    const d03_12 = -p[0] + p[1] + p[2] - p[3];
+                    break :blk .{ .c = .{
+                        p[8],
+                        0.5 * (p[5] - p[7]),
+                        0.5 * s57 - p[8],
+                        0.5 * (p[6] - p[4]),
+                        0.25 * (p[0] - p[1] + p[2] - p[3]),
+                        0.25 * d01_23 + 0.5 * (p[4] - p[6]),
+                        0.5 * s46 - p[8],
+                        0.25 * d03_12 + 0.5 * (p[7] - p[5]),
+                        0.25 * s0123 - 0.5 * (s46 + s57) + p[8],
+                    } };
+                },
+                else => @compileError("Unsupported monomial element node count"),
+            };
+        }
+
+        const EvalCache = struct {
+            val: VecSF,
+            q1: VecSF = undefined,
+            q2: VecSF = undefined,
+        };
+
+        inline fn evalVal(self: Self, v_xi: VecSF, v_eta: VecSF) EvalCache {
+            const c = self.c;
+            return switch (N) {
+                4 => blk: {
+                    const v_a0 = @mulAdd(VecSF, @splat(c[1]), v_xi, @splat(c[0]));
+                    const v_a1 = @mulAdd(VecSF, @splat(c[3]), v_xi, @splat(c[2]));
+                    break :blk .{
+                        .val = @mulAdd(VecSF, v_a1, v_eta, v_a0),
+                    };
+                },
+                6 => blk: {
+                    const v_px = @mulAdd(
+                        VecSF,
+                        @splat(c[3]),
+                        v_xi,
+                        @mulAdd(VecSF, @splat(c[4]), v_eta, @splat(c[1])),
+                    );
+                    const v_py = @mulAdd(VecSF, @splat(c[5]), v_eta, @splat(c[2]));
+                    break :blk .{
+                        .val = @mulAdd(
+                            VecSF,
+                            v_px,
+                            v_xi,
+                            @mulAdd(VecSF, v_py, v_eta, @splat(c[0])),
+                        ),
+                    };
+                },
+                8 => blk: {
+                    const v_a0 = @mulAdd(
+                        VecSF,
+                        @mulAdd(VecSF, @splat(c[5]), v_eta, @splat(c[2])),
+                        v_eta,
+                        @splat(c[0]),
+                    );
+                    const v_a1 = @mulAdd(
+                        VecSF,
+                        @mulAdd(VecSF, @splat(c[7]), v_eta, @splat(c[3])),
+                        v_eta,
+                        @splat(c[1]),
+                    );
+                    const v_a2 = @mulAdd(VecSF, @splat(c[6]), v_eta, @splat(c[4]));
+                    break :blk .{
+                        .val = @mulAdd(
+                            VecSF,
+                            @mulAdd(VecSF, v_a2, v_xi, v_a1),
+                            v_xi,
+                            v_a0,
+                        ),
+                        .q1 = v_a1,
+                        .q2 = v_a2,
+                    };
+                },
+                9 => blk: {
+                    const v_q0 = @mulAdd(
+                        VecSF,
+                        @mulAdd(VecSF, @splat(c[6]), v_eta, @splat(c[3])),
+                        v_eta,
+                        @splat(c[0]),
+                    );
+                    const v_q1 = @mulAdd(
+                        VecSF,
+                        @mulAdd(VecSF, @splat(c[7]), v_eta, @splat(c[4])),
+                        v_eta,
+                        @splat(c[1]),
+                    );
+                    const v_q2 = @mulAdd(
+                        VecSF,
+                        @mulAdd(VecSF, @splat(c[8]), v_eta, @splat(c[5])),
+                        v_eta,
+                        @splat(c[2]),
+                    );
+                    break :blk .{
+                        .val = @mulAdd(
+                            VecSF,
+                            @mulAdd(VecSF, v_q2, v_xi, v_q1),
+                            v_xi,
+                            v_q0,
+                        ),
+                        .q1 = v_q1,
+                        .q2 = v_q2,
+                    };
+                },
+                else => unreachable,
+            };
+        }
+
+        const Derivs = struct {
+            d_xi: VecSF,
+            d_eta: VecSF,
+        };
+
+        inline fn evalDerivs(
+            self: Self,
+            v_xi: VecSF,
+            v_eta: VecSF,
+            cache: EvalCache,
+        ) Derivs {
+            const c = self.c;
+            return switch (N) {
+                4 => .{
+                    .d_xi = @mulAdd(VecSF, @splat(c[3]), v_eta, @splat(c[1])),
+                    .d_eta = @mulAdd(VecSF, @splat(c[3]), v_xi, @splat(c[2])),
+                },
+                6 => .{
+                    .d_xi = @mulAdd(
+                        VecSF,
+                        @splat(2.0 * c[3]),
+                        v_xi,
+                        @mulAdd(VecSF, @splat(c[4]), v_eta, @splat(c[1])),
+                    ),
+                    .d_eta = @mulAdd(
+                        VecSF,
+                        @splat(c[4]),
+                        v_xi,
+                        @mulAdd(VecSF, @splat(2.0 * c[5]), v_eta, @splat(c[2])),
+                    ),
+                },
+                8 => blk: {
+                    const v_d_xi = @mulAdd(VecSF, cache.q2 + cache.q2, v_xi, cache.q1);
+                    const v_r0 = @mulAdd(
+                        VecSF,
+                        @splat(2.0 * c[5]),
+                        v_eta,
+                        @splat(c[2]),
+                    );
+                    const v_r1 = @mulAdd(
+                        VecSF,
+                        @splat(2.0 * c[7]),
+                        v_eta,
+                        @splat(c[3]),
+                    );
+                    const v_d_eta = @mulAdd(
+                        VecSF,
+                        @mulAdd(VecSF, @splat(c[6]), v_xi, v_r1),
+                        v_xi,
+                        v_r0,
+                    );
+                    break :blk .{ .d_xi = v_d_xi, .d_eta = v_d_eta };
+                },
+                9 => blk: {
+                    const v_d_xi = @mulAdd(VecSF, cache.q2 + cache.q2, v_xi, cache.q1);
+                    const v_r0 = @mulAdd(
+                        VecSF,
+                        @splat(2.0 * c[6]),
+                        v_eta,
+                        @splat(c[3]),
+                    );
+                    const v_r1 = @mulAdd(
+                        VecSF,
+                        @splat(2.0 * c[7]),
+                        v_eta,
+                        @splat(c[4]),
+                    );
+                    const v_r2 = @mulAdd(
+                        VecSF,
+                        @splat(2.0 * c[8]),
+                        v_eta,
+                        @splat(c[5]),
+                    );
+                    const v_d_eta = @mulAdd(
+                        VecSF,
+                        @mulAdd(VecSF, v_r2, v_xi, v_r1),
+                        v_xi,
+                        v_r0,
+                    );
+                    break :blk .{ .d_xi = v_d_xi, .d_eta = v_d_eta };
+                },
+                else => unreachable,
+            };
+        }
+    };
+}
+
+// --------------------------------------------------------------------------------------
 // Public Entry-Point Func
 // --------------------------------------------------------------------------------------
 
@@ -36,6 +280,7 @@ pub fn solveFastSIMD(
     v_node_vals: *[N]VecSF,
     progress_rule: ?rasterconfig.NewtonProgress,
 ) newton_common.NewtonResFastSIMD {
+    _ = v_node_vals;
     const v_strict_resid_norm_tol: VecSF = @splat(tol.newton.norm_resid);
     const v_relaxed_resid_norm_tol: VecSF = @splat(tol.newton.stagnation_norm_resid);
     const v_abs_det_tol: VecSF = @splat(tol.newton.rel_det);
@@ -54,7 +299,10 @@ pub fn solveFastSIMD(
         progress_rule
     else
         null;
-    const first_checkpoint: usize = if (progress) |rule| rule.guaranteed_iters - rule.checkpoint_window else 0;
+    const first_checkpoint: usize = if (progress) |rule|
+        rule.guaranteed_iters - rule.checkpoint_window
+    else
+        0;
     var checkpoint: usize = if (first_checkpoint == 0 and progress != null)
         @as(usize, progress.?.guaranteed_iters)
     else
@@ -75,18 +323,9 @@ pub fn solveFastSIMD(
     var v_resid_x_final: VecSF = @splat(0.0);
     var v_resid_y_final: VecSF = @splat(0.0);
 
-    var v_term_x: [N]VecSF = undefined;
-    var v_term_y: [N]VecSF = undefined;
-    inline for (0..N) |nn| {
-        const v_node_x: VecSF = @splat(elem_node_x[nn]);
-        const v_node_y: VecSF = @splat(elem_node_y[nn]);
-        const v_node_w: VecSF = @splat(elem_node_w[nn]);
-        v_term_x[nn] = @mulAdd(VecSF, v_targ_x, v_node_w, -v_node_x);
-        v_term_y[nn] = @mulAdd(VecSF, v_targ_y, v_node_w, -v_node_y);
-    }
-
-    var v_deriv_n_xi: [N]VecSF = undefined;
-    var v_deriv_n_eta: [N]VecSF = undefined;
+    const poly_x = MonomialPoly(N).init(elem_node_x);
+    const poly_y = MonomialPoly(N).init(elem_node_y);
+    const poly_w = MonomialPoly(N).init(elem_node_w);
 
     for (0..iter_max) |ii| {
         if (!@reduce(.Or, v_active)) break;
@@ -94,27 +333,13 @@ pub fn solveFastSIMD(
         const v_idx: VecSU8 = @splat(@intCast(ii + 1));
         v_iters = @select(u8, v_active, v_idx, v_iters);
 
-        luca.shapefun.shapeFuncSIMD(N, v_xi, v_eta, v_node_vals, &v_deriv_n_xi, &v_deriv_n_eta);
+        const eval_x = poly_x.evalVal(v_xi, v_eta);
+        const eval_y = poly_y.evalVal(v_xi, v_eta);
+        const eval_w = poly_w.evalVal(v_xi, v_eta);
 
-        var v_resid_x: VecSF = @splat(0.0);
-        var v_resid_y: VecSF = @splat(0.0);
-        var v_interp_w: VecSF = @splat(0.0);
-        var v_jac_11: VecSF = @splat(0.0);
-        var v_jac_12: VecSF = @splat(0.0);
-        var v_jac_21: VecSF = @splat(0.0);
-        var v_jac_22: VecSF = @splat(0.0);
-
-        inline for (0..N) |nn| {
-            v_resid_x = @mulAdd(VecSF, v_node_vals[nn], v_term_x[nn], v_resid_x);
-            v_resid_y = @mulAdd(VecSF, v_node_vals[nn], v_term_y[nn], v_resid_y);
-
-            const v_node_w: VecSF = @splat(elem_node_w[nn]);
-            v_interp_w = @mulAdd(VecSF, v_node_vals[nn], v_node_w, v_interp_w);
-            v_jac_11 = @mulAdd(VecSF, v_deriv_n_xi[nn], v_term_x[nn], v_jac_11);
-            v_jac_12 = @mulAdd(VecSF, v_deriv_n_eta[nn], v_term_x[nn], v_jac_12);
-            v_jac_21 = @mulAdd(VecSF, v_deriv_n_xi[nn], v_term_y[nn], v_jac_21);
-            v_jac_22 = @mulAdd(VecSF, v_deriv_n_eta[nn], v_term_y[nn], v_jac_22);
-        }
+        const v_interp_w = eval_w.val;
+        const v_resid_x = @mulAdd(VecSF, v_targ_x, v_interp_w, -eval_x.val);
+        const v_resid_y = @mulAdd(VecSF, v_targ_y, v_interp_w, -eval_y.val);
 
         v_resid_x_final = v_resid_x;
         v_resid_y_final = v_resid_y;
@@ -136,6 +361,15 @@ pub fn solveFastSIMD(
         v_conv |= v_strict_resid;
         v_active &= !v_strict_resid;
         if (!@reduce(.Or, v_active)) break;
+
+        const deriv_x = poly_x.evalDerivs(v_xi, v_eta, eval_x);
+        const deriv_y = poly_y.evalDerivs(v_xi, v_eta, eval_y);
+        const deriv_w = poly_w.evalDerivs(v_xi, v_eta, eval_w);
+
+        const v_jac_11 = @mulAdd(VecSF, v_targ_x, deriv_w.d_xi, -deriv_x.d_xi);
+        const v_jac_12 = @mulAdd(VecSF, v_targ_x, deriv_w.d_eta, -deriv_x.d_eta);
+        const v_jac_21 = @mulAdd(VecSF, v_targ_y, deriv_w.d_xi, -deriv_y.d_xi);
+        const v_jac_22 = @mulAdd(VecSF, v_targ_y, deriv_w.d_eta, -deriv_y.d_eta);
 
         const v_det = @mulAdd(VecSF, v_jac_11, v_jac_22, -(v_jac_12 * v_jac_21));
         const v_near_singular = v_active & (@abs(v_det) <= v_abs_det_tol);

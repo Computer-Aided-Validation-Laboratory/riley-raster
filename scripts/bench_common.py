@@ -31,15 +31,22 @@ def repo_root() -> pathlib.Path:
     return pathlib.Path(__file__).resolve().parent.parent
 
 
+BENCHMARKS_OUT_ROOT = pathlib.Path("out") / "benchmarks"
+
+
+def benchmark_out_root(benchmark_name: str) -> pathlib.Path:
+    return BENCHMARKS_OUT_ROOT / benchmark_tag(benchmark_name)
+
+
 def build_run_root(
     benchmark_name: str,
     out_root: pathlib.Path | None,
+    suffix: str | None = None,
 ) -> pathlib.Path:
-    root_dir = out_root or (
-        pathlib.Path("out") / f"bench_stats_{benchmark_tag(benchmark_name)}"
-    )
-    timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-    return root_dir / timestamp
+    root_dir = out_root or benchmark_out_root(benchmark_name)
+    timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    run_name = f"{timestamp}_{suffix}" if suffix else timestamp
+    return root_dir / run_name
 
 
 def default_image_out_dir(benchmark_name: str) -> pathlib.Path:
