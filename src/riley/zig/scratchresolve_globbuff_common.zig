@@ -53,6 +53,35 @@ pub fn resolveRowsGlobBuff(
     std.debug.assert(image_out_arr.dims[1] >= image_y_max);
     std.debug.assert(image_out_arr.dims[2] >= image_w_px);
 
+    if (comptime buildconfig.psf_resolve_strat == .integrated) {
+        if (sub_samp > 1 and prep_psf.mode == .nonseparable) {
+            const int_len_x = prep_psf.int_len_x;
+            const int_len_y = prep_psf.int_len_y;
+            const rad_x: i32 = @intCast(prep_psf.radius_x_subpx);
+            const rad_y: i32 = @intCast(prep_psf.radius_y_subpx);
+            for (image_y_min..image_y_max) |yy| {
+                const global_suby_start: i32 = @intCast(yy * sub_samp);
+                for (0..image_w_px) |xx| {
+                    const global_subx_start: i32 = @intCast(xx * sub_samp);
+                    for (0..fields_num) |ff| {
+                        var sum: F = 0.0;
+                        for (0..int_len_y) |my| {
+                            const sy = global_suby_start + @as(i32, @intCast(my)) - rad_y;
+                            const w_row = my * int_len_x;
+                            for (0..int_len_x) |mx| {
+                                const sx = global_subx_start + @as(i32, @intCast(mx)) - rad_x;
+                                sum += prep_psf.int_weights_2d[w_row + mx] *
+                                    sampleTargetGlobBuff(target, background_value, sx, sy, ff);
+                            }
+                        }
+                        image_out_arr.slice[image_out_arr.offset3(ff, yy, xx)] = sum;
+                    }
+                }
+            }
+            return;
+        }
+    }
+
     for (image_y_min..image_y_max) |yy| {
         const global_suby_start = yy * sub_samp;
         for (0..image_w_px) |xx| {
@@ -273,6 +302,47 @@ fn horizontalRowsGlobBuff(
     const source_row_stride = ctx.target.domain.storage_w_subpx;
     const horizontal_field_stride = ctx.storage_h * ctx.image_w_px;
 
+    if (comptime buildconfig.psf_resolve_strat == .integrated) {
+        if (sub_samp > 1) {
+            const int_wx = psf.int_weights_x;
+            const int_len_x = int_wx.len;
+            for (0..ctx.target.domain.fields_num) |ff| {
+                const source_field_base = ctx.target.image.rowBase(ff);
+                const horizontal_field_base = ff * horizontal_field_stride;
+                for (local_y_start..local_y_end) |local_y| {
+                    const source_row = source_field_base + local_y * source_row_stride;
+                    const horizontal_row = horizontal_field_base + local_y * ctx.image_w_px;
+                    for (0..ctx.image_w_px) |xx| {
+                        const base_x = local_core_x + xx * sub_samp - psf.radius_x_subpx;
+                        const row_off = source_row + base_x;
+                        if (comptime use_simd) {
+                            var sum_vec: VecSF = @splat(0.0);
+                            var mm: usize = 0;
+                            while (mm + S <= int_len_x) : (mm += S) {
+                                const s_vec: VecSF =
+                                    @as(*const [S]F, @ptrCast(&ctx.target.image.slice[row_off + mm])).*;
+                                const w_vec: VecSF = @as(*const [S]F, @ptrCast(&int_wx[mm])).*;
+                                sum_vec += s_vec * w_vec;
+                            }
+                            var sum = @reduce(.Add, sum_vec);
+                            while (mm < int_len_x) : (mm += 1) {
+                                sum += ctx.target.image.slice[row_off + mm] * int_wx[mm];
+                            }
+                            ctx.horizontal[horizontal_row + xx] = sum;
+                        } else {
+                            var sum: F = 0.0;
+                            for (int_wx, 0..) |weight, mm| {
+                                sum += weight * ctx.target.image.slice[row_off + mm];
+                            }
+                            ctx.horizontal[horizontal_row + xx] = sum;
+                        }
+                    }
+                }
+            }
+            return;
+        }
+    }
+
     for (0..ctx.target.domain.fields_num) |ff| {
         const source_field_base = ctx.target.image.rowBase(ff);
         const horizontal_field_base = ff * horizontal_field_stride;
@@ -322,6 +392,45 @@ fn verticalRowsGlobBuff(
     const psf = ctx.camera.prep_psf;
     const horizontal_field_stride = ctx.storage_h * ctx.image_w_px;
     const inv_sub_samp_sq = 1.0 / @as(F, @floatFromInt(sub_samp * sub_samp));
+
+    if (comptime buildconfig.psf_resolve_strat == .integrated) {
+        if (sub_samp > 1) {
+            const int_wy = psf.int_weights_y;
+            for (0..ctx.target.domain.fields_num) |ff| {
+                const horizontal_field_base = ff * horizontal_field_stride;
+                for (image_y_start..image_y_end) |image_y| {
+                    const global_suby: i32 = @intCast(image_y * sub_samp);
+                    const local_core_y: usize = @intCast(global_suby - ctx.target.global_suby_min);
+                    const base_row = local_core_y - psf.radius_y_subpx;
+                    const output_row = ctx.image_out_arr.offset3(ff, image_y, 0);
+                    var xx: usize = 0;
+                    if (comptime use_simd) {
+                        while (xx + S <= ctx.image_w_px) : (xx += S) {
+                            var sum = @as(VecSF, @splat(0.0));
+                            for (int_wy, 0..) |weight, mm| {
+                                const source_ptr: *const [S]F = @ptrCast(
+                                    &ctx.horizontal[horizontal_field_base + (base_row + mm) * ctx.image_w_px + xx],
+                                );
+                                sum += @as(VecSF, source_ptr.*) * @as(VecSF, @splat(weight));
+                            }
+                            const output_ptr: *[S]F = @ptrCast(&ctx.image_out_arr.slice[output_row + xx]);
+                            output_ptr.* = @bitCast(sum);
+                        }
+                    }
+                    while (xx < ctx.image_w_px) : (xx += 1) {
+                        var sum: F = 0.0;
+                        for (int_wy, 0..) |weight, mm| {
+                            sum += weight * ctx.horizontal[
+                                horizontal_field_base + (base_row + mm) * ctx.image_w_px + xx
+                            ];
+                        }
+                        ctx.image_out_arr.slice[output_row + xx] = sum;
+                    }
+                }
+            }
+            return;
+        }
+    }
 
     for (0..ctx.target.domain.fields_num) |ff| {
         const horizontal_field_base = ff * horizontal_field_stride;

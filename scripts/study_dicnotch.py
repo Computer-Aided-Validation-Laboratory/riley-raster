@@ -60,7 +60,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=(
             "Benchmark mode: full (120), cam (60), raster (60), "
             "cam_study (8 tri3 optics-matrix cases), "
-            "or psf (6 tri3 PSF cases)."
+            "or psf (18 tri3 PSF x buffer-mode cases)."
         ),
     )
     parser.add_argument(

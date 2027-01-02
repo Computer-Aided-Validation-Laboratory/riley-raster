@@ -523,3 +523,239 @@ pub fn filterScratchNonSeparable(
         }
     }
 }
+
+pub fn resolveSeparableIntegratedScalar(
+    tile: elemtilebinning.ActiveTile,
+    sub_samp: usize,
+    spx_stride: usize,
+    fields_num: u8,
+    background_value: F,
+    psf: luca.PreparedPSF,
+    scratch_geom: scratchresolve_common.ScratchTileGeometry,
+    src: *const lm.MatSlice(F),
+    tmp: *lm.MatSlice(F),
+    touched_min_x: []const usize,
+    touched_max_x: []const usize,
+    image_out_arr: *lm.NDArray(F),
+) void {
+    const core_x_min: usize = @intCast(tile.core_px.x_min);
+    const core_y_min: usize = @intCast(tile.core_px.y_min);
+    const core_w_px = scratch_geom.core_w_px;
+    const radius_x = psf.radius_x_subpx;
+    const radius_y = psf.radius_y_subpx;
+    const int_wx = psf.int_weights_x;
+    const int_wy = psf.int_weights_y;
+
+    // Horizontal pass: [scratch_h_subpx x core_w_px] per field in tmp
+    for (0..scratch_geom.scratch_h_subpx) |yy| {
+        const min_x = touched_min_x[yy];
+        const max_x = touched_max_x[yy];
+        if (min_x > max_x) {
+            for (0..fields_num) |ff| {
+                const row_off = ff * tmp.cols_num + yy * core_w_px;
+                @memset(tmp.slice[row_off .. row_off + core_w_px], background_value);
+            }
+            continue;
+        }
+
+        const active_min = if (min_x >= radius_x) min_x - radius_x else 0;
+        const active_max = max_x + radius_x;
+        var tx_start: usize = 0;
+        if (active_min > scratch_geom.core_start_x_subpx) {
+            tx_start = (active_min - scratch_geom.core_start_x_subpx) / sub_samp;
+        }
+        var tx_end: usize = core_w_px - 1;
+        if (active_max >= scratch_geom.core_start_x_subpx) {
+            const calc_end = (active_max - scratch_geom.core_start_x_subpx) / sub_samp;
+            if (calc_end < tx_end) tx_end = calc_end;
+        } else {
+            for (0..fields_num) |ff| {
+                const row_off = ff * tmp.cols_num + yy * core_w_px;
+                @memset(tmp.slice[row_off .. row_off + core_w_px], background_value);
+            }
+            continue;
+        }
+        if (tx_start > tx_end) {
+            for (0..fields_num) |ff| {
+                const row_off = ff * tmp.cols_num + yy * core_w_px;
+                @memset(tmp.slice[row_off .. row_off + core_w_px], background_value);
+            }
+            continue;
+        }
+
+        for (0..fields_num) |ff| {
+            const tmp_row_off = ff * tmp.cols_num + yy * core_w_px;
+            if (tx_start > 0) {
+                @memset(tmp.slice[tmp_row_off .. tmp_row_off + tx_start], background_value);
+            }
+            if (tx_end + 1 < core_w_px) {
+                @memset(
+                    tmp.slice[tmp_row_off + tx_end + 1 .. tmp_row_off + core_w_px],
+                    background_value,
+                );
+            }
+            for (tx_start..tx_end + 1) |px| {
+                const base_x = scratch_geom.core_start_x_subpx + px * sub_samp;
+                var sum_h: F = 0.0;
+                for (int_wx, 0..) |weight, mm| {
+                    const x_src = @as(isize, @intCast(base_x + mm)) -
+                        @as(isize, @intCast(radius_x));
+                    sum_h += weight * scratchresolve_common.sampleScratchOrBackground(
+                        src,
+                        x_src,
+                        @as(isize, @intCast(yy)),
+                        scratch_geom,
+                        spx_stride,
+                        ff,
+                        background_value,
+                    );
+                }
+                tmp.slice[tmp_row_off + px] = sum_h;
+            }
+        }
+    }
+
+    // Vertical pass: directly into image_out_arr
+    for (0..scratch_geom.core_h_px) |py| {
+        const image_px_y = core_y_min + py;
+        const spx_start_y = scratch_geom.core_start_y_subpx + py * sub_samp;
+
+        var min_x = scratch_geom.scratch_w_subpx;
+        var max_x: usize = 0;
+        const start_y = if (spx_start_y >= radius_y) spx_start_y - radius_y else 0;
+        const end_y = @min(
+            scratch_geom.scratch_h_subpx - 1,
+            spx_start_y + sub_samp - 1 + radius_y,
+        );
+        for (start_y..end_y + 1) |nn| {
+            const r_min = touched_min_x[nn];
+            const r_max = touched_max_x[nn];
+            if (r_min <= r_max) {
+                if (r_min < min_x) min_x = r_min;
+                if (r_max > max_x) max_x = r_max;
+            }
+        }
+        if (min_x > max_x) continue;
+
+        const active_min = if (min_x >= radius_x) min_x - radius_x else 0;
+        const active_max = max_x + radius_x;
+        var tx_start: usize = 0;
+        if (active_min > scratch_geom.core_start_x_subpx) {
+            tx_start = (active_min - scratch_geom.core_start_x_subpx) / sub_samp;
+        }
+        var tx_end: usize = core_w_px - 1;
+        if (active_max >= scratch_geom.core_start_x_subpx) {
+            const calc_end = (active_max - scratch_geom.core_start_x_subpx) / sub_samp;
+            if (calc_end < tx_end) tx_end = calc_end;
+        } else {
+            continue;
+        }
+        if (tx_start > tx_end) continue;
+
+        for (0..fields_num) |ff| {
+            const tmp_field_base = ff * tmp.cols_num;
+            for (tx_start..tx_end + 1) |px| {
+                var sum_v: F = 0.0;
+                for (int_wy, 0..) |weight, mm| {
+                    const y_src = @as(isize, @intCast(spx_start_y + mm)) -
+                        @as(isize, @intCast(radius_y));
+                    const val = if (y_src < 0 or
+                        y_src >= @as(isize, @intCast(scratch_geom.scratch_h_subpx)))
+                        background_value
+                    else
+                        tmp.slice[tmp_field_base + @as(usize, @intCast(y_src)) * core_w_px + px];
+                    sum_v += weight * val;
+                }
+                const write_idx = image_out_arr.offset3(ff, image_px_y, core_x_min + px);
+                image_out_arr.slice[write_idx] = sum_v;
+            }
+        }
+    }
+}
+
+pub fn resolveNonSeparableIntegratedScalar(
+    tile: elemtilebinning.ActiveTile,
+    sub_samp: usize,
+    spx_stride: usize,
+    fields_num: u8,
+    background_value: F,
+    psf: luca.PreparedPSF,
+    scratch_geom: scratchresolve_common.ScratchTileGeometry,
+    src: *const lm.MatSlice(F),
+    touched_min_x: []const usize,
+    touched_max_x: []const usize,
+    image_out_arr: *lm.NDArray(F),
+) void {
+    const core_x_min: usize = @intCast(tile.core_px.x_min);
+    const core_y_min: usize = @intCast(tile.core_px.y_min);
+    const core_w_px = scratch_geom.core_w_px;
+    const radius_x = psf.radius_x_subpx;
+    const radius_y = psf.radius_y_subpx;
+    const int_len_x = psf.int_len_x;
+    const int_len_y = psf.int_len_y;
+
+    for (0..scratch_geom.core_h_px) |py| {
+        const image_px_y = core_y_min + py;
+        const spx_start_y = scratch_geom.core_start_y_subpx + py * sub_samp;
+
+        var min_x = scratch_geom.scratch_w_subpx;
+        var max_x: usize = 0;
+        const start_y = if (spx_start_y >= radius_y) spx_start_y - radius_y else 0;
+        const end_y = @min(
+            scratch_geom.scratch_h_subpx - 1,
+            spx_start_y + sub_samp - 1 + radius_y,
+        );
+        for (start_y..end_y + 1) |nn| {
+            const r_min = touched_min_x[nn];
+            const r_max = touched_max_x[nn];
+            if (r_min <= r_max) {
+                if (r_min < min_x) min_x = r_min;
+                if (r_max > max_x) max_x = r_max;
+            }
+        }
+        if (min_x > max_x) continue;
+
+        const active_min = if (min_x >= radius_x) min_x - radius_x else 0;
+        const active_max = max_x + radius_x;
+        var tx_start: usize = 0;
+        if (active_min > scratch_geom.core_start_x_subpx) {
+            tx_start = (active_min - scratch_geom.core_start_x_subpx) / sub_samp;
+        }
+        var tx_end: usize = core_w_px - 1;
+        if (active_max >= scratch_geom.core_start_x_subpx) {
+            const calc_end = (active_max - scratch_geom.core_start_x_subpx) / sub_samp;
+            if (calc_end < tx_end) tx_end = calc_end;
+        } else {
+            continue;
+        }
+        if (tx_start > tx_end) continue;
+
+        for (0..fields_num) |ff| {
+            for (tx_start..tx_end + 1) |px| {
+                const spx_start_x = scratch_geom.core_start_x_subpx + px * sub_samp;
+                var sum: F = 0.0;
+                for (0..int_len_y) |my| {
+                    const y_src = @as(isize, @intCast(spx_start_y + my)) -
+                        @as(isize, @intCast(radius_y));
+                    const w_row = my * int_len_x;
+                    for (0..int_len_x) |mx| {
+                        const x_src = @as(isize, @intCast(spx_start_x + mx)) -
+                            @as(isize, @intCast(radius_x));
+                        sum += psf.int_weights_2d[w_row + mx] *
+                            scratchresolve_common.sampleScratchOrBackground(
+                                src,
+                                x_src,
+                                y_src,
+                                scratch_geom,
+                                spx_stride,
+                                ff,
+                                background_value,
+                            );
+                    }
+                }
+                const write_idx = image_out_arr.offset3(ff, image_px_y, core_x_min + px);
+                image_out_arr.slice[write_idx] = sum;
+            }
+        }
+    }
+}

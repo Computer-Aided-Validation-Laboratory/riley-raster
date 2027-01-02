@@ -56,6 +56,11 @@ pub fn build(b: *std.Build) void {
             "tol-tuning",
             "Newton convergence tolerances: accurate or fast",
         ) orelse defaults.tol_tuning,
+        .psf_resolve_strat = b.option(
+            buildoptions.PSFResolveStrat,
+            "psf-resolve-strat",
+            "PSF resolve strategy: conventional or integrated",
+        ) orelse defaults.psf_resolve_strat,
         .simd_vector_width = b.option(
             u32,
             "simd-vector-width",

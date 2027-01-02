@@ -23,12 +23,14 @@ pub const Precision = enum {
 pub const SimdMode = enum { off, on };
 pub const NewtonSolverMode = enum { fast, robust };
 pub const TolTuning = enum { accurate, fast };
+pub const PSFResolveStrat = enum { conventional, integrated };
 
 pub const Options = struct {
     precision: Precision = .f64,
     simd: SimdMode = .on,
     newton_solver: NewtonSolverMode = .fast,
     tol_tuning: TolTuning = .accurate,
+    psf_resolve_strat: PSFResolveStrat = .conventional,
     simd_vector_width: u32 = 0,
     enable_all_evaluators: bool = false,
     speckle_mask_resolution: MaskResolution = .twelve,

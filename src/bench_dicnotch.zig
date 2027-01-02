@@ -13,6 +13,7 @@ const benchstats = @import("dev_support/benchstats.zig");
 const common = @import("dev_support/benchcommon.zig");
 const tcfg = @import("dev_support/testconfig.zig");
 const buildconfig = @import("riley/zig/buildconfig.zig");
+const rasterconfig = @import("riley/zig/rasterconfig.zig");
 const riley = @import("riley/zig/riley.zig");
 const F = buildconfig.F;
 
@@ -114,6 +115,14 @@ const DicNotchMode = enum {
     cam_study,
     psf,
 };
+
+fn bufferModeLabel(mode: rasterconfig.BufferMode) []const u8 {
+    return switch (mode) {
+        .tile_local => "tile",
+        .global_subpx_full => "global",
+        .global_subpx_stripe => "stripe",
+    };
+}
 
 const OpticsCase = struct {
     distort: DistortCase,
@@ -323,6 +332,23 @@ pub fn main(init: std.process.Init) !void {
     else
         uv_rot_degs_all[0..];
 
+    const bench_raster_config = benchargs.applyRasterConfig(
+        base_raster_config,
+        bench_args,
+    );
+    const buffer_modes_psf = [_]rasterconfig.BufferMode{
+        .tile_local,
+        .global_subpx_full,
+        .global_subpx_stripe,
+    };
+    const buffer_modes_single = [_]rasterconfig.BufferMode{
+        bench_raster_config.advanced.raster.buffer_mode,
+    };
+    const buffer_modes: []const rasterconfig.BufferMode = if (dicnotch_mode == .psf)
+        buffer_modes_psf[0..]
+    else
+        buffer_modes_single[0..];
+
     var stats = try benchstats.BenchStatsCollector.init(
         outer_alloc,
         bench_args.runs,
@@ -340,10 +366,6 @@ pub fn main(init: std.process.Init) !void {
         },
     );
 
-    const bench_raster_config = benchargs.applyRasterConfig(
-        base_raster_config,
-        bench_args,
-    );
     const actual_tile_size = common.calcActualTileSize(
         bench_raster_config,
         bench_args.pixels_num,
@@ -403,105 +425,124 @@ pub fn main(init: std.process.Init) !void {
                         const shader_type = shader_case.shaderType();
                         const samp_cfg = shader_case.sampCfg();
                         for (uv_rot_degs) |uv_rot_deg| {
-                            const render_defaults = common.BenchRenderDefaults{
-                                .pixels_num = bench_args.pixels_num,
-                                .sub_sample = sub_sample,
-                                .focal_leng = DEFAULT_FOCAL_LENG,
-                                .pixels_size = DEFAULT_PIXELS_SIZE,
-                                .fov_scale = DEFAULT_FOV_SCALE,
-                                .rot = DEFAULT_ROT,
-                                .distort = distort_case.params(),
-                                .psf = psf_case.params(),
-                                .subpixel_center_map = bench_args.subpixel_center_map,
-                                .num_frames = num_frames,
-                                .speckle_disk_radius = SPECKLE_DISK_RADIUS_4PX,
-                                .uv_rot_deg = uv_rot_deg,
-                            };
+                            for (buffer_modes) |buffer_mode| {
+                                const render_defaults = common.BenchRenderDefaults{
+                                    .pixels_num = bench_args.pixels_num,
+                                    .sub_sample = sub_sample,
+                                    .focal_leng = DEFAULT_FOCAL_LENG,
+                                    .pixels_size = DEFAULT_PIXELS_SIZE,
+                                    .fov_scale = DEFAULT_FOV_SCALE,
+                                    .rot = DEFAULT_ROT,
+                                    .distort = distort_case.params(),
+                                    .psf = psf_case.params(),
+                                    .subpixel_center_map = bench_args.subpixel_center_map,
+                                    .num_frames = num_frames,
+                                    .speckle_disk_radius = SPECKLE_DISK_RADIUS_4PX,
+                                    .uv_rot_deg = uv_rot_deg,
+                                };
 
-                            const case_name = try std.fmt.allocPrint(
-                                outer_alloc,
-                                "{s}_ref{d}_ss{d}_dist-{s}_psf-{s}_{s}_uvrot{d}",
-                                .{
-                                    @tagName(mesh_type),
-                                    mesh_ref,
-                                    sub_sample,
-                                    distort_case.label(),
-                                    psf_case.label(),
-                                    shader_case.label(),
-                                    @as(i32, @intFromFloat(uv_rot_deg)),
-                                },
-                            );
-                            defer outer_alloc.free(case_name);
+                                const case_name = if (dicnotch_mode == .psf)
+                                    try std.fmt.allocPrint(
+                                        outer_alloc,
+                                        "{s}_ref{d}_ss{d}_buf-{s}_dist-{s}_psf-{s}_{s}_uvrot{d}",
+                                        .{
+                                            @tagName(mesh_type),
+                                            mesh_ref,
+                                            sub_sample,
+                                            bufferModeLabel(buffer_mode),
+                                            distort_case.label(),
+                                            psf_case.label(),
+                                            shader_case.label(),
+                                            @as(i32, @intFromFloat(uv_rot_deg)),
+                                        },
+                                    )
+                                else
+                                    try std.fmt.allocPrint(
+                                        outer_alloc,
+                                        "{s}_ref{d}_ss{d}_dist-{s}_psf-{s}_{s}_uvrot{d}",
+                                        .{
+                                            @tagName(mesh_type),
+                                            mesh_ref,
+                                            sub_sample,
+                                            distort_case.label(),
+                                            psf_case.label(),
+                                            shader_case.label(),
+                                            @as(i32, @intFromFloat(uv_rot_deg)),
+                                        },
+                                    );
+                                defer outer_alloc.free(case_name);
 
-                            std.debug.print("Case: {s}\n", .{case_name});
+                                std.debug.print("Case: {s}\n", .{case_name});
 
-                            var case_samples = try benchstats.CaseSamples.init(
-                                outer_alloc,
-                                bench_args.runs,
-                            );
-                            defer case_samples.deinit(outer_alloc);
-
-                            const case_image_out_dir = if (bench_args.image_out_dir.len > 0)
-                                try std.fs.path.join(
+                                var case_samples = try benchstats.CaseSamples.init(
                                     outer_alloc,
-                                    &[_][]const u8{ bench_args.image_out_dir, case_name },
-                                )
-                            else
-                                "";
-                            defer if (bench_args.image_out_dir.len > 0)
-                                outer_alloc.free(case_image_out_dir);
-
-                            for (0..bench_args.runs) |rr| {
-                                const raster_config = benchargs.applyRasterConfig(
-                                    base_raster_config,
-                                    bench_args,
+                                    bench_args.runs,
                                 );
-                                var res = try common.runBenchmarkWithImageOut(
-                                    u8,
-                                    outer_alloc,
-                                    io,
-                                    mesh_type,
-                                    shader_type,
-                                    samp_cfg,
-                                    null,
-                                    data_dir,
-                                    render_defaults,
-                                    texture_grey,
-                                    texture_rgb,
-                                    raster_config,
-                                    run_out_dir_base,
-                                    case_image_out_dir,
-                                );
-                                defer res.deinit(outer_alloc);
+                                defer case_samples.deinit(outer_alloc);
 
-                                try stats.appendRunResult(
+                                const case_image_out_dir = if (bench_args.image_out_dir.len > 0)
+                                    try std.fs.path.join(
+                                        outer_alloc,
+                                        &[_][]const u8{ bench_args.image_out_dir, case_name },
+                                    )
+                                else
+                                    "";
+                                defer if (bench_args.image_out_dir.len > 0)
+                                    outer_alloc.free(case_image_out_dir);
+
+                                for (0..bench_args.runs) |rr| {
+                                    var raster_config = benchargs.applyRasterConfig(
+                                        base_raster_config,
+                                        bench_args,
+                                    );
+                                    raster_config.advanced.raster.buffer_mode = buffer_mode;
+                                    var res = try common.runBenchmarkWithImageOut(
+                                        u8,
+                                        outer_alloc,
+                                        io,
+                                        mesh_type,
+                                        shader_type,
+                                        samp_cfg,
+                                        null,
+                                        data_dir,
+                                        render_defaults,
+                                        texture_grey,
+                                        texture_rgb,
+                                        raster_config,
+                                        run_out_dir_base,
+                                        case_image_out_dir,
+                                    );
+                                    defer res.deinit(outer_alloc);
+
+                                    try stats.appendRunResult(
+                                        outer_alloc,
+                                        rr,
+                                        case_name,
+                                        mesh_type,
+                                        shader_type,
+                                        samp_cfg,
+                                        null,
+                                        res,
+                                    );
+                                    try stats.writeRunCSV(
+                                        outer_alloc,
+                                        io,
+                                        bench_args.out_dir,
+                                        rr,
+                                    );
+                                    case_samples.record(rr, res);
+                                }
+
+                                try stats.appendCaseStats(
                                     outer_alloc,
-                                    rr,
                                     case_name,
                                     mesh_type,
                                     shader_type,
                                     samp_cfg,
                                     null,
-                                    res,
+                                    &case_samples,
                                 );
-                                try stats.writeRunCSV(
-                                    outer_alloc,
-                                    io,
-                                    bench_args.out_dir,
-                                    rr,
-                                );
-                                case_samples.record(rr, res);
                             }
-
-                            try stats.appendCaseStats(
-                                outer_alloc,
-                                case_name,
-                                mesh_type,
-                                shader_type,
-                                samp_cfg,
-                                null,
-                                &case_samples,
-                            );
                         }
                     }
                 }
