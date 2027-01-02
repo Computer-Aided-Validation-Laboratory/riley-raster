@@ -34,6 +34,7 @@ class EDicNotchMode(Enum):
     CAM = "cam"
     RASTER = "raster"
     CAM_STUDY = "cam_study"
+    PSF = "psf"
 
 
 class ESubPixelCenterMap(Enum):
@@ -58,7 +59,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=EDicNotchMode.FULL.value,
         help=(
             "Benchmark mode: full (120), cam (60), raster (60), "
-            "or cam_study (8 tri3 optics-matrix cases)."
+            "cam_study (8 tri3 optics-matrix cases), "
+            "or psf (6 tri3 PSF cases)."
         ),
     )
     parser.add_argument(

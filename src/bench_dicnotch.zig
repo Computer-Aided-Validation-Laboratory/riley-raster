@@ -71,11 +71,15 @@ const DistortCase = enum {
 const PsfCase = enum {
     off,
     gaussian_0p5,
+    gaussian_1p0,
+    aniso_0p5_1p5,
 
     fn label(self: PsfCase) []const u8 {
         return switch (self) {
             .off => "off",
             .gaussian_0p5 => "on",
+            .gaussian_1p0 => "iso_1p0",
+            .aniso_0p5_1p5 => "aniso_0p5_1p5",
         };
     }
 
@@ -87,6 +91,18 @@ const PsfCase = enum {
                 .supp_rad_px = 1.5,
                 .separable = .yes,
             } },
+            .gaussian_1p0 => .{ .gaussian = .{
+                .sigma_px = 1.0,
+                .supp_rad_px = 3.0,
+                .separable = .yes,
+            } },
+            .aniso_0p5_1p5 => .{ .anisotropic_gaussian = .{
+                .sigma_x_px = 0.5,
+                .sigma_y_px = 1.5,
+                .theta_rad = 0.0,
+                .supp_rad_px = 4.5,
+                .separable = .yes,
+            } },
         };
     }
 };
@@ -96,6 +112,7 @@ const DicNotchMode = enum {
     cam,
     raster,
     cam_study,
+    psf,
 };
 
 const OpticsCase = struct {
@@ -156,6 +173,8 @@ fn parseModeAndFilterArgs(
                 mode = .raster;
             } else if (std.mem.eql(u8, val, "cam_study")) {
                 mode = .cam_study;
+            } else if (std.mem.eql(u8, val, "psf")) {
+                mode = .psf;
             } else {
                 return error.InvalidModeValue;
             }
@@ -236,6 +255,8 @@ pub fn main(init: std.process.Init) !void {
     );
     defer texture_rgb.deinit(outer_alloc);
 
+    const is_single_mesh_study =
+        dicnotch_mode == .cam_study or dicnotch_mode == .psf;
     const mesh_types_all = [_]luca.MeshType{
         .tri3,
         .tri6,
@@ -243,16 +264,16 @@ pub fn main(init: std.process.Init) !void {
         .quad8,
         .quad9,
     };
-    const mesh_types_cam_study = [_]luca.MeshType{.tri3};
-    const mesh_types: []const luca.MeshType = if (dicnotch_mode == .cam_study)
-        mesh_types_cam_study[0..]
+    const mesh_types_single = [_]luca.MeshType{.tri3};
+    const mesh_types: []const luca.MeshType = if (is_single_mesh_study)
+        mesh_types_single[0..]
     else
         mesh_types_all[0..];
 
     const mesh_refs_all = [_]u32{ 1, 4, 12 };
-    const mesh_refs_cam_study = [_]u32{1};
-    const mesh_refs: []const u32 = if (dicnotch_mode == .cam_study)
-        mesh_refs_cam_study[0..]
+    const mesh_refs_single = [_]u32{1};
+    const mesh_refs: []const u32 = if (is_single_mesh_study)
+        mesh_refs_single[0..]
     else
         mesh_refs_all[0..];
 
@@ -273,26 +294,32 @@ pub fn main(init: std.process.Init) !void {
         .{ .distort = .mild_barrel, .psf = .off },
         .{ .distort = .mild_barrel, .psf = .gaussian_0p5 },
     };
+    const optics_psf = [_]OpticsCase{
+        .{ .distort = .off, .psf = .off },
+        .{ .distort = .off, .psf = .gaussian_1p0 },
+        .{ .distort = .off, .psf = .aniso_0p5_1p5 },
+    };
     const optics_cases: []const OpticsCase = switch (dicnotch_mode) {
         .full => optics_full[0..],
         .raster => optics_raster[0..],
         .cam => optics_cam[0..],
         .cam_study => optics_cam_study[0..],
+        .psf => optics_psf[0..],
     };
     const shader_cases_all = [_]ShaderCase{
         .tex_catmull_rom,
         .speckle_disk_4px,
     };
-    const shader_cases_cam_study = [_]ShaderCase{.tex_catmull_rom};
-    const shader_cases: []const ShaderCase = if (dicnotch_mode == .cam_study)
-        shader_cases_cam_study[0..]
+    const shader_cases_single = [_]ShaderCase{.tex_catmull_rom};
+    const shader_cases: []const ShaderCase = if (is_single_mesh_study)
+        shader_cases_single[0..]
     else
         shader_cases_all[0..];
 
     const uv_rot_degs_all = [_]F{ 0.0, 45.0 };
-    const uv_rot_degs_cam_study = [_]F{0.0};
-    const uv_rot_degs: []const F = if (dicnotch_mode == .cam_study)
-        uv_rot_degs_cam_study[0..]
+    const uv_rot_degs_single = [_]F{0.0};
+    const uv_rot_degs: []const F = if (is_single_mesh_study)
+        uv_rot_degs_single[0..]
     else
         uv_rot_degs_all[0..];
 
