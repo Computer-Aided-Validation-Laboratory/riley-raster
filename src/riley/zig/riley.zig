@@ -1534,6 +1534,7 @@ fn prepareFrameContext(
         .use_multiroot = use_multiroot,
         .child_scratch = use_multiroot and
             input.config.advanced.solver.multiroot.patch_certificate == .bernstein_solzhu,
+        .psf_mode = input.camera.prep_psf.mode,
     };
     ctx.actual_tile_size = switch (input.config.advanced.raster.buffer_mode) {
         .tile_local => scalingpolicy.tileSizeForConfig(

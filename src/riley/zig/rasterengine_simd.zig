@@ -81,6 +81,7 @@ pub fn initSubpxScratch(
     arena_alloc: std.mem.Allocator,
     fields_num: u8,
     subpx_tile_size: usize,
+    filter_tmp_cols: usize,
     use_multiroot: bool,
     child_scratch: bool,
 ) !SubpxScratchBuffs {
@@ -125,15 +126,19 @@ pub fn initSubpxScratch(
         @as(usize, fields_num),
         subpx_tile_total_padded + S,
     );
+    const filter_tmp_cols_padded = if (filter_tmp_cols > 0)
+        std.mem.alignForward(usize, filter_tmp_cols, S) + S
+    else
+        0;
     const filter_tmp_mem = try arena_alloc.alignedAlloc(
         F,
         mem_align,
-        (subpx_tile_total_padded + S) * @as(usize, fields_num),
+        filter_tmp_cols_padded * @as(usize, fields_num),
     );
     const filter_tmp = lm.MatSlice(F).init(
         filter_tmp_mem,
         @as(usize, fields_num),
-        subpx_tile_total_padded + S,
+        filter_tmp_cols_padded,
     );
 
     const ideal_pix_cent = try arena_alloc.alignedAlloc(
@@ -170,7 +175,7 @@ pub fn resetSubpxScratch(
 ) void {
     @memset(subpx_scratch.inv_z, -std.math.inf(F));
     @memset(subpx_scratch.image.slice, background_value);
-    if (has_psf) {
+    if (has_psf and subpx_scratch.filter_tmp.slice.len > 0) {
         @memset(subpx_scratch.filter_tmp.slice, background_value);
     }
     @memset(subpx_scratch.touched_min_x, subpx_tile_size);
